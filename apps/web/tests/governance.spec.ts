@@ -680,7 +680,7 @@ test("guest exit requests fresh step-up confirmation before deleting the account
 
 for (const phase of ["module", "challenge"] as const) {
   test(
-    "guest exit keeps its confirmed account during " + phase + " loading",
+    "guest exit keeps its requested account during " + phase + " loading",
     async ({ page }) => {
       await mockApiResponses(page, {
         auth: { authenticated: true, account_id: GUEST_ID, role: "gast" },
@@ -720,9 +720,10 @@ for (const phase of ["module", "challenge"] as const) {
         readFileSync(".svelte-kit/output/client/.vite/manifest.json", "utf8"),
       ) as Record<string, { file?: string; name?: string }>;
       const guestExit =
-        manifest["src/lib/api/guestExit.ts"]?.file ??
-        Object.values(manifest).find((record) => record.name === "guestExit")
-          ?.file;
+        manifest["src/lib/ui/guestExitFlow.ts"]?.file ??
+        Object.values(manifest).find(
+          (record) => record.name === "guestExitFlow",
+        )?.file;
       expect(guestExit).toBeTruthy();
       if (phase === "module") {
         await page.route("**/" + guestExit!, async (route) => {
@@ -738,7 +739,9 @@ for (const phase of ["module", "challenge"] as const) {
       const requested = page.waitForRequest(
         phase === "module" ? "**/" + guestExit! : "**/api/accounts/me/exit",
       );
+      let confirmations = 0;
       page.once("dialog", async (dialog) => {
+        confirmations++;
         await dialog.accept();
       });
       try {
@@ -763,6 +766,7 @@ for (const phase of ["module", "challenge"] as const) {
       await expect(page.getByRole("alert")).toContainText(
         "Das angemeldete Konto hat sich geändert",
       );
+      expect(confirmations).toBe(phase === "module" ? 0 : 1);
       expect(requests).toBe(phase === "module" ? 0 : 1);
       expect(stepUps).toBe(0);
       await expect(button).toBeEnabled();

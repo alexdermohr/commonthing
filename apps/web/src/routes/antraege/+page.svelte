@@ -119,47 +119,21 @@
   async function leaveWeltgewebe() {
     const accountId = $authStore.account_id;
     if (!isGuest || leaving || !accountId) return;
-    const confirmed = window.confirm(
-      "Gastkonto wirklich vollständig auflösen? Nach diesem Schritt senden wir einen Bestätigungslink an deine hinterlegte E-Mail-Adresse. Erst dessen Bestätigung löscht Account, eigene Weberanträge, Passkeys und Sitzungen dauerhaft.",
-    );
-    if (!confirmed) return;
     leaving = true;
-    error = "";
-    leaveNotice = "";
     try {
-      const { exitGuestAccount, requestGuestExitStepUp } =
-        await import("$lib/api/guestExit");
-      // Loading an optional chunk must not retarget a confirmed destructive action.
-      if (
-        $authStore.state !== "authenticated" ||
-        !$authStore.authenticated ||
-        $authStore.role !== "gast" ||
-        $authStore.account_id !== accountId
-      ) {
-        error =
-          "Das angemeldete Konto hat sich geändert. Bitte prüfe deine Anmeldung.";
-        return;
-      }
-      const result = await exitGuestAccount();
+      const { confirmGuestExit } = await import("$lib/ui/guestExitFlow");
+      const result = await confirmGuestExit(accountId, () => {
+        error = "";
+        leaveNotice = "";
+      });
       if (result.status === "exited") {
         await authStore.checkAuth();
         await goto("/login");
-        return;
+      } else if (result.status === "blocked") {
+        error = result.error;
+      } else if (result.status === "step-up") {
+        leaveNotice = result.notice;
       }
-
-      if (
-        $authStore.state !== "authenticated" ||
-        !$authStore.authenticated ||
-        $authStore.role !== "gast" ||
-        $authStore.account_id !== accountId
-      ) {
-        error =
-          "Das angemeldete Konto hat sich geändert. Bitte prüfe deine Anmeldung.";
-        return;
-      }
-      await requestGuestExitStepUp(result.challengeId);
-      leaveNotice =
-        "Bestätigungslink gesendet. Dein Gastkonto bleibt bestehen, bis du den Link in deiner E-Mail bestätigst.";
     } catch (cause) {
       error = describeError(cause);
     } finally {
