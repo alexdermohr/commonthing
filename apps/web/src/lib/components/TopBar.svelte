@@ -51,7 +51,7 @@
     transition: right var(--motion-ui);
   }
 
-  /* The expanded site menu must outrank the map-welcome recall button.
+  /* The expanded site menu must outrank the temporary node offer prompt.
    * Its inner z-index cannot escape this topbar stacking context. */
   .topbar:has(:global(.site-menu[open])) {
     z-index: calc(var(--z-map-fan) + 1);

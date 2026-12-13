@@ -1,4 +1,6 @@
 <script lang="ts">
+  import SiteMenu from "./SiteMenu.svelte";
+  import { navigateSiteLink } from "$lib/stores/siteNavigation";
   import { onMount } from "svelte";
   import {
     accountAttentionRuntime,
@@ -45,63 +47,17 @@
     void authStore.checkAuth({ force: true });
   }
 
-  let menuEl: HTMLDetailsElement | undefined = $state();
-
-  function closeMenuOnNavigation() {
-    if (menuEl) menuEl.open = false;
-  }
-
-  function closeMenuOnOutsideClick(event: PointerEvent) {
-    if (menuEl?.open && !menuEl.contains(event.target as Node)) {
-      menuEl.open = false;
-    }
-  }
-
-  function closeMenuOnEscape(event: KeyboardEvent) {
-    if (!menuEl?.open || event.key !== "Escape") return;
-    event.preventDefault();
-    menuEl.open = false;
-    menuEl.querySelector("summary")?.focus();
-  }
-
   onMount(() => retainAccountAttentionRuntime());
 </script>
 
-<svelte:window
-  onpointerdown={closeMenuOnOutsideClick}
-  onkeydown={closeMenuOnEscape}
-/>
-
 <div class="auth-slot">
-  <details class="site-menu" bind:this={menuEl} data-testid="site-menu">
-    <summary data-testid="site-menu-trigger" aria-controls="site-menu-links">
-      Menü <span aria-hidden="true" class="menu-chevron">⌄</span>
-    </summary>
-    <nav id="site-menu-links" class="site-menu-links" aria-label="Hauptmenü">
-      <a href="/map" onclick={closeMenuOnNavigation}>Karte</a>
-      <a href="/commons" onclick={closeMenuOnNavigation}>Alle Einträge</a>
-      {#if authView.showAccountLink}
-        <a href="/nachrichten" onclick={closeMenuOnNavigation}>Nachrichten</a>
-        <a href="/settings#meine-garnrolle" onclick={closeMenuOnNavigation}
-          >Mein Profil (Garnrolle)</a
-        >
-        <a href="/settings#meine-gemeinschaften" onclick={closeMenuOnNavigation}
-          >Meine Gemeinschaften</a
-        >
-      {/if}
-      <a href="/antraege" onclick={closeMenuOnNavigation}
-        >Anträge und Entscheidungen</a
-      >
-      <a href="/settings" onclick={closeMenuOnNavigation}>Einstellungen</a>
-      <a href="/impressum" onclick={closeMenuOnNavigation}>Impressum</a>
-      <a href="/datenschutz" onclick={closeMenuOnNavigation}>Datenschutz</a>
-    </nav>
-  </details>
+  <SiteMenu />
 
   {#if authView.showAccountLink}
     <a
       class="message-entry"
       href="/nachrichten"
+      onclick={(event) => navigateSiteLink(event, "/nachrichten")}
       aria-label="Private Nachrichten"
       title="Private Nachrichten"
     >
@@ -115,6 +71,7 @@
       class:pending={pendingWeberApplication}
       class="guest-badge"
       href={guestBadgeHref}
+      onclick={(event) => navigateSiteLink(event, guestBadgeHref)}
       data-state={weberApplicationState}
       data-testid="topbar-guest-badge"
       aria-label={`Rolle: Gast – ${guestBadgeAction}`}
@@ -169,87 +126,9 @@
     pointer-events: auto;
   }
 
-  .site-menu {
-    position: static;
-    flex: 0 0 auto;
-    color: var(--text);
-  }
-
-  .site-menu summary {
-    box-sizing: border-box;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 0.4rem;
-    min-width: 44px;
-    min-height: 44px;
-    padding: 0 0.8rem;
-    border: 1px solid var(--panel-border-strong);
-    border-radius: 999px;
-    background: var(--panel-solid);
-    color: var(--text);
-    font: inherit;
-    font-weight: 700;
-    cursor: pointer;
-    list-style: none;
-  }
-
-  .site-menu summary::-webkit-details-marker {
-    display: none;
-  }
-
-  .menu-chevron {
-    font-size: 1.15rem;
-    line-height: 1;
-  }
-
-  .site-menu[open] .menu-chevron {
-    transform: rotate(180deg);
-  }
-
-  .site-menu-links {
-    box-sizing: border-box;
-    position: absolute;
-    top: calc(100% + 0.5rem);
-    right: 0;
-    display: grid;
-    gap: 0.15rem;
-    width: min(20rem, calc(100vw - 24px));
-    width: min(20rem, 100cqw);
-    max-height: calc(100dvh - var(--toolbar-offset) - 1rem);
-    overflow-y: auto;
-    padding: 0.45rem;
-    border: 1px solid var(--panel-border-strong);
-    border-radius: 14px;
-    background: var(--panel-solid);
-    box-shadow: var(--shadow);
-    z-index: 1;
-  }
-
-  .site-menu-links a {
-    display: flex;
-    align-items: center;
-    min-height: 44px;
-    padding: 0.25rem 0.75rem;
-    border-radius: 9px;
-    color: var(--text);
-    font-weight: 600;
-    text-decoration: none;
-  }
-
-  .site-menu-links a:hover,
-  .site-menu-links a:focus-visible {
-    background: var(--accent-soft);
-  }
-
-  .site-menu summary:focus-visible,
-  .site-menu-links a:focus-visible,
-  .message-entry:focus-visible,
-  .login-entry:focus-visible,
-  .auth-retry:focus-visible,
-  .guest-badge:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 3px;
+  :is(.message-entry, .login-entry, .auth-retry, .guest-badge):focus-visible {
+    outline: 3px solid var(--accent, currentColor);
+    outline-offset: 2px;
   }
 
   .guest-badge {
@@ -362,15 +241,6 @@
   @container maptopbar (max-width: 486px) {
     .auth-slot {
       gap: 0.125rem;
-    }
-
-    .site-menu summary {
-      gap: 0;
-      padding-inline: 0.45rem;
-    }
-
-    .menu-chevron {
-      display: none;
     }
 
     .login-entry,

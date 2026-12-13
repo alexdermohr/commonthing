@@ -78,7 +78,6 @@
 </svelte:head>
 
 <main class="archive" aria-busy={archiveState === "loading"}>
-  <a class="back-link" href="/map">Zur Karte</a>
   {#if archiveState === "overview"}
     <h1>Archiv</h1>
     <p class="state">Hier sind noch keine Monatsübersichten verfügbar.</p>
@@ -244,14 +243,6 @@
     border: 1px solid var(--panel-border);
     border-radius: 10px;
     background: var(--panel-solid);
-  }
-
-  .back-link {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-    margin-bottom: 1rem;
-    color: var(--accent);
   }
 
   .messages li.deleted {

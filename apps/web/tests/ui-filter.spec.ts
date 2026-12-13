@@ -363,6 +363,81 @@ test.describe("Sicht mode", () => {
     await expect(page.locator(markerSelector)).toHaveCount(4);
   });
 
+  test("audit19 keeps selected node-kind search global when the viewport contains no nodes of that kind", async ({
+    page,
+  }) => {
+    await activateToolFanAction(page, "sight");
+    const overlay = page.getByTestId("filter-overlay");
+    await expect(
+      overlay.getByRole("checkbox", { name: "Ereignis 1", exact: true }),
+    ).toBeVisible();
+    await overlay
+      .getByRole("checkbox", { name: "Ereignis 1", exact: true })
+      .check();
+    let bboxRequests = 0;
+    await page.route("**/api/nodes*", async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname !== "/api/nodes" || !url.searchParams.has("bbox")) {
+        await route.fallback();
+        return;
+      }
+      bboxRequests += 1;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(
+          mockListResponse(route.request().url(), [
+            {
+              id: "node-2",
+              title: "Test Node 2",
+              kind: "place",
+              location: { lat: 46, lon: 22 },
+              summary: "Other viewport",
+              tags: ["thema:kunst"],
+            },
+          ]),
+        ),
+      });
+    });
+    await page.evaluate(() =>
+      window.__TEST_MAP__?.jumpTo({ center: [22, 46], zoom: 11 }),
+    );
+    const emptyKind = overlay.getByRole("checkbox", {
+      name: "Ereignis 0",
+      exact: true,
+    });
+    await expect(emptyKind).toBeChecked();
+    expect(bboxRequests).toBeGreaterThan(0);
+    const queries: string[] = [];
+    page.on("request", (r) => {
+      const u = new URL(r.url());
+      if (u.pathname === "/api/search")
+        queries.push(u.searchParams.get("kinds") || "");
+    });
+    await activateToolFanAction(page, "find");
+    await page
+      .getByRole("combobox", { name: "Suchbegriff" })
+      .fill("Test Node 1");
+    try {
+      await expect(
+        page.getByRole("option", { name: /Test Node 1/ }),
+      ).toBeVisible({ timeout: 4000 });
+      expect(queries).toContain("event");
+    } finally {
+      console.log(
+        "AUDIT19_EVIDENCE",
+        JSON.stringify({
+          bboxRequests,
+          queries,
+          matchingResults: await page
+            .getByRole("option", { name: /Test Node 1/ })
+            .count(),
+          statuses: await page.getByRole("status").allTextContents(),
+        }),
+      );
+    }
+  });
+
   test("clears the active filter in search without dropping the query", async ({
     page,
   }) => {

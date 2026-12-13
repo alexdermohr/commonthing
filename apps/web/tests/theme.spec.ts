@@ -638,9 +638,15 @@ test.describe("Farbschema", () => {
     expect(headingBox!.y).toBeGreaterThanOrEqual(
       backLinkBox!.y + backLinkBox!.height,
     );
-    expect(
-      headingBox!.y - (backLinkBox!.y + backLinkBox!.height),
-    ).toBeLessThanOrEqual(24);
+    const navBox = (await page
+      .getByRole("banner", { name: "Seitennavigation" })
+      .boundingBox())!;
+    expect(headingBox!.y).toBeGreaterThanOrEqual(navBox.y + navBox.height);
+    expect(headingBox!.y - navBox.y - navBox.height).toBeLessThanOrEqual(40);
+    await expect(
+      page.getByRole("button", { name: "Zurück", exact: true }),
+    ).toBeVisible();
+    await expect(page.getByTestId("site-menu-trigger")).toBeVisible();
     expect(diagnosticsBox!.y).toBeGreaterThanOrEqual(
       themeSelectBox!.y + themeSelectBox!.height + 8,
     );

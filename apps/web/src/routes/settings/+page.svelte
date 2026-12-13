@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { navigateSiteLink } from "$lib/stores/siteNavigation";
   import MyGarnrolleSection from "$lib/components/MyGarnrolleSection.svelte";
   import { authStore } from "$lib/auth/store";
   import type { PageData } from "./$types";
@@ -68,7 +69,6 @@
 <div class="settings-page">
   <div class="container">
     <header class="page-header">
-      <a class="back-link touch-target" href="/map">← Zur Karte</a>
       <h1>Einstellungen</h1>
       <p class="intro">
         Verwalte deine Garnrolle, dein Konto, Benachrichtigungen und die
@@ -128,6 +128,7 @@
         <a
           class="diagnostics-link touch-target"
           href="/build"
+          onclick={(event) => navigateSiteLink(event, "/build")}
           data-testid="build-diagnostics-link"
         >
           Technische Build-Diagnose
@@ -237,7 +238,7 @@
 
   .settings-menu {
     position: sticky;
-    top: 1rem;
+    top: calc(44px + 0.7rem + 1rem + 1px);
     display: grid;
     gap: 1rem;
   }
@@ -256,7 +257,6 @@
     font-size: 0.82rem;
   }
 
-  .back-link,
   .diagnostics-link {
     display: inline-flex;
     align-items: center;

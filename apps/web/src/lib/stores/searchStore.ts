@@ -1,6 +1,8 @@
 import { writable } from "svelte/store";
 import { browser } from "$app/environment";
 import type { NavigationType } from "@sveltejs/kit";
+import type { MapContentFilters } from "$lib/map/contentFilters";
+import type { MapEntityViewModel } from "$lib/map/types";
 import { authStore } from "$lib/auth/store";
 
 export const isSearchOpen = writable<boolean>(false);
@@ -10,6 +12,26 @@ export const searchQuery = writable<string>("");
 // History state may carry an opaque ID, never a query or owner-only results.
 type DiscoveryView = "commons" | "map";
 let discoveryTransfer: [DiscoveryView, string] | undefined;
+export type MapReturnContext = {
+  camera: {
+    center: [number, number];
+    zoom: number;
+    bearing: number;
+    pitch: number;
+  };
+  filters: MapContentFilters;
+  filterOpen: boolean;
+  selection: Pick<MapEntityViewModel, "type" | "id"> | null;
+};
+let lastMapHistoryId: string | undefined;
+let mapReturnTransfer: DiscoveryEntry | undefined;
+
+export function stageMapReturn() {
+  discoveryTransfer = undefined;
+  mapReturnTransfer = lastMapHistoryId
+    ? discoveryHistory.get(lastMapHistoryId)
+    : undefined;
+}
 
 export function stageDiscoverySearch(
   event: Pick<
@@ -35,6 +57,7 @@ export function stageDiscoverySearch(
   )
     return;
 
+  mapReturnTransfer = undefined;
   discoveryTransfer = [target, query.trim()];
 }
 
@@ -50,6 +73,7 @@ type DiscoveryEntry = {
   view: DiscoveryView;
   query: string | null;
   returnNode?: string;
+  mapContext?: MapReturnContext;
 };
 const discoveryHistory = new Map<string, DiscoveryEntry>();
 let historyAccount: string | null | undefined;
@@ -71,6 +95,8 @@ export function bindDiscoveryHistoryAccount(account: string | null) {
   historyAccount = account;
   if (changed) {
     discoveryHistory.clear();
+    mapReturnTransfer = undefined;
+    lastMapHistoryId = undefined;
     discoveryTransfer = undefined;
     searchQuery.set("");
     for (const listener of accountChangeListeners) listener();
@@ -89,32 +115,51 @@ export function enterDiscoveryHistory(
   view: DiscoveryView,
   historyId: string | undefined,
   navigationType: NavigationType,
-): { id: string; query: string | null; returnNode?: string } {
+): {
+  id: string;
+  query: string | null;
+  returnNode?: string;
+  mapContext?: MapReturnContext;
+} {
   const remembered =
     navigationType === "popstate" && historyId
       ? discoveryHistory.get(historyId)
       : undefined;
   const transfer = takeDiscoverySearch(view);
+  const mapTransfer =
+    view === "map" &&
+    navigationType !== "enter" &&
+    navigationType !== "popstate"
+      ? mapReturnTransfer
+      : undefined;
+  mapReturnTransfer = undefined;
   // A pending handoff never survives an unrelated or history navigation.
   discoveryTransfer = undefined;
   if (historyId && remembered?.view === view) {
     return {
       id: historyId,
       query: remembered.query,
+      ...(remembered.mapContext ? { mapContext: remembered.mapContext } : {}),
       ...(remembered.returnNode ? { returnNode: remembered.returnNode } : {}),
     };
   }
   const query =
     navigationType === "popstate" || navigationType === "enter"
       ? null
-      : transfer;
+      : mapTransfer
+        ? mapTransfer.query
+        : transfer;
   const id = crypto.randomUUID();
-  discoveryHistory.set(id, { view, query });
+  discoveryHistory.set(id, {
+    view,
+    query,
+    ...(mapTransfer?.mapContext ? { mapContext: mapTransfer.mapContext } : {}),
+  });
   if (discoveryHistory.size > MAX_DISCOVERY_HISTORY) {
     const oldest = discoveryHistory.keys().next().value;
     if (oldest !== undefined) discoveryHistory.delete(oldest);
   }
-  return { id, query };
+  return { id, query, mapContext: mapTransfer?.mapContext };
 }
 
 export function rememberDiscoveryHistory(
@@ -122,14 +167,17 @@ export function rememberDiscoveryHistory(
   view: DiscoveryView,
   query: string | null,
   returnNode?: string,
+  mapContext?: MapReturnContext,
 ) {
   if (!id || discoveryHistory.get(id)?.view !== view) return;
   // Updating only existing entries prevents an old page from repopulating
   // history after an account change or eviction.
+  if (view === "map" && mapContext) lastMapHistoryId = id;
   discoveryHistory.delete(id);
   discoveryHistory.set(id, {
     view,
     query,
+    ...(view === "map" && mapContext ? { mapContext } : {}),
     ...(view === "commons" && returnNode ? { returnNode } : {}),
   });
 }

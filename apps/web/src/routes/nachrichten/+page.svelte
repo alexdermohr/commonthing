@@ -491,7 +491,6 @@
       <p class="eyebrow">Direkter Austausch</p>
       <h1>Nachrichten</h1>
     </div>
-    <a class="back-link" href="/map">Zur Karte</a>
   </header>
 
   {#if !$authStore.authenticated}
@@ -726,7 +725,6 @@
     text-transform: uppercase;
   }
 
-  .back-link,
   .primary-link,
   .notification-settings-link {
     min-height: 44px;

@@ -442,7 +442,9 @@ test("explicit map/list switches preserve the search term without putting it int
 
   // A normal menu visit opens the public catalog, not a stale private search.
   await page.getByTestId("site-menu-trigger").click();
-  await page.getByRole("link", { name: "Alle Einträge", exact: true }).click();
+  await page
+    .getByRole("link", { name: "Knoten im Gewebe", exact: true })
+    .click();
   await expect(page.getByLabel("Knoten suchen")).toHaveValue("");
   await page.goBack();
   await expect(mapSearch).toHaveValue("Wissen teilen");

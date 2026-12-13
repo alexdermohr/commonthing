@@ -5,6 +5,7 @@ declare global {
     interface PageState {
       // Opaque per-document key; discovery queries remain in memory.
       discoveryHistoryId?: string;
+      siteBackToken?: string;
     }
   }
 }

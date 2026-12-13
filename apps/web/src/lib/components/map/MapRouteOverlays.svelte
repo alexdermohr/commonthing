@@ -3,7 +3,7 @@
   import { suppressNextRestore } from "$lib/utils/focusManager";
   import FilterOverlay from "$lib/components/FilterOverlay.svelte";
   import SearchDirectionIndicators from "$lib/components/SearchDirectionIndicators.svelte";
-  import MapWelcome from "./MapWelcome.svelte";
+  import NodeOfferPrompt from "./NodeOfferPrompt.svelte";
   import ToolFan from "$lib/components/ToolFan.svelte";
   import type { NodeSearchStatus } from "$lib/api/search";
   import type { KnottingTopic } from "$lib/knottingTopics";
@@ -197,6 +197,6 @@
   {allTopicsCount}
 />
 {#if !initFailed}
-  <MapWelcome />
+  <NodeOfferPrompt />
 {/if}
 <ToolFan bind:fanEl={dock} />
