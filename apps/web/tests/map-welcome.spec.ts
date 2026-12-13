@@ -343,3 +343,196 @@ test("settings menu anchors remain below the shared sticky header", async ({
   await page.getByRole("button", { name: "Zurück", exact: true }).click();
   await expect(page).toHaveURL(/\/settings#meine-gemeinschaften$/);
 });
+
+async function returnThroughSettings(page: Page) {
+  await (await openMenu(page))
+    .getByRole("link", { name: "Einstellungen", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/settings$/);
+}
+
+for (const variant of [
+  "nongeographic",
+  "outside",
+  "revoked",
+  "superseded",
+] as const) {
+  test("return resolves absent node: " + variant, async ({ page }) => {
+    await page.setViewportSize({ width: 1180, height: 820 });
+    await mockApiResponses(page);
+    const saved = {
+      id: "return-outside-node",
+      title: "Original selection",
+      kind: "event",
+      location: variant === "outside" ? { lat: 53.55, lon: 10.05 } : null,
+      summary: "Old selection",
+      tags: [],
+      modules: [],
+      created_at: "2025-01-01T12:00:00Z",
+      updated_at: "2025-01-01T12:00:00Z",
+    };
+    const nearby = {
+      ...saved,
+      id: "return-nearby-node",
+      title: "New selection",
+      location: { lat: 53.5589, lon: 10.06 },
+    };
+    let returning = false;
+    let lookups = 0;
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(/\/api\/nodes(?:[/?]|$)/, async (route) => {
+      const url = new URL(route.request().url());
+      if (url.pathname === "/api/nodes/" + saved.id) {
+        if (returning) lookups++;
+        if (returning && variant === "superseded") await pending;
+        if (returning && variant === "revoked") {
+          await route.fulfill({ status: 404, json: { error: "not found" } });
+        } else {
+          await route.fulfill({
+            json: {
+              ...saved,
+              title: returning ? "Fresh authorized selection" : saved.title,
+            },
+          });
+        }
+        return;
+      }
+      if (url.pathname === "/api/nodes/" + nearby.id) {
+        await route.fulfill({ json: nearby });
+        return;
+      }
+      if (url.pathname === "/api/nodes") {
+        await route.fulfill({
+          json: mockListResponse(
+            route.request().url(),
+            !returning && saved.location ? [saved, nearby] : [nearby],
+          ),
+        });
+        return;
+      }
+      await route.fallback();
+    });
+    await page.goto("/map?focus=node:" + saved.id);
+    const panel = page.getByTestId("context-panel");
+    await expect(panel.locator("h3").first()).toHaveText(saved.title);
+    await page.waitForFunction(() => window.__TEST_MAP__ !== undefined);
+    await page.evaluate(() =>
+      window.__TEST_MAP__!.jumpTo({ center: [10.06, 53.5589], zoom: 15 }),
+    );
+    const before = await camera(page);
+    await returnThroughSettings(page);
+    returning = true;
+    const lookup = page.waitForRequest(
+      (request) => new URL(request.url()).pathname === "/api/nodes/" + saved.id,
+    );
+    const missing =
+      variant === "revoked"
+        ? page.waitForResponse(
+            (response) =>
+              new URL(response.url()).pathname === "/api/nodes/" + saved.id &&
+              response.status() === 404,
+          )
+        : undefined;
+    await page.getByRole("link", { name: "Zur Karte", exact: true }).click();
+    await expect(page).toHaveURL(/\/map$/);
+    await lookup;
+    await page.waitForFunction(() => window.__TEST_MAP__ !== undefined);
+    await expect.poll(() => camera(page)).toEqual(before);
+    if (variant === "revoked") {
+      await missing;
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+          ),
+      );
+      await expect(panel).toBeHidden();
+    } else if (variant === "superseded") {
+      try {
+        const marker = page
+          .locator('.map-marker[data-marker-category="node"]')
+          .first();
+        await expect(marker).toBeVisible();
+        await marker.click();
+        await expect(panel.locator("h3").first()).toHaveText(nearby.title);
+      } finally {
+        release();
+      }
+      await expect(panel.locator("h3").first()).toHaveText(nearby.title);
+    } else {
+      await expect(panel.locator("h3").first()).toHaveText(
+        "Fresh authorized selection",
+      );
+      await expect.poll(() => camera(page)).toEqual(before);
+    }
+    expect(lookups).toBeGreaterThan(0);
+  });
+}
+
+for (const lens of ["search", "filter"] as const) {
+  test(
+    "return preserves selected node and active " + lens,
+    async ({ page }) => {
+      await page.setViewportSize({ width: 1180, height: 820 });
+      await mockApiResponses(page);
+      const node = {
+        id: "return-lens-node",
+        title: "Selected with active lens",
+        kind: "event",
+        location: { lat: 53.5589, lon: 10.06 },
+        summary: "Selection remains available",
+        tags: [],
+        modules: [],
+        created_at: "2025-01-01T12:00:00Z",
+        updated_at: "2025-01-01T12:00:00Z",
+      };
+      await page.route(/\/api\/nodes(?:[/?]|$)/, async (route) => {
+        const url = new URL(route.request().url());
+        if (url.pathname === "/api/nodes/" + node.id)
+          await route.fulfill({ json: node });
+        else if (url.pathname === "/api/nodes")
+          await route.fulfill({
+            json: mockListResponse(route.request().url(), [node]),
+          });
+        else await route.fallback();
+      });
+      await page.goto("/map");
+      await page.waitForFunction(() => window.__TEST_MAP__ !== undefined);
+      await page.evaluate(() =>
+        window.__TEST_MAP__!.jumpTo({ center: [10.06, 53.5589], zoom: 14 }),
+      );
+      const marker = page
+        .locator('.map-marker[data-marker-category="node"]')
+        .first();
+      await expect(marker).toBeVisible();
+      await marker.click();
+      const panel = page.getByTestId("context-panel");
+      await expect(panel.locator("h3").first()).toHaveText(node.title);
+      const query = page.getByRole("combobox", { name: "Suchbegriff" });
+      const checkbox = page
+        .getByTestId("filter-overlay")
+        .getByRole("checkbox", { name: "Ereignis 1", exact: true });
+      if (lens === "search") {
+        await page.getByTestId("tool-fan-find").click();
+        await query.fill("preserved query");
+      } else {
+        await page.getByTestId("tool-fan-map-content").click();
+        await checkbox.check();
+      }
+      await returnThroughSettings(page);
+      await page.getByRole("link", { name: "Zur Karte", exact: true }).click();
+      await expect(page).toHaveURL(/\/map$/);
+      await expect(panel.locator("h3").first()).toHaveText(node.title);
+      if (lens === "search") {
+        await expect(query).toBeVisible();
+        await expect(query).toHaveValue("preserved query");
+      } else {
+        await expect(checkbox).toBeVisible();
+        await expect(checkbox).toBeChecked();
+      }
+    },
+  );
+}

@@ -672,6 +672,13 @@
   let discoveryHistoryId: string | undefined;
   let focusedListQuery: string | null = $state(null);
   let pendingMapReturn: MapReturnContext | undefined = $state();
+  let mapReturnLookup: AbortController | undefined;
+  function cancelMapReturn() {
+    mapReturnLookup?.abort();
+    mapReturnLookup = undefined;
+    pendingMapReturn = undefined;
+  }
+  onDestroy(cancelMapReturn);
   beforeNavigate(({ to, cancel, willUnload }) => {
     if ($kompositionDraft && to?.route.id !== "/map") {
       // The form's unsaved values are local to the composition panel.
@@ -686,6 +693,7 @@
         return;
       }
     }
+    cancelMapReturn();
     const center = map?.getCenter();
     const context: MapReturnContext | undefined =
       map && center
@@ -733,6 +741,7 @@
     }
     // Explicit focus, composition and filter URLs still win over a search.
     const parsed = parseMapUrlState($page.url.searchParams);
+    cancelMapReturn();
     pendingMapReturn = entry.mapContext;
     if (pendingMapReturn) {
       mapContentFilters.set(pendingMapReturn.filters);
@@ -749,7 +758,7 @@
 
   onMount(() =>
     onDiscoveryAccountChange(() => {
-      pendingMapReturn = undefined;
+      cancelMapReturn();
       focusedListQuery = null;
       resetNodeSearch();
       if ($page.route.id !== "/map") return;
@@ -1719,8 +1728,8 @@
       }
     }
   });
-  // Re-resolve the old selection against current authorised data rather than
-  // retaining entity payloads in navigation history.
+  // Restore lenses independently of selection. Nodes absent from the viewport
+  // are not necessarily absent from the authorised catalog.
   $effect.pre(() => {
     if (
       !pendingMapReturn ||
@@ -1731,28 +1740,65 @@
       return;
     const context = pendingMapReturn;
     const parsed = parseMapUrlState($page.url.searchParams);
-    if (parsed.compose || parsed.focus || parsed.lens) {
-      // The URL's explicit action stays authoritative. The previous camera
-      // and filters are already restored, without replaying an unrelated panel.
-      pendingMapReturn = undefined;
+    if (
+      parsed.compose ||
+      parsed.focus ||
+      parsed.lens ||
+      $selection ||
+      $kompositionDraft
+    ) {
+      cancelMapReturn();
       return;
     }
+    if (mapReturnLookup) return;
+    if (context.filterOpen) openFilterExclusive();
+    const target = context.selection;
     const selected =
-      context.selection &&
+      target &&
       markersData.find(
-        (item) =>
-          item.id === context.selection?.id &&
-          item.type === context.selection?.type,
+        (item) => item.id === target.id && item.type === target.type,
       );
-    pendingMapReturn = undefined;
     if (selected) {
-      closeSearch();
-      closeFilter();
+      pendingMapReturn = undefined;
       selectMapEntity(selected);
-    } else if (context.filterOpen) {
-      openFilterExclusive();
+    } else if (target?.type === "node" && !removedNodeIds.has(target.id)) {
+      // The exact same authorised lookup as a deep link, but without changing
+      // the URL, flying the camera or inserting an offscreen scene marker.
+      const controller = new AbortController();
+      mapReturnLookup = controller;
+      void restoreReturnNode(target.id, controller);
+    } else {
+      pendingMapReturn = undefined;
     }
   });
+
+  async function restoreReturnNode(id: string, controller: AbortController) {
+    const timeout = setTimeout(() => controller.abort(), 10_000);
+    try {
+      const { fetchFocusedNode } = await import("$lib/map/cursorPagination");
+      const node = await fetchFocusedNode(
+        fetch,
+        import.meta.env.PUBLIC_GEWEBE_API_BASE ?? "",
+        id,
+        controller.signal,
+      );
+      if (
+        node &&
+        mapReturnLookup === controller &&
+        !controller.signal.aborted &&
+        !get(selection) &&
+        !get(kompositionDraft) &&
+        !removedNodeIds.has(id)
+      )
+        enterFokus({ type: "node", id, data: node });
+    } catch {
+      // A revoked, missing or unavailable node must not replay old panel data.
+      // Keep the already restored lens and camera.
+    } finally {
+      clearTimeout(timeout);
+      if (mapReturnLookup === controller) cancelMapReturn();
+    }
+  }
   // Consume a resolved focus only on close. Replacing the current entry
   // preserves Back and unrelated URL state, without reopening a hidden lens.
   $effect(() => {
