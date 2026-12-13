@@ -1753,52 +1753,27 @@
     if (mapReturnLookup) return;
     if (context.filterOpen) openFilterExclusive();
     const target = context.selection;
-    const selected =
-      target &&
-      markersData.find(
-        (item) => item.id === target.id && item.type === target.type,
-      );
-    if (selected) {
+    if (!target) {
       pendingMapReturn = undefined;
-      selectMapEntity(selected);
-    } else if (target?.type === "node" && !removedNodeIds.has(target.id)) {
-      // The exact same authorised lookup as a deep link, but without changing
-      // the URL, flying the camera or inserting an offscreen scene marker.
-      const controller = new AbortController();
-      mapReturnLookup = controller;
-      void restoreReturnNode(target.id, controller);
-    } else {
-      pendingMapReturn = undefined;
+      return;
     }
-  });
-
-  async function restoreReturnNode(id: string, controller: AbortController) {
-    const timeout = setTimeout(() => controller.abort(), 10_000);
-    try {
-      const { fetchFocusedNode } = await import("$lib/map/cursorPagination");
-      const node = await fetchFocusedNode(
-        fetch,
-        import.meta.env.PUBLIC_GEWEBE_API_BASE ?? "",
-        id,
-        controller.signal,
-      );
-      if (
-        node &&
-        mapReturnLookup === controller &&
-        !controller.signal.aborted &&
-        !get(selection) &&
-        !get(kompositionDraft) &&
-        !removedNodeIds.has(id)
+    const controller = new AbortController();
+    mapReturnLookup = controller;
+    void import("$lib/map/returnSelection")
+      .then(({ restoreMapReturnSelection }) =>
+        restoreMapReturnSelection(
+          target,
+          () => markersData,
+          controller,
+          () =>
+            mapReturnLookup === controller && !removedNodeIds.has(target.id),
+        ),
       )
-        enterFokus({ type: "node", id, data: node });
-    } catch {
-      // A revoked, missing or unavailable node must not replay old panel data.
-      // Keep the already restored lens and camera.
-    } finally {
-      clearTimeout(timeout);
-      if (mapReturnLookup === controller) cancelMapReturn();
-    }
-  }
+      .catch(() => undefined)
+      .finally(() => {
+        if (mapReturnLookup === controller) cancelMapReturn();
+      });
+  });
   // Consume a resolved focus only on close. Replacing the current entry
   // preserves Back and unrelated URL state, without reopening a hidden lens.
   $effect(() => {
