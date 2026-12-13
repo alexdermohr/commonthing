@@ -1,15 +1,13 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { afterNavigate, goto } from "$app/navigation";
-  import { page } from "$app/stores";
+  import { page } from "$app/state";
   import { authStore } from "$lib/auth/store";
   import "$lib/styles/page-system.css";
   import {
     GovernanceApiError,
     createWeberProposal,
-    exitGuestAccount,
     formatRemaining,
-    requestGuestExitStepUp,
     listProposals,
     proposalTitle,
     proposalStatusLabel,
@@ -119,25 +117,23 @@
   }
 
   async function leaveWeltgewebe() {
-    if (!isGuest || leaving) return;
-    const confirmed = window.confirm(
-      "Gastkonto wirklich vollständig auflösen? Nach diesem Schritt senden wir einen Bestätigungslink an deine hinterlegte E-Mail-Adresse. Erst dessen Bestätigung löscht Account, eigene Weberanträge, Passkeys und Sitzungen dauerhaft.",
-    );
-    if (!confirmed) return;
+    const accountId = $authStore.account_id;
+    if (!isGuest || leaving || !accountId) return;
     leaving = true;
-    error = "";
-    leaveNotice = "";
     try {
-      const result = await exitGuestAccount();
+      const { confirmGuestExit } = await import("$lib/ui/guestExitFlow");
+      const result = await confirmGuestExit(accountId, () => {
+        error = "";
+        leaveNotice = "";
+      });
       if (result.status === "exited") {
         await authStore.checkAuth();
         await goto("/login");
-        return;
+      } else if (result.status === "blocked") {
+        error = result.error;
+      } else if (result.status === "step-up") {
+        leaveNotice = result.notice;
       }
-
-      await requestGuestExitStepUp(result.challengeId);
-      leaveNotice =
-        "Bestätigungslink gesendet. Dein Gastkonto bleibt bestehen, bis du den Link in deiner E-Mail bestätigst.";
     } catch (cause) {
       error = describeError(cause);
     } finally {
@@ -197,7 +193,7 @@
     await focusPendingApplicationSection();
     await refresh();
   });
-  let selectedProposalId = $derived($page.url.searchParams.get("id"));
+  let selectedProposalId = $derived(page.url.searchParams.get("id"));
   $effect.pre(() => {
     if (
       typeof window !== "undefined" &&
@@ -207,8 +203,8 @@
       void rebindProposalDetail(selectedProposalId);
     }
   });
-  let statusFilter = $derived($page.url.searchParams.get("status"));
-  let eventFilter = $derived($page.url.searchParams.get("ereignis"));
+  let statusFilter = $derived(page.url.searchParams.get("status"));
+  let eventFilter = $derived(page.url.searchParams.get("ereignis"));
   let visibleProposals = $derived(
     statusFilter === "consent" || statusFilter === "voting"
       ? proposals.filter((proposal) => proposal.status === statusFilter)
@@ -265,7 +261,6 @@
   <main class="wg-page wg-page--paper" data-testid="applications-page">
     <div class="wg-page__shell">
       <header class="wg-page__header">
-        <a class="wg-back-link" href="/map">← Zur Karte</a>
         <p class="wg-eyebrow">Gemeinsame Entscheidungen</p>
         <h1 class="wg-title">Anträge</h1>
         <p class="wg-lede">

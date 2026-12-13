@@ -306,7 +306,7 @@ export type MapResourceLoad = {
   nodeLoadMode: MapNodeLoadMode;
 };
 
-async function fetchFocusedNode(
+export async function fetchFocusedNode(
   fetcher: FetchLike,
   apiUrl: string,
   nodeId: string,

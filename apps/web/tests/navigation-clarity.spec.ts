@@ -51,7 +51,7 @@ test("Hauptmenü führt verständlich zu Kartenfunktionen und Seiten", async ({
   for (const [label, href] of [
     ["Karte", "/map"],
     ["Nachrichten", "/nachrichten"],
-    ["Mein Profil (Garnrolle)", "/settings#meine-garnrolle"],
+    ["Meine Garnrolle", "/settings#meine-garnrolle"],
     ["Anträge und Entscheidungen", "/antraege"],
     ["Einstellungen", "/settings"],
   ]) {
@@ -81,7 +81,7 @@ for (const [width, height] of [
   [320, 480],
   [390, 540],
 ]) {
-  test(`Geöffnetes Hauptmenü bleibt bei ${width}×${height} über der Kartenhilfe anklickbar`, async ({
+  test(`Geöffnetes Hauptmenü bleibt bei ${width}×${height} ohne Kartenhilfe anklickbar`, async ({
     page,
   }) => {
     await page.setViewportSize({ width, height });
@@ -94,7 +94,7 @@ for (const [width, height] of [
     await page.goto("/map");
     await expect(
       page.getByRole("button", { name: "Karte kennenlernen" }),
-    ).toBeVisible();
+    ).toHaveCount(0);
 
     await page.getByTestId("site-menu-trigger").click();
     const menu = page.getByRole("navigation", { name: "Hauptmenü" });

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { page as navigationPage } from "$app/state";
   import "../app.css";
   import "$lib/styles/tokens.css";
   import { onMount } from "svelte";
@@ -42,4 +43,9 @@
 
 <UpdateBanner />
 
+{#if ["/commons", "/antraege", "/nachrichten", "/settings", "/archive", "/impressum", "/datenschutz", "/federation", "/build"].includes(navigationPage.url.pathname)}
+  {#await import("$lib/components/SiteNavigation.svelte") then { default: SiteNavigation }}
+    <SiteNavigation />
+  {/await}
+{/if}
 {@render children?.()}

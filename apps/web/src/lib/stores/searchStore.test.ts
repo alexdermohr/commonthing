@@ -7,6 +7,8 @@ import {
   onDiscoveryAccountChange,
   searchQuery,
   stageDiscoverySearch,
+  stageMapReturn,
+  type MapReturnContext,
   takeDiscoverySearch,
 } from "./searchStore";
 
@@ -143,5 +145,50 @@ describe("transient discovery history", () => {
     }
     rememberDiscoveryHistory(first.id, "map", "must not reappear");
     expect(enterDiscoveryHistory("map", first.id, "popstate").query).toBeNull();
+  });
+});
+
+describe("account-bound map return", () => {
+  const context: MapReturnContext = {
+    camera: { center: [10, 53], zoom: 14, pitch: 0, bearing: 0 },
+    filters: { contentTypes: new Set(["event"]), topics: new Set() },
+    filterOpen: true,
+    selection: { type: "node", id: "return-node" },
+  };
+  it("restores only the addressed history entry or a single explicit return", () => {
+    bindDiscoveryHistoryAccount("map-return-a");
+    const entry = enterDiscoveryHistory("map", undefined, "enter");
+    rememberDiscoveryHistory(entry.id, "map", "draft", undefined, context);
+    expect(
+      enterDiscoveryHistory("map", entry.id, "popstate").mapContext,
+    ).toEqual(context);
+    stageMapReturn();
+    const returned = enterDiscoveryHistory("map", undefined, "goto");
+    expect(returned.query).toBe("draft");
+    expect(returned.mapContext).toEqual(context);
+    expect(
+      enterDiscoveryHistory("map", undefined, "goto").mapContext,
+    ).toBeUndefined();
+  });
+  it("does not revive a previous account's camera, selection or query", () => {
+    bindDiscoveryHistoryAccount("map-return-b");
+    const entry = enterDiscoveryHistory("map", undefined, "enter");
+    rememberDiscoveryHistory(
+      entry.id,
+      "map",
+      "private query",
+      undefined,
+      context,
+    );
+    stageMapReturn();
+    bindDiscoveryHistoryAccount("map-return-c");
+    expect(
+      enterDiscoveryHistory("map", entry.id, "popstate").mapContext,
+    ).toBeUndefined();
+    expect(enterDiscoveryHistory("map", undefined, "goto").query).toBeNull();
+    stageMapReturn();
+    expect(
+      enterDiscoveryHistory("map", undefined, "goto").mapContext,
+    ).toBeUndefined();
   });
 });

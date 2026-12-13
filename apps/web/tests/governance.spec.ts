@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { expect, test, type Page, type Route } from "@playwright/test";
 import { mockApiResponses } from "./fixtures/mockApi";
 
@@ -676,6 +677,102 @@ test("guest exit requests fresh step-up confirmation before deleting the account
   ).toBeVisible();
   await expect(page).toHaveURL(/\/antraege$/);
 });
+
+for (const phase of ["module", "challenge"] as const) {
+  test(
+    "guest exit keeps its requested account during " + phase + " loading",
+    async ({ page }) => {
+      await mockApiResponses(page, {
+        auth: { authenticated: true, account_id: GUEST_ID, role: "gast" },
+      });
+      await installGovernanceRoutes(page);
+      let account = GUEST_ID;
+      await page.route("**/api/auth/me", (route) =>
+        route.fulfill({
+          json: { authenticated: true, account_id: account, role: "gast" },
+        }),
+      );
+      let release!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let requests = 0;
+      let stepUps = 0;
+      await page.route("**/api/accounts/me/exit", async (route) => {
+        requests++;
+        if (phase === "challenge") await pending;
+        await route.fulfill({
+          status: 403,
+          json: {
+            error: "STEP_UP_REQUIRED",
+            challenge_id: "old-account-challenge",
+          },
+        });
+      });
+      await page.route(
+        "**/api/auth/step-up/magic-link/request",
+        async (route) => {
+          stepUps++;
+          await route.fulfill({ status: 204 });
+        },
+      );
+      const manifest = JSON.parse(
+        readFileSync(".svelte-kit/output/client/.vite/manifest.json", "utf8"),
+      ) as Record<string, { file?: string; name?: string }>;
+      const guestExit =
+        manifest["src/lib/ui/guestExitFlow.ts"]?.file ??
+        Object.values(manifest).find(
+          (record) => record.name === "guestExitFlow",
+        )?.file;
+      expect(guestExit).toBeTruthy();
+      if (phase === "module") {
+        await page.route("**/" + guestExit!, async (route) => {
+          await pending;
+          await route.continue();
+        });
+      }
+      await page.goto("/antraege");
+      const button = page.getByRole("button", {
+        name: "commonThing vollständig verlassen",
+      });
+      await expect(button).toBeVisible();
+      const requested = page.waitForRequest(
+        phase === "module" ? "**/" + guestExit! : "**/api/accounts/me/exit",
+      );
+      let confirmations = 0;
+      page.once("dialog", async (dialog) => {
+        confirmations++;
+        await dialog.accept();
+      });
+      try {
+        await button.click();
+        await requested;
+        account = "other-guest";
+        const changed = await page.evaluate(async () => {
+          const refresh = (
+            window as Window & {
+              __commonthingE2ERecheckAuth?: () => Promise<{
+                account_id?: string;
+              }>;
+            }
+          ).__commonthingE2ERecheckAuth;
+          if (!refresh) throw new Error("Missing session refresh hook");
+          return refresh();
+        });
+        expect(changed.account_id).toBe("other-guest");
+      } finally {
+        release();
+      }
+      await expect(page.getByRole("alert")).toContainText(
+        "Das angemeldete Konto hat sich geändert",
+      );
+      expect(confirmations).toBe(phase === "module" ? 0 : 1);
+      expect(requests).toBe(phase === "module" ? 0 : 1);
+      expect(stepUps).toBe(0);
+      await expect(button).toBeEnabled();
+    },
+  );
+}
 
 test("client-side hash navigation focuses the Weber application without remounting", async ({
   page,

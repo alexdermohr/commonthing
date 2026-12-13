@@ -64,6 +64,7 @@
     enterDiscoveryHistory,
     rememberDiscoveryHistory,
     onDiscoveryAccountChange,
+    type MapReturnContext,
   } from "$lib/stores/searchStore";
   import {
     openSearchExclusive,
@@ -83,10 +84,8 @@
     deriveLineEdges,
     selectMapEntity,
   } from "$lib/stores/mapView";
-  import {
-    evaluateMapContentFilters,
-    getMapContentType,
-  } from "$lib/map/contentFilters";
+  import { evaluateMapContentFilters } from "$lib/map/contentFilters";
+  import { isNodeKind } from "$lib/ui/productLanguage";
   import { get } from "svelte/store";
   import { knottingTopicTag } from "$lib/knottingTopics";
   import {
@@ -672,11 +671,62 @@
 
   let discoveryHistoryId: string | undefined;
   let focusedListQuery: string | null = $state(null);
-  beforeNavigate(() => {
+  let pendingMapReturn: MapReturnContext | undefined = $state();
+  let mapReturnLookup: AbortController | undefined;
+  function cancelMapReturn() {
+    mapReturnLookup?.abort();
+    mapReturnLookup = undefined;
+    pendingMapReturn = undefined;
+  }
+  onDestroy(cancelMapReturn);
+  beforeNavigate(({ to, cancel, willUnload }) => {
+    if ($kompositionDraft && to?.route.id !== "/map") {
+      // The form's unsaved values are local to the composition panel.
+      // Never silently discard them on a menu navigation.
+      if (
+        willUnload ||
+        !window.confirm(
+          "Ungespeicherten Entwurf verwerfen und Karte verlassen?",
+        )
+      ) {
+        cancel();
+        return;
+      }
+    }
+    cancelMapReturn();
+    const center = map?.getCenter();
+    const context: MapReturnContext | undefined =
+      map && center
+        ? {
+            camera: {
+              center: [center.lng, center.lat],
+              zoom: map.getZoom(),
+              bearing: map.getBearing(),
+              pitch: map.getPitch(),
+            },
+            filters: {
+              contentTypes: new Set($mapContentFilters.contentTypes),
+              topics: new Set($mapContentFilters.topics),
+            },
+            filterOpen: $isFilterOpen,
+            selection:
+              $selection && $selection.type !== "edge"
+                ? {
+                    type:
+                      $selection.type === "account"
+                        ? "garnrolle"
+                        : $selection.type,
+                    id: $selection.id,
+                  }
+                : null,
+          }
+        : undefined;
     rememberDiscoveryHistory(
       discoveryHistoryId,
       "map",
       $isSearchOpen ? $searchQuery.trim() : focusedListQuery,
+      undefined,
+      context,
     );
   });
   afterNavigate(({ type }) => {
@@ -691,6 +741,11 @@
     }
     // Explicit focus, composition and filter URLs still win over a search.
     const parsed = parseMapUrlState($page.url.searchParams);
+    cancelMapReturn();
+    pendingMapReturn = entry.mapContext;
+    if (pendingMapReturn) {
+      mapContentFilters.set(pendingMapReturn.filters);
+    }
     focusedListQuery = parsed.focus && !parsed.compose ? entry.query : null;
     if (parsed.compose || parsed.focus || parsed.lens === "filter") return;
     if (entry.query !== null || parsed.lens === "search") {
@@ -703,6 +758,7 @@
 
   onMount(() =>
     onDiscoveryAccountChange(() => {
+      cancelMapReturn();
       focusedListQuery = null;
       resetNodeSearch();
       if ($page.route.id !== "/map") return;
@@ -728,7 +784,16 @@
     if (!item) return false;
     closeSearch();
     closeFilter();
-    focusAndFlyToPoint(item);
+    // A native Back to a previously addressed entity preserves the actual
+    // working camera; a new deep link still navigates to its target.
+    if (
+      pendingMapReturn?.selection?.id === item.id &&
+      pendingMapReturn.selection.type === item.type
+    ) {
+      selectMapEntity(item);
+    } else {
+      focusAndFlyToPoint(item);
+    }
     return true;
   }
 
@@ -1123,15 +1188,17 @@
         currentBasemap.zoom,
       );
 
+      const restoredCamera = pendingMapReturn?.camera;
+      if (restoredCamera) authCameraMoved = true;
       activeBasemapScheme = readDocumentColorScheme();
       map = new maplibregl.Map({
         container,
-        center: initialCamera.center,
-        zoom: initialCamera.zoom,
+        center: restoredCamera?.center ?? initialCamera.center,
+        zoom: restoredCamera?.zoom ?? initialCamera.zoom,
         minZoom: currentBasemap.minZoom ?? 10,
         maxZoom: currentBasemap.maxZoom ?? 18,
-        pitch: currentBasemap.pitch ?? 0,
-        bearing: currentBasemap.bearing ?? 0,
+        pitch: restoredCamera?.pitch ?? currentBasemap.pitch ?? 0,
+        bearing: restoredCamera?.bearing ?? currentBasemap.bearing ?? 0,
         attributionControl: false,
         transformRequest: transformRequestFn,
       });
@@ -1412,18 +1479,10 @@
   let availableTopics = $derived.by(() => filterEvaluation.topics);
   let filteredMarkersData = $derived.by(() => filterEvaluation.entities);
   let showNodes = $derived.by(() => $view.showNodes);
-  let nodeContentTypes = $derived.by(
-    () =>
-      new Set(
-        markersData
-          .filter((marker) => marker.type === "node")
-          .map(getMapContentType),
-      ),
-  );
+  // Search is server-authoritative; a selected node kind remains valid
+  // even when the current viewport has zero loaded nodes of that kind.
   let activeSearchKinds = $derived.by(() =>
-    Array.from($mapContentFilters.contentTypes).filter((filter) =>
-      nodeContentTypes.has(filter),
-    ),
+    Array.from($mapContentFilters.contentTypes).filter(isNodeKind),
   );
   let activeSearchTags = $derived.by(() =>
     Array.from($mapContentFilters.topics).map(knottingTopicTag),
@@ -1668,6 +1727,52 @@
         lastResolvedFocusUrlSearch = search;
       }
     }
+  });
+  // Restore lenses independently of selection. Nodes absent from the viewport
+  // are not necessarily absent from the authorised catalog.
+  $effect.pre(() => {
+    if (
+      !pendingMapReturn ||
+      !map ||
+      isLoading ||
+      lastAppliedImmediateUrlSearch !== $page.url.search
+    )
+      return;
+    const context = pendingMapReturn;
+    const parsed = parseMapUrlState($page.url.searchParams);
+    if (
+      parsed.compose ||
+      parsed.focus ||
+      parsed.lens ||
+      $selection ||
+      $kompositionDraft
+    ) {
+      cancelMapReturn();
+      return;
+    }
+    if (mapReturnLookup) return;
+    if (context.filterOpen) openFilterExclusive();
+    const target = context.selection;
+    if (!target) {
+      pendingMapReturn = undefined;
+      return;
+    }
+    const controller = new AbortController();
+    mapReturnLookup = controller;
+    void import("$lib/map/returnSelection")
+      .then(({ restoreMapReturnSelection }) =>
+        restoreMapReturnSelection(
+          target,
+          () => markersData,
+          controller,
+          () =>
+            mapReturnLookup === controller && !removedNodeIds.has(target.id),
+        ),
+      )
+      .catch(() => undefined)
+      .finally(() => {
+        if (mapReturnLookup === controller) cancelMapReturn();
+      });
   });
   // Consume a resolved focus only on close. Replacing the current entry
   // preserves Back and unrelated URL state, without reopening a hidden lens.
