@@ -3,7 +3,6 @@ import { resolve } from "$app/paths";
 import { browser } from "$app/environment";
 import { get } from "svelte/store";
 import { page } from "$app/stores";
-import { stageMapReturn } from "./searchStore";
 
 // Only a native history entry created by our own in-app menu may be used for
 // Back. Direct links and reloads get a safe, explicit map destination.
@@ -25,7 +24,7 @@ const sitePaths = [
 type SitePath = (typeof sitePaths)[number];
 type SiteHref = SitePath | `${SitePath}#${string}` | `${SitePath}?${string}`;
 
-export function navigateSiteLink(event: MouseEvent, href: string) {
+export async function navigateSiteLink(event: MouseEvent, href: string) {
   if (
     !browser ||
     event.button !== 0 ||
@@ -47,7 +46,10 @@ export function navigateSiteLink(event: MouseEvent, href: string) {
   if (!sitePaths.some((path) => path === target.pathname)) return;
   event.preventDefault();
   if (target.href === current.href) return;
-  if (target.pathname === "/map" && !target.search) stageMapReturn();
+  if (target.pathname === "/map" && !target.search) {
+    const { stageMapReturn } = await import("./searchStore");
+    stageMapReturn();
+  }
   // Every admitted route has exactly one argument, with no dynamic params.
   const args = [href] as Parameters<typeof resolve<SiteHref>>;
   void goto(resolve<SiteHref>(...args), {
@@ -55,10 +57,11 @@ export function navigateSiteLink(event: MouseEvent, href: string) {
   });
 }
 
-export function backToPrevious() {
+export async function backToPrevious() {
   if (get(page).state.siteBackToken === token) {
     history.back();
   } else {
+    const { stageMapReturn } = await import("./searchStore");
     stageMapReturn();
     void goto(resolve("/map"));
   }

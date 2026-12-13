@@ -1,15 +1,13 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { afterNavigate, goto } from "$app/navigation";
-  import { page } from "$app/stores";
+  import { page } from "$app/state";
   import { authStore } from "$lib/auth/store";
   import "$lib/styles/page-system.css";
   import {
     GovernanceApiError,
     createWeberProposal,
-    exitGuestAccount,
     formatRemaining,
-    requestGuestExitStepUp,
     listProposals,
     proposalTitle,
     proposalStatusLabel,
@@ -119,7 +117,8 @@
   }
 
   async function leaveWeltgewebe() {
-    if (!isGuest || leaving) return;
+    const accountId = $authStore.account_id;
+    if (!isGuest || leaving || !accountId) return;
     const confirmed = window.confirm(
       "Gastkonto wirklich vollständig auflösen? Nach diesem Schritt senden wir einen Bestätigungslink an deine hinterlegte E-Mail-Adresse. Erst dessen Bestätigung löscht Account, eigene Weberanträge, Passkeys und Sitzungen dauerhaft.",
     );
@@ -128,6 +127,19 @@
     error = "";
     leaveNotice = "";
     try {
+      const { exitGuestAccount, requestGuestExitStepUp } =
+        await import("$lib/api/guestExit");
+      // Loading an optional chunk must not retarget a confirmed destructive action.
+      if (
+        $authStore.state !== "authenticated" ||
+        !$authStore.authenticated ||
+        $authStore.role !== "gast" ||
+        $authStore.account_id !== accountId
+      ) {
+        error =
+          "Das angemeldete Konto hat sich geändert. Bitte prüfe deine Anmeldung.";
+        return;
+      }
       const result = await exitGuestAccount();
       if (result.status === "exited") {
         await authStore.checkAuth();
@@ -135,6 +147,16 @@
         return;
       }
 
+      if (
+        $authStore.state !== "authenticated" ||
+        !$authStore.authenticated ||
+        $authStore.role !== "gast" ||
+        $authStore.account_id !== accountId
+      ) {
+        error =
+          "Das angemeldete Konto hat sich geändert. Bitte prüfe deine Anmeldung.";
+        return;
+      }
       await requestGuestExitStepUp(result.challengeId);
       leaveNotice =
         "Bestätigungslink gesendet. Dein Gastkonto bleibt bestehen, bis du den Link in deiner E-Mail bestätigst.";
@@ -197,7 +219,7 @@
     await focusPendingApplicationSection();
     await refresh();
   });
-  let selectedProposalId = $derived($page.url.searchParams.get("id"));
+  let selectedProposalId = $derived(page.url.searchParams.get("id"));
   $effect.pre(() => {
     if (
       typeof window !== "undefined" &&
@@ -207,8 +229,8 @@
       void rebindProposalDetail(selectedProposalId);
     }
   });
-  let statusFilter = $derived($page.url.searchParams.get("status"));
-  let eventFilter = $derived($page.url.searchParams.get("ereignis"));
+  let statusFilter = $derived(page.url.searchParams.get("status"));
+  let eventFilter = $derived(page.url.searchParams.get("ereignis"));
   let visibleProposals = $derived(
     statusFilter === "consent" || statusFilter === "voting"
       ? proposals.filter((proposal) => proposal.status === statusFilter)
