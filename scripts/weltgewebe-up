@@ -1148,11 +1148,14 @@ except Exception as exc:
   fi
 fi
 
+# Read the whole list before matching. Under pipefail, grep -q can close
+# the pipe while Compose is still writing and turn a match into a failure.
+configured_preflight_services="$(docker compose "${BASE_ARGS[@]}" config --services)"
+
 # Ollama and the projection worker are part of the bounded API deployment unit.
 # Refuse before image build or container mutation when the production VPS no
 # longer has enough measured capacity for the pinned 4B embedding model.
 if [[ "$DEPLOY_TARGET" == "vps" ]]; then
-  configured_preflight_services="$(docker compose "${BASE_ARGS[@]}" config --services)"
   if grep -qFx ollama <<< "$configured_preflight_services" || grep -qFx search-worker <<< "$configured_preflight_services"; then
     for bounded_value in "$WELTGEWEBE_SEARCH_MIN_DISK_BYTES" "$WELTGEWEBE_SEARCH_MIN_MEMORY_BYTES" "$WELTGEWEBE_SEARCH_MIN_CPU_COUNT"; do
       [[ "$bounded_value" =~ ^[0-9]+$ ]] || {
@@ -1335,7 +1338,7 @@ echo "   Current deploy SHA: $CURRENT_HEAD"
 
 # 5. Service Plan & Caddy Logic
 HAS_CADDY=0
-if docker compose "${BASE_ARGS[@]}" config --services | grep -qFx "caddy"; then
+if grep -qFx "caddy" <<< "$configured_preflight_services"; then
   HAS_CADDY=1
 fi
 

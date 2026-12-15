@@ -144,6 +144,7 @@ if [[ "$joined" == *" config "* ]]; then
 fi
 
 if [[ "$joined" == *" config --services "* ]]; then
+  echo services >> "$state/services.log"
   printf 'api\ndb\nnats\nschaubild\ncaddy\n'
   if [[ "$joined" == *" compose.api-image.override.yml "* || "$joined" == *" infra/compose/compose.api-image.override.yml "* ]]; then
     printf 'search-worker\n'
@@ -276,6 +277,10 @@ repo_plan="$(new_repo plan-only)"
 state_plan="$WORK_ROOT/plan-state"
 mkdir -p "$state_plan"
 out_plan="$(run_up "$repo_plan" "$state_plan" --deploy-scope api --plan-only 2>&1)"
+# One preflight read plus the protected-service snapshot and target selection.
+# A fourth read used to pipe Compose into an early-exiting grep for Caddy.
+[[ "$(wc -l < "$state_plan/services.log")" -le 3 ]] || fail "redundant Compose service discovery"
+assert_contains "$out_plan" "caddy: PROTECTED"
 plan_path="$repo_plan/.ops/deploy-plan-api.json"
 [[ -f "$plan_path" ]] || fail "plan-only did not create $plan_path"
 [[ ! -s "$state_plan/mutation.log" ]] || fail "plan-only mutated compose"
