@@ -5,16 +5,15 @@ import textwrap
 import unittest
 from pathlib import Path
 
-from scripts.ci.tests.test_deploy_exact_commit_integration import (
-    DEPLOY_SCRIPT,
-    DeployExactCommitIntegrationTests,
-    run,
-)
+# Import the module so unittest discovery does not collect its TestCase twice.
+from scripts.ci.tests import test_deploy_exact_commit_integration as deploy_tests
 
 
 class ProductionReceiptResilienceTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.fixture = DeployExactCommitIntegrationTests(methodName="runTest")
+        self.fixture = deploy_tests.DeployExactCommitIntegrationTests(
+            methodName="runTest"
+        )
         self.addCleanup(self.fixture.doCleanups)
         self.fixture.setUp()
 
@@ -25,7 +24,7 @@ class ProductionReceiptResilienceTests(unittest.TestCase):
         malformed = fixture.root / "malformed-receipt.json"
         malformed.write_text("{not-json\n", encoding="utf-8")
         receipt = fixture.state / "receipts" / f"{fixture.commit}.json"
-        run(
+        deploy_tests.run(
             fixture.privileged(
                 [
                     "install",
@@ -40,7 +39,7 @@ class ProductionReceiptResilienceTests(unittest.TestCase):
                 ]
             )
         )
-        run(
+        deploy_tests.run(
             fixture.privileged(
                 [
                     "install",
@@ -184,9 +183,9 @@ class ProductionReceiptResilienceTests(unittest.TestCase):
         self.assertEqual(child_umasks, ["0077", "0077"])
 
     def test_reviewed_resilience_preconditions_are_already_present(self) -> None:
-        deploy = Path(DEPLOY_SCRIPT).read_text(encoding="utf-8")
+        deploy = Path(deploy_tests.DEPLOY_SCRIPT).read_text(encoding="utf-8")
         reconciler = (
-            Path(DEPLOY_SCRIPT)
+            Path(deploy_tests.DEPLOY_SCRIPT)
             .with_name("reconcile-production-main-vps.sh")
             .read_text(encoding="utf-8")
         )
