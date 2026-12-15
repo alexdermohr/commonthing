@@ -108,10 +108,7 @@ impl WebPushService {
 
         let public_key =
             URL_SAFE_NO_PAD.encode(vapid_key.verifying_key().to_sec1_point(false).as_bytes());
-        let client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .connect_timeout(Duration::from_secs(5))
-            .timeout(Duration::from_secs(15))
+        let client = Self::client_builder()
             .build()
             .context("failed to build Web Push HTTP client")?;
 
@@ -122,6 +119,13 @@ impl WebPushService {
             contact: contact.trim().to_string(),
             allowed_host_suffixes: Arc::new(allowed_host_suffixes),
         })
+    }
+
+    fn client_builder() -> reqwest::ClientBuilder {
+        reqwest::Client::builder()
+            .redirect(reqwest::redirect::Policy::none())
+            .connect_timeout(Duration::from_secs(5))
+            .timeout(Duration::from_secs(15))
     }
 
     pub fn public_key(&self) -> &str {
@@ -1248,6 +1252,9 @@ async fn finish_delivery(
 fn bounded_error(error: &str) -> String {
     error.chars().take(2_000).collect()
 }
+
+#[cfg(test)]
+mod http_tests;
 
 #[cfg(test)]
 mod tests {
