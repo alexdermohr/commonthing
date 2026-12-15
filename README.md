@@ -124,7 +124,7 @@ Weitere wichtige Prüfpfade:
 | Garnrolle | Account, teilweise historisch Role | persönlicher Ausgangspunkt im Gewebe |
 | Knoten | Node | Ort, Ressource, Vorhaben oder anderer gemeinschaftlicher Bezugspunkt |
 | Faden | Edge | Beziehung zwischen Garnrollen und/oder Knoten |
-| Gespräch | Conversation/Message | geplant und vertraglich beschrieben, aber noch kein vollständiger produktiver Persistenzpfad |
+| Gespräch | Conversation/Message | Gespräche zu Knoten, Webgemeindezentren und Direktnachrichten nutzen PostgreSQL (`domain_conversations`, `domain_messages`); bei Anträgen bestimmt der aktive Umstellungsstand den Speicherpfad. |
 
 Neue und öffentlich ausgegebene Accounts sind ausschließlich Garnrollen. Die
 Kartenwirkung wird über `map_state=not_on_map|exact|radius` beschrieben. Die

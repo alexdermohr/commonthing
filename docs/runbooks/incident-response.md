@@ -52,9 +52,9 @@ Vorfallklassen:
   Account-Positionen (`public_pos`/`location`), E-Mail-Adressen, Magic-Link-Token.
 
 Nicht in diesem Runbook: reguläre Deployments
-([`docs/deploy/README.md`](../deploy/README.md)) und der quartalsweise
-Disaster-Recovery-Drill ([`docs/runbook.md` §2](../runbook.md)), der diesen
-Ablauf einübt.
+([`docs/deploy/README.md`](../deploy/README.md)) und der Wiederherstellungstest
+([`docs/runbook.md` §4](../runbook.md#4-wiederherstellung)). Ein fester
+Drill-Rhythmus ist dort noch nicht beschlossen.
 
 ### Rollen
 
@@ -170,7 +170,7 @@ just smoke-seed
 - **Maßnahmen ableiten:** konkrete, zugeordnete Folge-Aufgaben.
 - **Runbooks pflegen:** dieses Runbook, [DB Recovery](db-recovery.md) und ggf.
   [`docs/runbook.md` §2](../runbook.md) mit den Erkenntnissen aktualisieren.
-- **Drill abgleichen:** Falls relevant, den quartalsweisen DR-Drill anpassen.
+- **Wiederherstellungstest abgleichen:** Falls relevant, den Ablauf in `docs/runbook.md` §4 anpassen.
 
 ## 8. Evidenzsicherung
 
@@ -204,8 +204,8 @@ Vor jeder verändernden Maßnahme sichern:
 ## 10. Verweise auf relevante Systeme und Artefakte
 
 - [DB Recovery Runbook](db-recovery.md) — Datenwiederherstellung im Detail
-- [`docs/runbook.md`](../runbook.md) — Onboarding, DR-Drill (§2), Public-Login-
-  Konfiguration (§3), Account-Bootstrap (§4)
+- [`docs/runbook.md`](../runbook.md) — Onboarding (§1), Wiederherstellungstest (§4),
+  Public Login und SMTP (§5), Account- und Produkt-Smokes (§6)
 - [Observability Runbook](../runbook.observability.md) — Prometheus/Grafana/Loki/Tempo
 - [`docs/deploy/security.md`](../deploy/security.md) — Sicherheitsleitplanken
 - [`docs/deploy/DRIFT_POLICY.md`](../deploy/DRIFT_POLICY.md) — Konfigurations-Drift
