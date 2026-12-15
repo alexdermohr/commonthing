@@ -457,6 +457,99 @@ class ClassifyProductionLiveStateTest(unittest.TestCase):
             self.assertEqual(CLASSIFY.git_rollout_start(repo, middle, new), 1700000100)
             self.assertIsNone(CLASSIFY.git_rollout_start(repo, new, new))
             self.assertIsNone(CLASSIFY.git_rollout_start(repo, X, new))
+            # A merge queue creates the commit before it reaches main; the debt
+            # starts at the landing time, never before the committer time.
+            asked = []
+
+            def landed(value):
+                def lookup(commit):
+                    asked.append(commit)
+                    return value
+                return lookup
+
+            self.assertEqual(
+                CLASSIFY.git_rollout_start(repo, old, new, landed_at=landed(1700001982)),
+                1700001982,
+            )
+            self.assertEqual(asked, [middle])
+            for unusable in (None, 1700000049, True, "1700001982"):
+                with self.subTest(landed=unusable):
+                    self.assertEqual(
+                        CLASSIFY.git_rollout_start(repo, old, new, landed_at=landed(unusable)),
+                        1700000050,
+                    )
+            self.assertIsNone(
+                CLASSIFY.git_rollout_start(repo, new, new, landed_at=landed(1700001982))
+            )
+
+    def test_main_landing_time_is_the_earliest_exact_push_run(self) -> None:
+        run = {
+            "head_sha": C, "head_branch": "main", "event": "push",
+            "path": ".github/workflows/ci.yml",
+            "repository": {"full_name": "heimgewebe/commonthing"},
+            "head_repository": {"full_name": "heimgewebe/commonthing"},
+            "id": 42, "run_number": 10, "run_attempt": 2,
+            "status": "in_progress", "conclusion": None,
+            "created_at": "2026-12-12T18:23:22Z",
+            "updated_at": "2026-12-12T18:40:00Z",
+        }
+        later = {**run, "id": 43, "run_number": 11, "created_at": "2026-12-12T19:00:00Z"}
+        foreign = [
+            {**run, "head_sha": B, "created_at": "2026-12-12T17:00:00Z"},
+            {**run, "event": "merge_group", "created_at": "2026-12-12T17:51:02Z"},
+            {**run, "head_branch": "gh-readonly-queue/main", "created_at": "2026-12-12T17:52:00Z"},
+            {**run, "path": ".github/workflows/not-ci.yml", "created_at": "2026-12-12T17:00:00Z"},
+            {**run, "created_at": "not-a-time"},
+        ]
+        landing = CLASSIFY.main_landing_time({"workflow_runs": [later, *foreign, run]}, C)
+        self.assertEqual(landing, CLASSIFY._timestamp("2026-12-12T18:23:22Z"))
+        self.assertIsNone(CLASSIFY.main_landing_time({"workflow_runs": foreign}, C))
+        self.assertIsNone(CLASSIFY.main_landing_time({"workflow_runs": None}, C))
+        self.assertIsNone(CLASSIFY.main_landing_time([], C))
+
+    def test_queued_merge_within_ci_grace_after_landing_is_pending(self) -> None:
+        # d945004 (2026-12-12): committed 17:51:02 by the merge queue, landed on
+        # main 18:23:22, classified 18:52 while main CI still ran. Measured from
+        # the committer time this was a false ci_wait_overdue alert.
+        committed = CLASSIFY._timestamp("2026-12-12T17:51:02Z")
+        landed = CLASSIFY._timestamp("2026-12-12T18:23:22Z")
+        observed = committed + 3690
+        waiting = CLASSIFY.MainCIObservation(C, "waiting", 42, detail="in_progress")
+
+        def at(owed_since):
+            return CLASSIFY.classify(
+                receipt(B), expected_commit=C, main_commit=C,
+                now=lambda: observed, pending_grace_seconds=1200,
+                is_ancestor=ancestor,
+                rollout_start=lambda _live, _target: owed_since,
+                main_ci=lambda _target: waiting, main_ci_grace_seconds=3600,
+            )
+
+        self.assertEqual(at(committed).rollout_stage, "ci_wait_overdue")
+        self.assertEqual(at(landed).rollout_stage, "ci_waiting")
+        self.assertFalse(at(landed).alert)
+
+    def test_cli_measures_rollout_debt_from_main_landing(self) -> None:
+        seen = {}
+
+        def start(repo, live, target, landed_at=None):
+            seen["landed_at"] = landed_at
+            return None
+
+        with tempfile.TemporaryDirectory() as tmp:
+            receipt_path = Path(tmp) / "receipt.json"
+            receipt_path.write_text(json.dumps(receipt(B)))
+            output = Path(tmp) / "state.json"
+            with (
+                patch.object(CLASSIFY, "git_is_ancestor",
+                             side_effect=lambda repo, a, d: ancestor(a, d)),
+                patch.object(CLASSIFY, "git_rollout_start", side_effect=start),
+            ):
+                CLASSIFY.main([
+                    "--receipt", str(receipt_path), "--expected-commit", C,
+                    "--main-commit", C, "--repo", tmp, "--output", str(output),
+                ])
+        self.assertIs(seen["landed_at"], CLASSIFY.observe_main_landing)
 
     def test_cli_exit_code_follows_alert(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
