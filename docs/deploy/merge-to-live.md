@@ -328,6 +328,15 @@ aktuelle `main`-Linie ein und schreibt `production-live-state.json`:
 | `outage` | Endpunkt nicht lesbar oder nicht HTTP 200 | ja |
 | `monitor_failure` | Receipt oder Klassifikation fehlt oder ist unvollständig | ja |
 
+Alle Rollout-Fristen (auch die Wartefrist auf die exakte `main`-CI,
+`--main-ci-grace-seconds`) laufen ab dem Zeitpunkt, an dem der erste
+`main`-Commit nach dem Live-Commit auf `main` ankam. Als Ankunft gilt die
+Erstellzeit des frühesten exakten `main`-Push-Laufs von `ci.yml` für diesen
+Commit. Die Committer-Zeit taugt dafür nicht: Die Merge-Queue erzeugt den
+Commit vor ihrer eigenen CI, also rund 30 Minuten vor der Ankunft. Fehlt der
+Laufnachweis oder liegt er vor der Committer-Zeit, gilt konservativ die
+Committer-Zeit.
+
 `superseded` ist kein Produktionsnachweis: Den liefert nur der Lauf des neueren
 Commits selbst. Deshalb schließt ausschließlich `current` einen offenen Alarm.
 

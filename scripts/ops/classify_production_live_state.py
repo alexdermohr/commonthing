@@ -136,13 +136,8 @@ def git_commit_time(repo: Path, commit: str) -> int | None:
     return int(raw)
 
 
-def git_rollout_start(repo: Path, live: str, target: str) -> int | None:
-    """Committer time of the first main commit after ``live`` on the way to ``target``.
-
-    The rollout has been owed since that commit landed. Measuring from
-    ``target`` instead would let every further merge restart the grace period
-    while production stays stuck on ``live``.
-    """
+def git_first_owed_commit(repo: Path, live: str, target: str) -> str | None:
+    """First main commit after ``live`` on the way to ``target``."""
     completed = subprocess.run(
         ["git", "-C", str(repo), "rev-list", "--first-parent", "--reverse", f"{live}..{target}"],
         check=False,
@@ -152,7 +147,36 @@ def git_rollout_start(repo: Path, live: str, target: str) -> int | None:
     lines = completed.stdout.split()
     if completed.returncode != 0 or not lines:
         return None
-    return git_commit_time(repo, lines[0])
+    return lines[0]
+
+
+def git_rollout_start(
+    repo: Path,
+    live: str,
+    target: str,
+    landed_at: Callable[[str], int | None] | None = None,
+) -> int | None:
+    """Time since which the first main commit after ``live`` is owed to production.
+
+    The rollout has been owed since that commit landed. Measuring from
+    ``target`` instead would let every further merge restart the grace period
+    while production stays stuck on ``live``.
+
+    A merge queue creates the commit (committer time) before its queue CI runs,
+    so the commit reaches main only later. ``landed_at`` reports when the commit
+    reached main; it is used only when it is not earlier than the committer
+    time. Without that evidence the committer time is the conservative bound.
+    """
+    first = git_first_owed_commit(repo, live, target)
+    if first is None:
+        return None
+    committed = git_commit_time(repo, first)
+    if committed is None or landed_at is None:
+        return committed
+    landed = landed_at(first)
+    if type(landed) is int and landed >= committed:
+        return landed
+    return committed
 
 
 @dataclass(frozen=True)
@@ -214,6 +238,37 @@ def observe_main_ci(commit: str) -> MainCIObservation:
     except hold.HoldReleaseError as exc:
         return MainCIObservation(commit, "unavailable", detail=str(exc))
     return main_ci_observation(payload, commit)
+
+
+def main_landing_time(payload: object, commit: str) -> int | None:
+    """Creation time of the earliest exact main push CI run for ``commit``.
+
+    GitHub creates that run when the commit reaches main, so it is the landing
+    time. Every run must pass the same exact-run selector as admission.
+    """
+    hold = _hold_release_module()
+    runs = payload.get("workflow_runs") if isinstance(payload, dict) else None
+    if not isinstance(runs, list):
+        return None
+    stamps = []
+    for run in runs:
+        try:
+            hold.select_latest_main_ci_run({"workflow_runs": [run]}, commit)
+        except hold.HoldReleaseError:
+            continue
+        created = _timestamp(run.get("created_at"))
+        if created is not None:
+            stamps.append(created)
+    return min(stamps) if stamps else None
+
+
+def observe_main_landing(commit: str) -> int | None:
+    hold = _hold_release_module()
+    try:
+        payload = hold.fetch_main_ci_runs(commit, token=os.environ.get("GITHUB_TOKEN"))
+    except hold.HoldReleaseError:
+        return None
+    return main_landing_time(payload, commit)
 
 
 def revalidate_against(receipt: dict[str, Any], commit: str) -> list[str]:
@@ -615,7 +670,9 @@ def main(argv: list[str] | None = None) -> int:
         now=time.time,
         pending_grace_seconds=args.pending_grace_seconds,
         is_ancestor=lambda a, d: git_is_ancestor(args.repo, a, d),
-        rollout_start=lambda live, target: git_rollout_start(args.repo, live, target),
+        rollout_start=lambda live, target: git_rollout_start(
+            args.repo, live, target, landed_at=observe_main_landing
+        ),
         main_ci=observe_main_ci,
         main_ci_grace_seconds=args.main_ci_grace_seconds,
     )
