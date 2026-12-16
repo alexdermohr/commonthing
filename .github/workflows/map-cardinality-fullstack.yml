@@ -107,8 +107,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
+          bash "$GITHUB_WORKSPACE/scripts/ci/install-ubuntu-packages.sh" \
             libpq-dev libssl-dev pkg-config postgresql-client
           psql "${PROOF_DATABASE_URL}" -v ON_ERROR_STOP=1 -Atc \
             "SELECT current_database(), count(*) FROM pg_catalog.pg_tables WHERE schemaname = 'public';"
