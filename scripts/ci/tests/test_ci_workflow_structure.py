@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import yaml
+
 from scripts.ci.check_ci_workflow_structure import validate, validate_workflow_texts
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -218,3 +220,21 @@ def test_guard_rejects_duplicate_installer_step_name() -> None:
         assert marker in texts["ci.yml"]
         texts["ci.yml"] = texts["ci.yml"].replace(marker, duplicate + marker, 1)
         _assert_installer_contract_rejected(texts, step_name)
+
+
+def test_playwright_system_packages_use_ubuntu_sources() -> None:
+    configure = 'bash "$GITHUB_WORKSPACE/scripts/ci/install-ubuntu-packages.sh" --configure-runner'
+    for workflow in WORKFLOW_DIR.glob("*.y*ml"):
+        text = workflow.read_text(encoding="utf-8")
+        if "playwright" not in text:
+            continue
+        jobs = yaml.safe_load(text)["jobs"]
+        for job, spec in jobs.items():
+            previous = ""
+            for step in spec.get("steps", []):
+                command = step.get("run", "")
+                if "playwright install" in command and (
+                    "--with-deps" in command or "install-deps" in command
+                ):
+                    assert previous == configure, f"{workflow.name}/{job} needs Ubuntu-only APT"
+                previous = command.strip()

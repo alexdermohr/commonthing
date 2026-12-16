@@ -123,6 +123,9 @@ jobs:
             ${{ runner.os }}-${{ runner.arch }}-playwright-
             ${{ runner.os }}-ms-playwright-
 
+      - name: Limit Playwright package sources to Ubuntu
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/install-ubuntu-packages.sh" --configure-runner
+
       - name: Install Playwright browsers
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: ""

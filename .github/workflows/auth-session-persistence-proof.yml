@@ -168,6 +168,9 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-playwright-
 
+      - name: Limit Playwright package sources to Ubuntu
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/install-ubuntu-packages.sh" --configure-runner
+
       - name: Install Playwright Chromium with system deps
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: ""
