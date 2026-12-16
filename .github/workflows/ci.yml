@@ -248,8 +248,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y age
+          bash "$GITHUB_WORKSPACE/scripts/ci/install-ubuntu-packages.sh" age
           command -v age
           command -v age-keygen
           age --version
@@ -658,7 +657,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # tag: v7.0.1
       - name: Install PostgreSQL client
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends postgresql-client
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/install-ubuntu-packages.sh" postgresql-client
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@e97e2d8cc328f1b50210efc529dca0028893a2d9 # tag: v1
         with:
@@ -732,8 +731,7 @@ jobs:
         run: |
           set -euo pipefail
           echo "Installing shell linters..."
-          sudo apt-get update -qq
-          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends shellcheck shfmt
+          bash "$GITHUB_WORKSPACE/scripts/ci/install-ubuntu-packages.sh" shellcheck shfmt
           shell_files="${RUNNER_TEMP:-/tmp}/weltgewebe-shell-files.txt"
           python3 scripts/tools/list-shell-files.py > "${shell_files}"
           if [ -s "${shell_files}" ]; then
@@ -822,8 +820,7 @@ jobs:
           echo "Checking for jq..."
           if ! command -v jq >/dev/null 2>&1; then
             echo "jq not found, installing..."
-            sudo apt-get update -qq
-            sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends jq
+            bash "$GITHUB_WORKSPACE/scripts/ci/install-ubuntu-packages.sh" jq
           fi
           echo "Linting JSON files..."
           git ls-files -z -- '*.json' ':!:**/package-lock.json' | xargs -r -0 --no-run-if-empty \

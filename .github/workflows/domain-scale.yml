@@ -42,7 +42,7 @@ jobs:
           python-version-file: '.python-version'
 
       - name: Install PostgreSQL client
-        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends postgresql-client
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/install-ubuntu-packages.sh" postgresql-client
 
       - name: Validate scale contract
         run: python3 -B scripts/performance/domain_scale.py validate
@@ -137,8 +137,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends postgresql-client
+          bash "$GITHUB_WORKSPACE/scripts/ci/install-ubuntu-packages.sh" postgresql-client
           docker pull "${K6_IMAGE}"
           docker run --rm "${K6_IMAGE}" version
 

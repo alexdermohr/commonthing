@@ -65,8 +65,7 @@ jobs:
         shell: bash
         run: |
           set -Eeuo pipefail
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends postgresql-client
+          bash "$GITHUB_WORKSPACE/scripts/ci/install-ubuntu-packages.sh" postgresql-client
 
       - name: Compare exact pre/post-1944 revisions with real healthy event workers
         shell: bash
