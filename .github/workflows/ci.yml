@@ -603,6 +603,9 @@ jobs:
             ${{ runner.os }}-web-runtime-
             ${{ runner.os }}-ms-playwright-
 
+      - name: Limit Playwright package sources to Ubuntu
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/install-ubuntu-packages.sh" --configure-runner
+
       - name: Install Playwright Chromium
         run: pnpm exec playwright install --with-deps chromium
 

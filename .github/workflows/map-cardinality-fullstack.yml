@@ -195,6 +195,9 @@ jobs:
           cache: pnpm
           cache-dependency-path: apps/web/pnpm-lock.yaml
 
+      - name: Limit Playwright package sources to Ubuntu
+        run: bash "$GITHUB_WORKSPACE/scripts/ci/install-ubuntu-packages.sh" --configure-runner
+
       - name: Install web dependencies, Chromium and WebKit
         working-directory: apps/web
         shell: bash
