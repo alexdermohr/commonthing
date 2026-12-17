@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 import subprocess
 import unittest
 from pathlib import Path
@@ -19,10 +20,14 @@ EXPECTED_GIT_MAINTENANCE_ENV = {
 
 
 class GitFixtureMaintenanceIsolationTests(unittest.TestCase):
-    def test_validate_tests_disables_automatic_git_maintenance(self) -> None:
+    def validate_tests_ci_command(self, durations: str | None) -> str:
+        env = {k: v for k, v in os.environ.items() if k != "CI_TEST_DURATIONS"}
+        if durations is not None:
+            env["CI_TEST_DURATIONS"] = durations
         result = subprocess.run(
             ["make", "--no-print-directory", "-n", "validate-tests"],
             cwd=ROOT,
+            env=env,
             text=True,
             capture_output=True,
             check=False,
@@ -30,7 +35,8 @@ class GitFixtureMaintenanceIsolationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
         # make validate-tests runs scripts/ci discover via uv-locked tools/py.
-        python_command = "python -m unittest discover scripts/ci/tests/"
+        options = "" if durations is None else f"--durations {durations} "
+        python_command = f"python -m unittest discover {options}scripts/ci/tests/"
         command = next(
             (
                 line.strip()
@@ -42,18 +48,24 @@ class GitFixtureMaintenanceIsolationTests(unittest.TestCase):
         )
         self.assertIsNotNone(command, result.stdout)
         assert command is not None
+        return command
 
-        python_index = command.index(python_command)
-        expected_assignments = (
-            "GIT_CONFIG_COUNT=2",
-            "GIT_CONFIG_KEY_0=maintenance.auto",
-            "GIT_CONFIG_VALUE_0=false",
-            "GIT_CONFIG_KEY_1=gc.auto",
-            "GIT_CONFIG_VALUE_1=0",
-        )
-        for assignment in expected_assignments:
-            self.assertIn(assignment, command)
-            self.assertLess(command.index(assignment), python_index)
+    def test_validate_tests_disables_automatic_git_maintenance(self) -> None:
+        # CI enables runtime evidence; the Git isolation must hold either way.
+        for durations in (None, "30"):
+            with self.subTest(durations=durations):
+                command = self.validate_tests_ci_command(durations)
+                python_index = command.index("python -m unittest discover")
+                expected_assignments = (
+                    "GIT_CONFIG_COUNT=2",
+                    "GIT_CONFIG_KEY_0=maintenance.auto",
+                    "GIT_CONFIG_VALUE_0=false",
+                    "GIT_CONFIG_KEY_1=gc.auto",
+                    "GIT_CONFIG_VALUE_1=0",
+                )
+                for assignment in expected_assignments:
+                    self.assertIn(assignment, command)
+                    self.assertLess(command.index(assignment), python_index)
 
     def test_direct_git_commands_disable_automatic_maintenance(self) -> None:
         completed = subprocess.CompletedProcess(

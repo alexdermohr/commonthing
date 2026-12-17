@@ -538,6 +538,8 @@ jobs:
       - name: Validate project
         env:
           CARGO_TERM_COLOR: always
+          # Report the slowest scripts/ci unittest cases in every regular run (#1474).
+          CI_TEST_DURATIONS: "30"
         run: |
           set -euo pipefail
           just ci

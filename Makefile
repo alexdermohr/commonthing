@@ -35,7 +35,7 @@ validate-tests: require-uv-tooling agent-contract-check
 	$(UV_RUN) python -m unittest discover scripts/docmeta/tests/
 	$(UV_RUN) python -m unittest discover scripts/agent/tests/
 	# Full make validate Python path is tools/py only (no bare host python3).
-	$(CI_TEST_GIT_ENV) $(UV_RUN) python -m unittest discover scripts/ci/tests/
+	$(CI_TEST_GIT_ENV) $(UV_RUN) python -m unittest discover $(if $(CI_TEST_DURATIONS),--durations $(CI_TEST_DURATIONS) )scripts/ci/tests/
 	$(UV_RUN) python -m pytest -q scripts/ci/tests/test_semantic_search_production_activation.py scripts/ci/tests/test_schauwerk_editor_release_preflight.py
 	$(UV_RUN) python scripts/docmeta/validate_claim_registry.py
 	$(UV_RUN) python scripts/docmeta/validate_doc_freshness_registry.py
@@ -139,3 +139,8 @@ ps:
 
 smoke:
 	gh workflow run compose-smoke --ref main || true
+
+# Optional runtime evidence for the scripts/ci unittest suite (#1474).
+# Empty keeps local runs unchanged; CI sets a count so every regular run
+# reports its slowest tests. unittest --durations needs Python >= 3.12.
+CI_TEST_DURATIONS ?=

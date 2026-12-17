@@ -179,7 +179,8 @@ class TestAgentToolingLock(unittest.TestCase):
             makefile,
         )
         self.assertIn(
-            "$(CI_TEST_GIT_ENV) $(UV_RUN) python -m unittest discover scripts/ci/tests/",
+            "$(CI_TEST_GIT_ENV) $(UV_RUN) python -m unittest discover "
+            "$(if $(CI_TEST_DURATIONS),--durations $(CI_TEST_DURATIONS) )scripts/ci/tests/",
             makefile,
         )
         self.assertIn(
