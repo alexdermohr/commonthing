@@ -44,6 +44,7 @@ temporary_source=""
 source_archive=""
 target_commit=""
 artifact_sha=""
+observed_builder_image=""
 state_result=""
 deploy_invocation_id=""
 rollback_baseline=""
@@ -557,7 +558,7 @@ write_state() {
   local detail="${3:-}"
   [[ -n "$target_commit" ]] || return 0
   local receipt="$RECEIPT_ROOT/$target_commit.json"
-  run_ops_python "$receipt" "$target_commit" "$result" "$artifact_sha" "$observed_main" "$detail" "${deploy_invocation_id:-}" "${rollback_baseline:-}" << 'PY' || return 1
+  run_ops_python "$receipt" "$target_commit" "$result" "$artifact_sha" "$observed_main" "$detail" "${deploy_invocation_id:-}" "${rollback_baseline:-}" "${observed_builder_image:-}" << 'PY' || return 1
 import json
 import os
 import secrets
@@ -606,6 +607,68 @@ if payload["result"] in {"deploying", "deployment_failed", "rolled_back", "faile
                 }):
             raise SystemExit("rollback baseline identity is invalid")
         payload["rollback_baseline"] = base
+# Runtime observations are diagnostics, never authority to deploy or roll back.
+if payload["result"] in {"verified", "consistent_observed_unattested"}:
+    import hashlib
+    import re
+    import subprocess
+
+    def snapshot():
+        # One bounded projection. Never read Config.Env or entire container objects.
+        fmt = '{{.Id}} {{.Image}} {{index .Config.Labels "com.docker.compose.config-hash"}}'
+        output = subprocess.check_output(
+            ["docker", "inspect", "--type", "container", "--format", fmt,
+             "weltgewebe-api-1", "weltgewebe-caddy-1"],
+            timeout=5, stderr=subprocess.DEVNULL, text=True,
+        ).splitlines()
+        if len(output) != 2 or not all(re.fullmatch(
+                r"[0-9a-f]{64} sha256:[0-9a-f]{64} [0-9a-f]{64}", row) for row in output):
+            raise ValueError("incomplete runtime snapshot")
+        return [row.split() for row in output]
+
+    try:
+        before = snapshot()
+        manifest = subprocess.check_output(
+            ["docker", "exec", before[1][0], "sha256sum",
+             "/srv/weltgewebe-basemap/basemap-germany.meta.json"],
+            timeout=5, stderr=subprocess.DEVNULL, text=True,
+        ).partition(" ")[0]
+        if not re.fullmatch(r"[0-9a-f]{64}", manifest) or before != snapshot():
+            raise ValueError("runtime changed during observation")
+        identity = {
+            "api_image": before[0][1],
+            "edge_image": before[1][1],
+            "compose_config_sha256": hashlib.sha256(
+                (before[0][2] + ":" + before[1][2]).encode("ascii")
+            ).hexdigest(),
+            "map_manifest_sha256": manifest,
+        }
+    except (OSError, ValueError, subprocess.SubprocessError):
+        identity = {}
+    payload["runtime_identity"] = identity or None
+    if payload["result"] == "verified":
+        # A retained archive or settlement does not prove which builder ran.
+        image = sys.argv[9].partition("@")[2]
+        payload["builder_digest"] = image if re.fullmatch(r"sha256:[0-9a-f]{64}", image) else None
+    else:
+        try:
+            prior = read_secure_json(path.with_name("last-verified.json"), missing_ok=True)
+        except (OSError, ValueError):
+            prior = None
+        previous = None
+        if (isinstance(prior, dict) and prior.get("result") == "verified"
+                and prior.get("target_commit") == prior.get("observed_main") == payload["target_commit"]
+                and prior.get("schema_version") == 3):
+            previous = prior.get("runtime_identity")
+        changes = None
+        if identity and isinstance(previous, dict) and all(
+                isinstance(previous.get(key), str) and re.fullmatch(
+                    r"sha256:[0-9a-f]{64}" if key.endswith("_image") else r"[0-9a-f]{64}", previous[key]
+                ) for key in identity):
+            changes = sorted(key for key in identity if identity[key] != previous[key])
+        payload["same_commit_runtime_drift"] = changes
+        if changes:
+            print("production_runtime_drift=" + ",".join(changes), file=sys.stderr)
 # The per-commit receipt is mutable progress, including on a later no-op.
 # Preserve the last fully verified deployment separately. An observation
 # of matching version strings is not a verified deployment.
@@ -3302,6 +3365,7 @@ else
       "$NODE_BUILD_IMAGE" \
       sh -lc '{ actual_node="$(node --version)" && echo "production_node_version=$actual_node" && test "$actual_node" = v24.22.3 && /usr/bin/tar -xf /source.tar -C /workspace && cd /workspace/apps/web && mkdir -p "$HOME" "$COREPACK_HOME" "$npm_config_cache" /tmp/bin && corepack enable --install-directory /tmp/bin pnpm && export PATH="/tmp/bin:$PATH" && pnpm install --frozen-lockfile && pnpm build; } >&2 && exec /usr/bin/tar --sort=name --mtime="@$SOURCE_DATE_EPOCH" --owner=0 --group=0 --numeric-owner -czf - build'
   ) > "$temporary_artifact"
+  observed_builder_image="$NODE_BUILD_IMAGE"
   rm -f -- "$source_archive"
   source_archive=""
 fi
