@@ -22,10 +22,11 @@ EXPECTED_GIT_MAINTENANCE_ENV = {
 class GitFixtureMaintenanceIsolationTests(unittest.TestCase):
     def validate_tests_ci_command(self, durations: str | None) -> str:
         env = {k: v for k, v in os.environ.items() if k != "CI_TEST_DURATIONS"}
-        if durations is not None:
-            env["CI_TEST_DURATIONS"] = durations
+        # A command-line assignment from an outer make reaches this sub-make
+        # through MAKEFLAGS, so set the value as an explicit argument.
+        assignment = f"CI_TEST_DURATIONS={durations or ''}"
         result = subprocess.run(
-            ["make", "--no-print-directory", "-n", "validate-tests"],
+            ["make", "--no-print-directory", "-n", assignment, "validate-tests"],
             cwd=ROOT,
             env=env,
             text=True,
