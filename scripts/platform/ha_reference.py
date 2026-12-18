@@ -3257,16 +3257,18 @@ def _captured_subprocess_evidence(error: subprocess.CalledProcessError) -> str:
                     ("sh", "registry-blockade"),
                 ):
                     if re.match(
-                        rf"^Command \['docker', 'exec', '[A-Za-z0-9._-]+', '{tool}',",
+                        rf"^Command '\['docker', 'exec', '[A-Za-z0-9._-]+', '{tool}',",
                         failure,
                     ):
                         stage = label
                         break
                 kind = "timeout" if "timed out after" in failure else "exit"
                 fields.append(f"oci_step={stage} oci_error={kind}")
+                return "; ".join(fields)
             elif failure.startswith(("kind OCI image import failed", "kind OCI single-platform archive failed")):
                 stage = "archive-import" if "single-platform" in failure else "image-import"
                 fields.append(f"oci_step={stage} oci_error=import-failed")
+                return "; ".join(fields)
             break
         permitted = (
             "CRI image ID drift for ",

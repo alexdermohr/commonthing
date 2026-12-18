@@ -2385,17 +2385,26 @@ spec:
 
     def test_ha_loader_subprocess_reports_only_fixed_categories(self) -> None:
         loader = ["python3", "scripts/platform/oci_proof_mirror.py", "load-kind"]
-        for detail, category in (
-            ("Command ['docker', 'exec', 'wg-restore-1', 'crictl', 'inspecti'] returned non-zero exit status 1.", "cri-inspect oci_error=exit"),
-            ("Command ['docker', 'exec', 'wg-restore-1', 'ctr', 'images'] timed out after 60 seconds", "containerd-list oci_error=timeout"),
-            ("Command ['docker', 'exec', 'node', 'getent', 'ahostsv4'] failed", "registry-lookup oci_error=exit"),
-            ("Command ['docker', 'exec', 'node', 'sh', '-ceu'] failed", "registry-blockade oci_error=exit"),
+        cases = []
+        for tool, stage in (
+            ("crictl", "cri-inspect"),
+            ("ctr", "containerd-list"),
+            ("getent", "registry-lookup"),
+            ("sh", "registry-blockade"),
+        ):
+            argv = ["docker", "exec", "wg-restore-1", tool, "PRIVATE"]
+            cases.extend((
+                (str(self.ha.subprocess.CalledProcessError(1, argv)), stage + " oci_error=exit"),
+                (str(self.ha.subprocess.TimeoutExpired(argv, 60)), stage + " oci_error=timeout"),
+            ))
+        cases.extend((
             ("Command ['other'] failed", "subprocess oci_error=exit"),
             ("kind OCI image import failed (exit 1):", "image-import oci_error=import-failed"),
             ("kind OCI single-platform archive failed for image (exit 1):", "archive-import oci_error=import-failed"),
-        ):
+        ))
+        for detail, category in cases:
             with self.subTest(category=category):
-                data = ("OCI proof mirror failed: " + detail + " Bearer PRIVATE\nextra PRIVATE").encode()
+                data = ("OCI proof mirror failed: " + detail + " PRIVATE\nextra PRIVATE").encode()
                 for cmd in (loader, ["other-tool", "load-kind"]):
                     error = self.ha.subprocess.CalledProcessError(1, cmd, stderr=data)
                     evidence = self.ha._captured_subprocess_evidence(error)
