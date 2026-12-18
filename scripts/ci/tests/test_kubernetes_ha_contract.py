@@ -2383,6 +2383,29 @@ spec:
                 self.assertIn("stderr_sha256=", evidence)
                 self.assertNotIn("oci_failure=", evidence)
 
+    def test_ha_loader_subprocess_reports_only_fixed_categories(self) -> None:
+        loader = ["python3", "scripts/platform/oci_proof_mirror.py", "load-kind"]
+        for detail, category in (
+            ("Command ['docker', 'exec', 'wg-restore-1', 'crictl', 'inspecti'] returned non-zero exit status 1.", "cri-inspect oci_error=exit"),
+            ("Command ['docker', 'exec', 'wg-restore-1', 'ctr', 'images'] timed out after 60 seconds", "containerd-list oci_error=timeout"),
+            ("Command ['docker', 'exec', 'node', 'getent', 'ahostsv4'] failed", "registry-lookup oci_error=exit"),
+            ("Command ['docker', 'exec', 'node', 'sh', '-ceu'] failed", "registry-blockade oci_error=exit"),
+            ("Command ['other'] failed", "subprocess oci_error=exit"),
+            ("kind OCI image import failed (exit 1):", "image-import oci_error=import-failed"),
+            ("kind OCI single-platform archive failed for image (exit 1):", "archive-import oci_error=import-failed"),
+        ):
+            with self.subTest(category=category):
+                data = ("OCI proof mirror failed: " + detail + " Bearer PRIVATE\nextra PRIVATE").encode()
+                for cmd in (loader, ["other-tool", "load-kind"]):
+                    error = self.ha.subprocess.CalledProcessError(1, cmd, stderr=data)
+                    evidence = self.ha._captured_subprocess_evidence(error)
+                    self.assertIn("stderr_sha256=" + hashlib.sha256(data).hexdigest(), evidence)
+                    self.assertNotIn("PRIVATE", evidence)
+                    if cmd == loader:
+                        self.assertIn("oci_step=" + category, evidence)
+                    else:
+                        self.assertNotIn("oci_step=", evidence)
+
     def test_postgres_operand_keeps_version_and_digest(self) -> None:
         image = self.ha.POSTGRES_IMAGE
         self.assertIn(":16.14@sha256:", image)

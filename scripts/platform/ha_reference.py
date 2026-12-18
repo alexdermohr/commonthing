@@ -3242,6 +3242,32 @@ def _captured_subprocess_evidence(error: subprocess.CalledProcessError) -> str:
             if isinstance(error.stderr, bytes) else error.stderr
         )
         prefix = "OCI proof mirror failed: "
+        # Subprocess reprs and multiline kind diagnostics may contain secrets.
+        # Report only fixed categories for these previously hash-only failures.
+        for line in raw.splitlines():
+            if not line.startswith(prefix):
+                continue
+            failure = line[len(prefix):]
+            if failure.startswith("Command "):
+                stage = "subprocess"
+                for tool, label in (
+                    ("crictl", "cri-inspect"),
+                    ("ctr", "containerd-list"),
+                    ("getent", "registry-lookup"),
+                    ("sh", "registry-blockade"),
+                ):
+                    if re.match(
+                        rf"^Command \['docker', 'exec', '[A-Za-z0-9._-]+', '{tool}',",
+                        failure,
+                    ):
+                        stage = label
+                        break
+                kind = "timeout" if "timed out after" in failure else "exit"
+                fields.append(f"oci_step={stage} oci_error={kind}")
+            elif failure.startswith(("kind OCI image import failed", "kind OCI single-platform archive failed")):
+                stage = "archive-import" if "single-platform" in failure else "image-import"
+                fields.append(f"oci_step={stage} oci_error=import-failed")
+            break
         permitted = (
             "CRI image ID drift for ",
             "CRI runtime ",
