@@ -79,7 +79,7 @@ Each historical row remains individually addressable by a stable finding ID. A d
 
 ## Current tracked Makefile snapshot
 
-- Makefile SHA-256: `75c6d6a7796a7c00b3d58c3eebb93f96a21592067bc8b04ea128dc64d8a69427`
+- Makefile SHA-256: `debb801350edb5cb83ce1aacf45509e967c39710cd7e18d6a9d6bd08bf48719f`
 - Current tracked execution edges decided: **61 / 61**
 - Classification counts: `accepted-coupling`=6, `explicit`=55, `not-relevant`=0, `remove`=0
 - New tracked Python-module, Python-script, or Bash-script edges without a resolvable decision make generation and `--check` fail closed.
@@ -90,7 +90,7 @@ Each historical row remains individually addressable by a stable finding ID. A d
 | `30b01ac25bff` | agent-contract-check | 32 | `scripts.agent.validate_repo_agent_contract` | `$(UV_RUN) python -m scripts.agent.validate_repo_agent_contract` | explicit | current repository module resolves to `scripts/agent/validate_repo_agent_contract.py` and is invoked directly |
 | `e4470aae94fd` | validate-tests | 35 | `unittest` | `$(UV_RUN) python -m unittest discover scripts/docmeta/tests/` | accepted-coupling | Python standard-library test runner, invoked explicitly by the Makefile |
 | `66a9b64ea625` | validate-tests | 36 | `unittest` | `$(UV_RUN) python -m unittest discover scripts/agent/tests/` | accepted-coupling | Python standard-library test runner, invoked explicitly by the Makefile |
-| `03aef30b84af` | validate-tests | 38 | `unittest` | `$(CI_TEST_GIT_ENV) $(UV_RUN) python -m unittest discover scripts/ci/tests/` | accepted-coupling | Python standard-library test runner, invoked explicitly by the Makefile |
+| `f4600ac24215` | validate-tests | 38 | `unittest` | `$(CI_TEST_GIT_ENV) $(UV_RUN) python -m unittest discover $(if $(CI_TEST_DURATIONS),--durations $(CI_TEST_DURATIONS) )scripts/ci/tests/` | accepted-coupling | Python standard-library test runner, invoked explicitly by the Makefile |
 | `597089f133cb` | validate-tests | 39 | `pytest` | `$(UV_RUN) python -m pytest -q scripts/ci/tests/test_semantic_search_production_activation.py scripts/ci/tests/test_schauwerk_editor_release_preflight.py` | accepted-coupling | repository tooling dependency locked by `tools/py/uv.lock` |
 | `7005818926ab` | validate-tests | 40 | `scripts/docmeta/validate_claim_registry.py` | `$(UV_RUN) python scripts/docmeta/validate_claim_registry.py` | explicit | current repository file `scripts/docmeta/validate_claim_registry.py` exists and is invoked directly |
 | `4d007b1251ce` | validate-tests | 41 | `scripts/docmeta/validate_doc_freshness_registry.py` | `$(UV_RUN) python scripts/docmeta/validate_doc_freshness_registry.py` | explicit | current repository file `scripts/docmeta/validate_doc_freshness_registry.py` exists and is invoked directly |
