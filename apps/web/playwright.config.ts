@@ -72,7 +72,9 @@ export default defineConfig({
   workers: process.env.CI ? undefined : 2,
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
-    trace: "on-first-retry",
+    // CI retries and traces the first retry. Locally there are no retries, so
+    // keep a trace of the first failing run instead of recording nothing.
+    trace: process.env.CI ? "on-first-retry" : "retain-on-first-failure",
     // NixOS/local developer machines may use a wrapped Chromium that already
     // supplies the shared libraries absent from upstream FHS Playwright builds.
     // CI keeps its normal pinned Playwright browser unless explicitly overridden.

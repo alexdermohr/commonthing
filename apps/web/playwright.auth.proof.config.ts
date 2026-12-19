@@ -27,7 +27,7 @@ export default defineConfig({
   workers: 1,
   use: {
     baseURL: `http://localhost:${PORT}`,
-    trace: "on-first-retry",
+    trace: isCI ? "on-first-retry" : "retain-on-first-failure",
   },
   reporter,
   webServer: [

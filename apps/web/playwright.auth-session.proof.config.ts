@@ -31,7 +31,7 @@ export default defineConfig({
   workers: 1,
   use: {
     baseURL: apiOrigin,
-    trace: "on-first-retry",
+    trace: isCI ? "on-first-retry" : "retain-on-first-failure",
   },
   reporter,
   webServer: {
