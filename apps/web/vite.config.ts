@@ -234,6 +234,32 @@ export default defineConfig({
     createPublicWebAssetsPlugin(),
     sveltekit(),
     {
+      name: "kit-client-chunk",
+      config(config, { command }) {
+        if (command !== "build" || config.build?.ssr) return;
+
+        return {
+          build: {
+            rollupOptions: {
+              output: {
+                onlyExplicitManualChunks: false,
+                manualChunks(id) {
+                  // Coalesce the Kit bootstrap with the modules it already imports statically.
+                  if (
+                    id.endsWith(
+                      "/node_modules/@sveltejs/kit/src/runtime/client/client.js",
+                    )
+                  ) {
+                    return "kit-client";
+                  }
+                },
+              },
+            },
+          },
+        };
+      },
+    },
+    {
       name: "local-basemap-serve",
       configurePreviewServer(server) {
         server.middlewares.use(
