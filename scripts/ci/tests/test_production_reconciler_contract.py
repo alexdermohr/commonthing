@@ -1004,6 +1004,51 @@ publish_web_artifact
                 self.assertEqual(destination.read_bytes(), before)
                 self.assertEqual(staging.read_bytes(), payload)
 
+    def test_release_snapshot_detects_drift_without_promoting_noop(self) -> None:
+        script = self.read("scripts/ops/reconcile-production-main-vps.sh")
+        writer = script[script.index("write_state() {"):script.index("\nread_deploy_terminal_result() {")]
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self.make_retention_fixture(root)
+            directory = root / "state/reconcile-receipts"
+            docker = root / "docker"
+            docker.write_text("""#!/usr/bin/env bash
+set -eu
+case "$1" in
+  inspect)
+    [[ "$*" != *Config.Env* && "$*" == *config-hash* ]] || exit 1
+    printf '%064d sha256:%064d %064d\\n' 1 2 "$CONFIG" 3 "$EDGE" 4 ;;
+  exec)
+    [[ "$3" == sha256sum ]] || exit 1
+    printf '%064d  metadata\\n' "$MAP" ;;
+  *) exit 1 ;;
+esac
+""", encoding="utf-8")
+            docker.chmod(0o700)
+            command = f"""set -Eeuo pipefail
+export PATH="$1:$PATH"
+RECEIPT_ROOT="$1/state/reconcile-receipts"
+{self.fixture_receipt_python()}
+{writer}
+target_commit={"a" * 40}
+artifact_sha={"b" * 64}
+observed_builder_image=node@sha256:{"c" * 64}
+export CONFIG=5 EDGE=6 MAP=7
+write_state verified "$target_commit" 'verified'
+write_state consistent_observed_unattested "$target_commit" 'same'
+cp "$RECEIPT_ROOT/$target_commit.json" "$1/same.json"
+export CONFIG=8 EDGE=9 MAP=10
+write_state consistent_observed_unattested "$target_commit" 'changed'
+"""
+            subprocess.run(["bash", "-c", command, "drift", str(root)], check=True)
+            verified = json.loads((directory / "last-verified.json").read_text())
+            self.assertEqual(verified["builder_digest"], "sha256:" + "c" * 64)
+            self.assertEqual(json.loads((root / "same.json").read_text())["same_commit_runtime_drift"], [])
+            observed = json.loads((directory / ("a" * 40 + ".json")).read_text())
+            self.assertEqual(observed["same_commit_runtime_drift"],
+                             ["compose_config_sha256", "edge_image", "map_manifest_sha256"])
+            self.assertEqual(observed["result"], "consistent_observed_unattested")
+
     def test_last_verified_receipt_survives_noop_and_failed_candidate(self) -> None:
         script = self.read("scripts/ops/reconcile-production-main-vps.sh")
         writer = script[script.index("write_state() {"):
@@ -1019,6 +1064,8 @@ RECEIPT_ROOT="$1/state/reconcile-receipts"
 {writer}
 target_commit={"e" * 40}
 artifact_sha={"1" * 64}
+touch "$1/docker" && chmod +x "$1/docker"
+export PATH="$1:$PATH"
 write_state verified "$target_commit" 'full public verification'
 cp "$RECEIPT_ROOT/last-verified.json" "$1/before.json"
 write_state observed "$target_commit" 'periodic observation'
@@ -1035,6 +1082,8 @@ cmp "$RECEIPT_ROOT/last-verified.json" "$1/before.json"
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             healthy = json.loads(receipt.read_text(encoding="utf-8"))
+            self.assertIsNone(healthy["runtime_identity"])
+            self.assertIsNone(healthy["builder_digest"])
             self.assertEqual(healthy["target_commit"], "e" * 40)
             self.assertEqual(healthy["result"], "verified")
             self.assertEqual(healthy["web_artifact_sha256"], "1" * 64)
