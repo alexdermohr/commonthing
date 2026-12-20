@@ -10,7 +10,13 @@ export interface Module {
   type: string;
 }
 
+export interface EventTime {
+  start: string;
+  end?: string;
+}
+
 export interface Node {
+  event_time?: EventTime;
   id: string;
   kind: string;
   title: string;

@@ -2454,7 +2454,7 @@ async fn postgres_node_create_operation_replays_after_restart() -> Result<()> {
     std::fs::create_dir_all(&in_dir)?;
     let _env = set_gewebe_in_dir(&in_dir);
     let request_body = format!(
-        r#"{{"title":"Postgres Retry Node","kind":"place","address":"Musterstraße 1","location":{{"lat":53.55,"lon":9.99}},"summary":"durable","operation_id":"{OPERATION_ID}"}}"#
+        r#"{{"title":"Postgres Retry Node","kind":"event","event_time":{{"start":"2027-04-04T07:30:00Z"}},"address":"Musterstraße 1","location":{{"lat":53.55,"lon":9.99}},"summary":"durable","operation_id":"{OPERATION_ID}"}}"#
     );
 
     let (first_app, first_cookie, _) = postgres_write_app(pool.clone(), ACTOR_ID).await?;
@@ -2492,10 +2492,17 @@ async fn postgres_node_create_operation_replays_after_restart() -> Result<()> {
     let replay_bytes = body::to_bytes(replay.into_body(), usize::MAX).await?;
     let replay_node: serde_json::Value = serde_json::from_slice(&replay_bytes)?;
     assert_eq!(replay_node["id"], first_id);
+    assert_eq!(replay_node["event_time"]["start"], "2027-04-04T07:30:00Z");
+    let changed_time = request_body.replace("07:30:00Z", "08:30:00Z");
+    let rescheduled = restarted_app
+        .clone()
+        .oneshot(post_node_req(&restarted_cookie, &changed_time))
+        .await?;
+    assert_eq!(rescheduled.status(), StatusCode::CONFLICT);
     assert_eq!(restarted_state.nodes.read().await.len(), 1);
 
     let changed_body = format!(
-        r#"{{"title":"Changed Retry Node","kind":"place","address":"Musterstraße 1","location":{{"lat":53.55,"lon":9.99}},"summary":"durable","operation_id":"{OPERATION_ID}"}}"#
+        r#"{{"title":"Changed Retry Node","kind":"event","event_time":{{"start":"2027-04-04T07:30:00Z"}},"address":"Musterstraße 1","location":{{"lat":53.55,"lon":9.99}},"summary":"durable","operation_id":"{OPERATION_ID}"}}"#
     );
     let conflict = restarted_app
         .oneshot(post_node_req(&restarted_cookie, &changed_body))
@@ -2605,6 +2612,7 @@ async fn postgres_node_create_rejects_creator_deleted_by_inflight_exit() -> Resu
         created_at: "2026-07-20T15:00:00+00:00".to_string(),
         updated_at: "2026-07-20T15:00:00+00:00".to_string(),
         has_authoritative_created_at: true,
+        event_time: None,
         created_by_account_id: Some(creator_id.to_string()),
         search_visibility: Default::default(),
         summary: None,
@@ -3658,6 +3666,7 @@ async fn insert_domain_node_classifies_duplicate_id() -> Result<()> {
         created_at: "2026-06-12T10:00:00+00:00".to_string(),
         updated_at: "2026-06-12T10:00:00+00:00".to_string(),
         has_authoritative_created_at: true,
+        event_time: None,
         created_by_account_id: None,
         search_visibility: Default::default(),
         summary: None,
@@ -3737,6 +3746,7 @@ async fn replace_and_delete_node_cascade_is_transactional_in_postgres() -> Resul
         created_at: "2026-01-01T00:00:00Z".to_string(),
         updated_at: "2026-07-15T04:00:00Z".to_string(),
         has_authoritative_created_at: true,
+        event_time: None,
         created_by_account_id: None,
         search_visibility: Default::default(),
         summary: Some("Neue Zusammenfassung".to_string()),

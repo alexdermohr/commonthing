@@ -363,6 +363,7 @@ async fn fetch_candidates(
             created_at: created_at.to_rfc3339(),
             updated_at: updated_at.to_rfc3339(),
             has_authoritative_created_at: true,
+            event_time: None,
             created_by_account_id: normalize_account_id(
                 payload.get("created_by_account_id").and_then(Value::as_str),
             ),

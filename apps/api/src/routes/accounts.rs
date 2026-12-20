@@ -1591,6 +1591,7 @@ pub async fn move_profile_tag_to_resource(
         created_at: now.clone(),
         updated_at: now,
         has_authoritative_created_at: true,
+        event_time: None,
         created_by_account_id: Some(account_id.clone()),
         search_visibility: validated.visibility,
         summary: None,
