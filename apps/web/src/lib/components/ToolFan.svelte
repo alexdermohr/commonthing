@@ -115,14 +115,14 @@
   >
     <FanAction
       label="Suchen"
-      symbol="⌕"
+      symbol="search"
       testId="tool-fan-find"
       active={$isSearchOpen}
       onclick={onFind}
     />
     <FanAction
       label="Filter"
-      symbol="☷"
+      symbol="filter"
       testId="tool-fan-map-content"
       active={$isFilterOpen}
       onclick={onMapContent}
@@ -137,7 +137,7 @@
     </FanAction>
     <FanAction
       label="Beitragen"
-      symbol="+"
+      symbol="add"
       testId="tool-fan-weave"
       active={creatingNode}
       href={needsLogin ? "/login" : null}

@@ -263,6 +263,7 @@ test.describe("top-left attention bubbles", () => {
             directConversation("newest", 1, "2026-08-17T08:00:00Z"),
             directConversation("second", 2, "2026-08-17T07:00:00Z"),
             directConversation("third", 1, "2026-08-17T06:00:00Z"),
+            directConversation("older", 1, "2026-08-17T05:30:00Z"),
           ],
         }),
       });
@@ -286,7 +287,7 @@ test.describe("top-left attention bubbles", () => {
     await expect(page.getByTestId("governance-fan-trigger")).toHaveCount(0);
 
     const bubbles = attention.locator(".attention-bubble");
-    await expect(bubbles).toHaveCount(2);
+    await expect(bubbles).toHaveCount(3);
     await expect(bubbles.nth(0)).toHaveAttribute(
       "data-attention-id",
       "direct:newest",
@@ -296,7 +297,11 @@ test.describe("top-left attention bubbles", () => {
       "direct:second",
     );
 
-    for (let index = 0; index < 2; index += 1) {
+    await expect(bubbles.nth(2)).toHaveAttribute(
+      "data-attention-id",
+      "direct:third",
+    );
+    for (let index = 0; index < 3; index += 1) {
       const box = await bubbles.nth(index).boundingBox();
       expect(box).not.toBeNull();
       expect(box!.width).toBeGreaterThanOrEqual(44);
@@ -312,14 +317,14 @@ test.describe("top-left attention bubbles", () => {
     const menu = page.getByTestId("attention-overflow-menu");
     await expect(menu).toBeVisible();
     await expect(menu.locator(".attention-overflow-item")).toHaveCount(3);
-    await menu.locator('[data-attention-id="direct:third"]').click();
+    await menu.locator('[data-attention-id="direct:older"]').click();
     await expect(menu).toBeHidden();
     await expect(page).toHaveURL(/\/map$/);
     const hiddenCard = page.getByTestId("attention-card");
     await expect(hiddenCard).toBeVisible();
     await expect(
       hiddenCard.getByRole("link", { name: "Nachricht öffnen" }),
-    ).toHaveAttribute("href", "/nachrichten?id=third");
+    ).toHaveAttribute("href", "/nachrichten?id=older");
 
     await page.keyboard.press("Escape");
     await overflow.click();
