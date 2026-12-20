@@ -107,17 +107,24 @@
   }
 
   let discoveryHistoryId: string | undefined;
-  beforeNavigate(({ to }) => {
+  beforeNavigate(({ to, type }) => {
     // The map consumes its focus URL on close. Keep the return target with
     // this account-bound in-memory entry, never in the browser history state.
     const focus =
       to?.route.id === "/map"
         ? parseMapUrlState(to.url.searchParams).focus
         : null;
+    // Only the explicit “Auf Karte weitersuchen” link submits the current
+    // draft. Back/Forward and result links must never send an unfinished edit.
+    const continueSearch =
+      type === "link" &&
+      to?.route.id === "/map" &&
+      !focus &&
+      to.url.searchParams.get("lens") === "search";
     rememberDiscoveryHistory(
       discoveryHistoryId,
       "commons",
-      activeQuery,
+      continueSearch ? query.trim() : activeQuery,
       focus?.type === "node" ? focus.id : undefined,
     );
   });

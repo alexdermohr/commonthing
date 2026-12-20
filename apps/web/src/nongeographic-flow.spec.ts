@@ -544,6 +544,10 @@ test("discovery history never restores a previous account's search", async ({
   const catalogSearch = page.getByLabel("Knoten suchen");
   await expect(catalogSearch).toHaveValue("Neuer Kartenentwurf B");
   await catalogSearch.fill("Neuer Katalogentwurf B");
+  await page.getByRole("button", { name: "Suchen", exact: true }).click();
+  await expect(
+    page.getByRole("link", { name: "Privater Treffer B" }),
+  ).toBeVisible();
   await page.goBack();
   await expect(mapSearch).toHaveValue("Neuer Kartenentwurf B");
   await page.goForward();
