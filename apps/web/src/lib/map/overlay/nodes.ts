@@ -543,7 +543,7 @@ export class NodesOverlay {
         : 0;
     heading.textContent = `${overlapping.length} Objekte zur Auswahl`;
     if (inStack > 1 && inStack < spools.length) {
-      heading.textContent += ` · ${inStack} Garnrollen im Stapel, ${spools.length - inStack} daneben`;
+      heading.textContent += ` · ${inStack} Profile am selben Ort, ${spools.length - inStack} daneben`;
     } else if (spools.length) {
       heading.textContent += `, davon ${spools.length} ${spools.length === 1 ? "Garnrolle" : "Garnrollen"}`;
     }

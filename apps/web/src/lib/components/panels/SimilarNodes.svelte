@@ -129,7 +129,7 @@
         type="button"
         aria-label="Ähnliche Knoten suchen"
         disabled={!sourceId || !query}
-        onclick={() => void load(query)}>Suchen</button
+        onclick={() => void load(query)}>Ähnliche suchen</button
       >
     {/if}
   </div>
@@ -247,6 +247,7 @@
   }
   .similar-trigger {
     width: auto;
+    max-width: 48%;
     margin-left: auto;
     padding: 0.45rem 0.8rem;
     border-radius: 999px;

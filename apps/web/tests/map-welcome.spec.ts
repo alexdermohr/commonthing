@@ -163,9 +163,7 @@ test("secondary pages share menu and safe direct-entry return", async ({
   await mockApiResponses(page);
   await page.goto("/settings");
   let menu = await openMenu(page);
-  await menu
-    .getByRole("link", { name: "Knoten im Gewebe", exact: true })
-    .click();
+  await menu.getByRole("link", { name: "Einträge", exact: true }).click();
   await expect(page).toHaveURL(/\/commons$/);
   menu = await openMenu(page);
   await menu

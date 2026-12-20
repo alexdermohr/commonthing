@@ -73,6 +73,9 @@ test("the list contribution survives the outbound map redirect after sign-out is
     auth: { authenticated: false, role: "gast" },
   });
   await page.goto("/commons");
+  await expect(
+    page.getByRole("link", { name: "Beitragen", exact: true }),
+  ).toBeVisible();
   const state = await page.evaluate(async () => {
     const recheck = (
       window as Window & {
@@ -227,7 +230,7 @@ test.describe("Komposition Flow (weber)", () => {
     await longPressMapCenter(page, { x: 50, y: 50 });
     await panel.locator("#title").fill("Gespeicherter Kartenknoten");
     await panel.locator("#nodeType").selectOption("resource");
-    await panel.getByRole("button", { name: "Knoten knüpfen" }).click();
+    await panel.getByRole("button", { name: "Öffentlich eintragen" }).click();
     await postStarted;
 
     // A second longpress replaces kompositionDraft while the first request
@@ -242,7 +245,7 @@ test.describe("Komposition Flow (weber)", () => {
       saved.getByRole("link", { name: "Gespeicherten Knoten öffnen" }),
     ).toHaveAttribute("href", /focus=node:mock-node-1/);
     await expect(
-      panel.getByRole("button", { name: "Knoten knüpfen" }),
+      panel.getByRole("button", { name: "Öffentlich eintragen" }),
     ).toHaveCount(0);
     expect(nodeCreates).toBe(1);
     await saved.getByRole("button", { name: "Zur Karte" }).click();

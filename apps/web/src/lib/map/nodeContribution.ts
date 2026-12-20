@@ -20,13 +20,23 @@ export function rememberNodeOffer(event?: MouseEvent) {
   }
 }
 
-export function takeNodeOffer(): boolean {
+export function hasNodeOffer(): boolean {
   try {
     const value = sessionStorage.getItem(key);
-    sessionStorage.removeItem(key);
+
     const age = Date.now() - Number(value);
     return value !== null && age >= 0 && age < 15 * 60 * 1000;
   } catch {
     return false;
   }
+}
+
+export function takeNodeOffer(): boolean {
+  const valid = hasNodeOffer();
+  try {
+    sessionStorage.removeItem(key);
+  } catch {
+    return false;
+  }
+  return valid;
 }

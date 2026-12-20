@@ -250,7 +250,7 @@ test.describe("touchscreen emulation, not physical iPad Safari", () => {
     await stack.tap();
     const chooser = page.getByTestId("map-object-chooser");
     await expect(chooser).toContainText(
-      "7 Objekte zur Auswahl · 2 Garnrollen im Stapel, 1 daneben",
+      "7 Objekte zur Auswahl · 2 Profile am selben Ort, 1 daneben",
     );
     expect(
       await chooser.evaluate((el) => el.scrollWidth <= el.clientWidth),
@@ -288,7 +288,7 @@ test.describe("touchscreen emulation, not physical iPad Safari", () => {
         await stack.tap();
       }
       await expect(chooser).toContainText(
-        "7 Objekte zur Auswahl · 2 Garnrollen im Stapel, 1 daneben",
+        "7 Objekte zur Auswahl · 2 Profile am selben Ort, 1 daneben",
       );
       await page.getByTestId("choose-map-object-" + target.id).tap();
       await expect(panel).toContainText(target.title);

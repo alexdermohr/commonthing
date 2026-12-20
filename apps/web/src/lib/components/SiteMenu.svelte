@@ -14,7 +14,7 @@
       title: "Gewebe",
       items: [
         { href: "/map", label: "Karte" },
-        { href: "/commons", label: "Knoten im Gewebe" },
+        { href: "/commons", label: "Einträge" },
         { href: "/antraege", label: "Anträge und Entscheidungen" },
       ],
     },
@@ -97,9 +97,28 @@
     if (!menu?.open) helpOpen = false;
   }}
 >
-  <summary bind:this={trigger} data-testid="site-menu-trigger"
-    >Menü <span class="menu-chevron" aria-hidden="true">⌄</span></summary
+  <summary
+    bind:this={trigger}
+    data-testid="site-menu-trigger"
+    title="Menü"
+    aria-label="Menü"
   >
+    <svg
+      aria-hidden="true"
+      width="22"
+      height="22"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      stroke-width="1.8"
+      stroke-linejoin="round"
+    >
+      <path
+        d="M10 2h4l.6 2.5 1.3.6 2.3-1.3 2 2-1.3 2.3.6 1.3L22 10v4l-2.5.6-.6 1.3 1.3 2.3-2 2-2.3-1.3-1.3.6L14 22h-4l-.6-2.5-1.3-.6-2.3 1.3-2-2 1.3-2.3-.6-1.3L2 14v-4l2.5-.6.6-1.3-1.3-2.3 2-2 2.3 1.3 1.3-.6Z"
+      />
+      <circle cx="12" cy="12" r="3.3" />
+    </svg>
+  </summary>
   <div class="site-menu-panel">
     <div class="menu-heading">
       <strong>Menü</strong><button
@@ -130,9 +149,9 @@
         <summary>Karte verstehen</summary>
         <div class="help-content">
           <p>
-            Finden, teilen, mitentscheiden: Die Karte zeigt Knoten, Garnrollen
-            und ihre Beziehungen. Mit Suchen, Filter und Beitragen arbeitest du
-            direkt auf der Karte.
+            Suche zum Beispiel nach einem Tauschort oder öffne ein Zeichen auf
+            der Karte. Unter „Beitragen“ kannst du selbst etwas anbieten.
+            Einträge heißen hier Knoten, Profile heißen Garnrollen.
           </p>
           <dl class="sign-descriptions">
             <dt>Garnrolle</dt>
@@ -214,12 +233,14 @@
   summary::-webkit-details-marker {
     display: none;
   }
-  .menu-chevron {
-    font-size: 1.15rem;
-    line-height: 1;
+  .site-menu > summary {
+    width: 44px;
+    height: 44px;
+    padding: 0;
   }
-  .site-menu[open] .menu-chevron {
-    transform: rotate(180deg);
+  .site-menu[open] > summary {
+    background: var(--accent-soft);
+    color: var(--accent);
   }
   .site-menu-panel {
     position: absolute;
@@ -330,14 +351,6 @@
   @container maptopbar (min-width: 0px) {
     .site-menu-panel {
       width: min(21rem, 100cqw);
-    }
-  }
-  @container maptopbar (max-width: 486px) {
-    .site-menu > summary {
-      padding-inline: 0.5rem;
-    }
-    .menu-chevron {
-      display: none;
     }
   }
 </style>

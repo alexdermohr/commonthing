@@ -191,7 +191,7 @@ test("a list search survives opening a result and returning without WebGL", asyn
   await expect(page.getByTestId("search-overlay")).toBeHidden();
   await page.keyboard.press("Escape");
   await expect(detail).toBeHidden();
-  await page.getByRole("link", { name: "Einträge als Liste öffnen" }).click();
+  await expect(result).toBeFocused();
   await expect(page).toHaveURL(/\/commons\/?$/);
   await expect(input).toHaveValue(term);
   await expect(result).toBeVisible();
@@ -234,7 +234,10 @@ test("browser Back restores the chosen list link without stealing newly moved fo
   const controls = page.locator(
     "main nav a, main form input, main form button, main li a",
   );
-  await expect(controls).toHaveCount(6);
+  await expect(controls).toHaveCount(5);
+  await expect(
+    page.getByRole("link", { name: "Zur Karte", exact: true }),
+  ).toHaveCount(1);
   expect(
     await controls.evaluateAll((els) =>
       els.every((el) => {
@@ -314,9 +317,16 @@ test("profile search retains its term when switching to the node list and back",
   );
   await page.goto("/map?lens=search");
   const overlay = page.getByTestId("search-overlay");
-  await overlay.locator("input").fill(term);
+  const input = overlay.locator("input");
+  await expect(input).toBeVisible();
+  const y = (await input.boundingBox())!.y;
+  await input.fill(term);
+  await expect(
+    overlay.getByRole("button", { name: "Suche schließen" }),
+  ).toBeVisible();
+  expect((await input.boundingBox())!.y).toBeCloseTo(y, 0);
   await expect(overlay).toContainText(term);
-  await overlay.getByRole("link", { name: /Knotenliste/ }).click();
+  await overlay.getByRole("link", { name: /Einträge als Liste/ }).click();
   await expect(
     page.getByRole("heading", { name: `Suchergebnisse für „${term}“` }),
   ).toBeVisible();

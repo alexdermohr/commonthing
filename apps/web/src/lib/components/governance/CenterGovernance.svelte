@@ -47,6 +47,11 @@
         proposal.status === "consent" || proposal.status === "voting",
     ),
   );
+  const pastProposals = $derived(
+    centerProposals.filter(
+      (p) => p.status !== "consent" && p.status !== "voting",
+    ),
+  );
   let ownOpenProposal = $derived(
     activeProposals.some(
       (proposal) =>
@@ -174,7 +179,7 @@
 
   <dl class="counts" aria-label="Governance-Überblick">
     <div>
-      <dt>Alle Anträge</dt>
+      <dt>Insgesamt</dt>
       <dd>{displayedProposalCount ?? "—"}</dd>
     </div>
     <div>
@@ -192,22 +197,39 @@
   {:else if error}
     <p class="error" role="alert">{error}</p>
   {:else if centerProposals.length > 0}
-    <ol class="proposals">
-      {#each centerProposals.slice(0, 5) as proposal (proposal.id)}
-        <li>
-          <a href={`/antraege?id=${encodeURIComponent(proposal.id)}`}>
-            <strong>{proposalTitle(proposal)}</strong>
-            <span
-              >{proposal.kind === "sachantrag" ? "Sachantrag" : "Weberantrag"}
-              · {proposalStatusLabel(proposal)} · {formatRemaining(
-                proposal.remaining_seconds,
-              )}</span
-            >
-            {#if proposal.summary}<p>{proposal.summary}</p>{/if}
-          </a>
-        </li>
-      {/each}
-    </ol>
+    {#snippet list(items: Proposal[])}
+      <ol class="proposals">
+        {#each items as proposal (proposal.id)}
+          <li>
+            <a href={`/antraege?id=${encodeURIComponent(proposal.id)}`}>
+              <strong>{proposalTitle(proposal)}</strong>
+              <span
+                >{proposal.kind === "sachantrag" ? "Sachantrag" : "Weberantrag"}
+                · {proposalStatusLabel(proposal)} · {formatRemaining(
+                  proposal.remaining_seconds,
+                )}</span
+              >
+              {#if proposal.summary}<p>{proposal.summary}</p>{/if}
+            </a>
+          </li>
+        {/each}
+      </ol>
+    {/snippet}
+    {#if activeProposals.length}
+      {@render list(activeProposals)}
+    {:else}
+      <p class="muted">Zurzeit keine offenen Anträge.</p>
+    {/if}
+    {#if pastProposals.length}
+      <details>
+        <summary
+          >{pastProposals.length === 1
+            ? "1 abgeschlossenen Antrag ansehen"
+            : `${pastProposals.length} abgeschlossene Anträge ansehen`}</summary
+        >
+        {@render list(pastProposals)}
+      </details>
+    {/if}
   {:else}
     <p class="muted">Für dieses Zentrum liegt noch kein Antrag vor.</p>
   {/if}
@@ -301,8 +323,32 @@
   dd {
     margin: 0;
   }
+  a,
+  summary {
+    color: var(--accent);
+    cursor: pointer;
+  }
+  summary {
+    line-height: 1.45;
+    padding-block: 0.7rem;
+    min-height: 44px;
+    box-sizing: border-box;
+  }
   .proposals {
-    padding-left: 1.25rem;
+    list-style: none;
+    padding-left: 0;
+  }
+  .proposals a {
+    text-decoration: none;
+    padding-block: 0.7rem;
+    border-top: 1px solid var(--panel-border);
+    overflow-wrap: anywhere;
+  }
+  .proposals p {
+    color: var(--text);
+  }
+  .proposals a:hover strong {
+    text-decoration: underline;
   }
   .proposals a,
   .application {

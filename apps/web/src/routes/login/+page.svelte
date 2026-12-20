@@ -1,4 +1,7 @@
 <script lang="ts">
+  import { page } from "$app/stores";
+  import { hasNodeOffer } from "$lib/map/nodeContribution";
+  const contribution = hasNodeOffer();
   let email = $state("");
   let error: string | null = $state(null);
   let success = $state(false);
@@ -41,6 +44,11 @@
           Mit E-Mail anmelden
         </h1>
         {#if !success}
+          {#if $page.url.searchParams.get("returnTo") === "/nachrichten"}
+            <p>Melde dich an, um deine privaten Nachrichten zu lesen.</p>
+          {:else if contribution}
+            <p>Melde dich an, um einen Eintrag anzulegen.</p>
+          {/if}
           <p>
             Du brauchst kein Passwort. Wenn die Anmeldung mit deiner Adresse
             möglich ist, erhältst du einen Link per E-Mail. Öffne ihn auf dem

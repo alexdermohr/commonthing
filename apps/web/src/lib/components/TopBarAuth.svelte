@@ -1,4 +1,9 @@
 <script lang="ts">
+  import {
+    countUnreadDirectMessages,
+    unreadMessageBadgeLabel,
+    unreadMessageAccessibleCount,
+  } from "./topBarAttentionState";
   import SiteMenu from "./SiteMenu.svelte";
   import { navigateSiteLink } from "$lib/stores/siteNavigation";
   import { onMount } from "svelte";
@@ -10,6 +15,16 @@
   import { deriveTopBarAuthView } from "./topBarAuthState";
 
   let authView = $derived.by(() => deriveTopBarAuthView($authStore));
+  const unread = $derived(
+    $accountAttentionRuntime.accountId === $authStore.account_id
+      ? countUnreadDirectMessages($accountAttentionRuntime.conversations)
+      : 0,
+  );
+  const inboxLabel = $derived(
+    unread
+      ? `Private Nachrichten, ${unreadMessageAccessibleCount(unread)}`
+      : "Private Nachrichten",
+  );
   let weberApplicationState = $derived.by(
     () => $accountAttentionRuntime.weberApplicationState,
   );
@@ -51,21 +66,6 @@
 </script>
 
 <div class="auth-slot">
-  <SiteMenu />
-
-  {#if authView.showAccountLink}
-    <a
-      class="message-entry"
-      href="/nachrichten"
-      onclick={(event) => navigateSiteLink(event, "/nachrichten")}
-      aria-label="Private Nachrichten"
-      title="Private Nachrichten"
-    >
-      <span class="message-icon" aria-hidden="true">✉</span>
-      <span class="message-label">Nachrichten</span>
-    </a>
-  {/if}
-
   {#if authView.isGuest}
     <a
       class:pending={pendingWeberApplication}
@@ -98,7 +98,7 @@
       </button>
     {/if}
   {:else if authView.showLoginLink}
-    <a class="login-entry" href="/login" aria-label="Anmelden">
+    <a class="login-entry" href="/login" title="Anmelden" aria-label="Anmelden">
       <span class="auth-symbol" aria-hidden="true">↪</span>
       <span class="auth-label">Anmelden</span>
     </a>
@@ -113,6 +113,34 @@
       <span class="auth-label">{authView.retryLabel}</span>
     </button>
   {/if}
+  {#if authView.showAccountLink}
+    <a
+      class="message-entry"
+      href="/nachrichten"
+      onclick={(event) => navigateSiteLink(event, "/nachrichten")}
+      aria-label={inboxLabel}
+      title={inboxLabel}
+    >
+      <svg
+        aria-hidden="true"
+        width="22"
+        height="22"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="1.8"
+        stroke-linejoin="round"
+      >
+        <rect x="2" y="4.5" width="20" height="15" rx="3" /><path
+          d="m3 6 9 7 9-7"
+        />
+      </svg>
+      {#if unread}<span class="unread" aria-hidden="true"
+          >{unreadMessageBadgeLabel(unread)}</span
+        >{/if}
+    </a>
+  {/if}
+  <SiteMenu />
 </div>
 
 <style>
@@ -182,17 +210,23 @@
   }
 
   .message-entry {
-    grid-auto-flow: column;
-    gap: 0.35rem;
-    padding-inline: 0.65rem;
-    white-space: nowrap;
+    box-sizing: border-box;
+    width: 44px;
+    padding: 0;
+    position: relative;
+    background: var(--panel-solid);
   }
-
-  .message-icon {
-    font-size: 1.15rem;
-    line-height: 1;
+  .unread {
+    position: absolute;
+    top: -2px;
+    right: -3px;
+    border-radius: 1rem;
+    padding: 0 0.28rem;
+    font-size: 0.72rem;
+    color: var(--bg);
+    background: var(--accent);
+    line-height: 1.45;
   }
-
   .auth-symbol {
     display: none;
     font-size: 1.15rem;
@@ -208,17 +242,6 @@
   }
 
   @container maptopbar (max-width: 760px) {
-    .message-entry {
-      box-sizing: border-box;
-      width: 44px;
-      min-width: 44px;
-      padding: 0;
-    }
-
-    .message-label {
-      display: none;
-    }
-
     .guest-badge {
       box-sizing: border-box;
       width: 44px;

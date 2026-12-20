@@ -15,6 +15,31 @@ function overlap(
 }
 
 test.describe("MapLibre control placement", () => {
+  test("native compass follows rotation without losing keyboard focus", async ({
+    page,
+  }) => {
+    const rotate = (bearing: number) =>
+      page.evaluate((angle) => {
+        const map = window.__TEST_MAP__;
+        if (
+          !map ||
+          !("setBearing" in map) ||
+          typeof map.setBearing !== "function"
+        )
+          throw new Error("Map rotation unavailable");
+        map.setBearing(angle);
+      }, bearing);
+    const compass = page.locator(".maplibregl-ctrl-compass");
+    await expect(compass).toBeAttached();
+    await expect(compass).toBeHidden();
+    await rotate(30);
+    await expect(compass).toBeVisible();
+    await compass.focus();
+    await rotate(0);
+    await expect(compass).toBeFocused();
+    await page.keyboard.press("Tab");
+    await expect(compass).toBeHidden();
+  });
   test.beforeEach(async ({ page }) => {
     // This suite measures controls for a returning authenticated user.
     // First-visit onboarding and its marker hitboxes are tested separately.
@@ -237,7 +262,7 @@ test.describe("MapLibre control placement", () => {
     ]) {
       await page.setViewportSize({ width, height });
       for (const [action, overlay, closeLabel] of [
-        ["tool-fan-find", "search-overlay", "Finden schließen"],
+        ["tool-fan-find", "search-overlay", "Suche schließen"],
         ["tool-fan-map-content", "filter-overlay", "Karteninhalt schließen"],
       ]) {
         await page.getByTestId(action).click();

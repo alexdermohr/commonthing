@@ -105,7 +105,7 @@
   <div>
     <h4 id="node-governance-heading">Anträge zu diesem Knoten</h4>
     <p class="muted">
-      Ein Knoten-Sachantrag ist derselbe Beschluss im Webrat der Ortsweberei.
+      Anträge zu diesem Eintrag erscheinen auch im Webrat der Ortsweberei.
     </p>
   </div>
 

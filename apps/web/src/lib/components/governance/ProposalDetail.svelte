@@ -265,11 +265,7 @@
       <p class="eyebrow">
         {proposal.kind === "sachantrag" ? "Sachantrag" : "Weberantrag"}
       </p>
-      <h1>
-        {proposal.kind === "sachantrag"
-          ? proposal.title || "Sachantrag"
-          : proposal.applicant_title}
-      </h1>
+      <h1>{proposalTitle(proposal)}</h1>
       {#if proposal.summary}<p class="summary">{proposal.summary}</p>{/if}
       <dl>
         <div>

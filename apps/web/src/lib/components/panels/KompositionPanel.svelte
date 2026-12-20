@@ -526,6 +526,20 @@
         {/if}
       </div>
 
+      <p class="publication" role="status">
+        {audienceScope === "public"
+          ? "Öffentlich sichtbar"
+          : audienceScope === "private"
+            ? "Nur für dich sichtbar"
+            : "Nur für ausgewählte Gemeinschaften"}
+        · {geographic
+          ? $kompositionDraft?.lngLat
+            ? "Mit Kartenort"
+            : "Kartenort fehlt"
+          : "Ohne Kartenort"}
+        {#if address.trim()}
+          · Mit Adresse{/if}
+      </p>
       <div class="actions">
         <button
           type="button"
@@ -540,7 +554,13 @@
           class="btn btn-primary"
           disabled={isSubmitting || !canSubmit}
         >
-          {isSubmitting ? "Wird geknüpft…" : "Knoten knüpfen"}
+          {isSubmitting
+            ? "Wird gespeichert…"
+            : audienceScope === "public"
+              ? "Öffentlich eintragen"
+              : audienceScope === "private"
+                ? "Privat speichern"
+                : "Mit Gemeinschaften teilen"}
         </button>
       </div>
     </form>
@@ -548,6 +568,12 @@
 </div>
 
 <style>
+  .publication {
+    font-weight: 600;
+    line-height: 1.45;
+    margin: 0;
+    overflow-wrap: anywhere;
+  }
   .komposition-mode {
     min-height: 0;
   }

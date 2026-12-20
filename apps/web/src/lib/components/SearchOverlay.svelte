@@ -202,17 +202,6 @@
     aria-modal="false"
     aria-busy={searchStatus === "loading"}
   >
-    <a
-      href="/commons"
-      onclick={(event) => stageDiscoverySearch(event, "commons", $searchQuery)}
-      >Knotenliste · auch ohne Kartenort</a
-    >
-    {#if hasQuery}
-      <p class="search-note">
-        Die Karte zeigt auch Garnrollen und Zentren. Die Liste sucht nur nach
-        Knoten und übernimmt deinen Suchbegriff.
-      </p>
-    {/if}
     <div class="search-box">
       <span class="search-icon" aria-hidden="true">⌕</span>
       <input
@@ -220,7 +209,7 @@
         bind:value={$searchQuery}
         type="search"
         maxlength={MAX_SEARCH_QUERY_CHARS}
-        placeholder="Gewebe durchsuchen…"
+        placeholder="Suchen…"
         role="combobox"
         aria-label="Suchbegriff"
         aria-autocomplete="list"
@@ -238,13 +227,19 @@
       <button
         class="close-btn"
         onclick={closeSearch}
-        aria-label="Finden schließen">✕</button
+        aria-label="Suche schließen">Schließen</button
       >
     </div>
 
+    <a
+      class="catalog"
+      href="/commons"
+      onclick={(event) => stageDiscoverySearch(event, "commons", $searchQuery)}
+      >Einträge als Liste · auch ohne Kartenort</a
+    >
     {#if hasQuery && searchStatus === "loading"}
       <div class="search-status" role="status" aria-live="polite">
-        Knoten werden sicher auf dem Server gesucht…
+        Suche läuft …
       </div>
     {/if}
     {#if hasQuery && ["invalid", "rate_limited", "unavailable", "error"].includes(searchStatus)}
@@ -440,7 +435,16 @@
     flex-direction: column;
     box-sizing: border-box;
   }
+  .catalog {
+    display: flex;
+    align-items: center;
+    padding-inline: 0.4rem;
+    color: var(--accent);
+    min-height: 44px;
+    font-size: 0.875rem;
+  }
   .search-box {
+    flex-shrink: 0;
     display: flex;
     align-items: center;
     gap: 0.4rem;
@@ -469,11 +473,14 @@
   .close-btn {
     background: none;
     border: none;
-    font-size: 1.2rem;
+    font: inherit;
+    font-weight: 600;
+    font-size: 0.875rem;
     cursor: pointer;
     color: var(--text);
     min-width: 44px;
     min-height: 44px;
+    flex-shrink: 0;
     display: grid;
     place-items: center;
   }

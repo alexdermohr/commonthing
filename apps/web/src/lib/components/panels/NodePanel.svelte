@@ -423,6 +423,11 @@
     <a href={archiveHref} aria-live="polite">Knoten entfernt: Archiv öffnen</a>
   {:else}
     <h3>{nodeDetails?.title || $selection?.data?.title || $selection?.id}</h3>
+    {#if (nodeDetails?.kind || $selection?.data?.kind) === "event"}<p
+        class="ghost"
+      >
+        Termin nicht separat angegeben
+      </p>{/if}
     {#if summary}<p class="summary node-summary">{summary}</p>{/if}
     <div
       class="compact-node-summary"
@@ -621,13 +626,6 @@
           {#if activeTab === "uebersicht"}
             {#if isLoadingDetails}<p class="ghost">Lade Details…</p>
             {:else}
-              {#if nodeDetails?.created_at || $selection?.data?.created_at}<p>
-                  <strong>Geknüpft am:</strong>
-                  {formatDate(
-                    nodeDetails?.created_at || $selection?.data?.created_at,
-                  )}
-                </p>{/if}
-              <p><strong>Knotenart:</strong> {kind}</p>
               {#if nodeDetails?.address}<p>
                   <strong>Adresse:</strong>
                   {nodeDetails.address}
@@ -644,6 +642,13 @@
                   <strong>Schlagwörter:</strong>
                   {visibleTagSplit.keywords.join(", ")}
                 </p>{/if}
+              {#if nodeDetails?.created_at || $selection?.data?.created_at}<p>
+                  <strong>Geknüpft am:</strong>
+                  {formatDate(
+                    nodeDetails?.created_at || $selection?.data?.created_at,
+                  )}
+                </p>{/if}
+              <p><strong>Knotenart:</strong> {kind}</p>
               {#if nodeDetails?.participants?.length}
                 <div class="participants">
                   <p><strong>Beteiligte Garnrollen</strong></p>

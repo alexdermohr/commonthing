@@ -729,7 +729,12 @@
       context,
     );
   });
-  afterNavigate(({ type }) => {
+  let returnToCatalog = $state(false);
+  afterNavigate(({ type, from }) => {
+    returnToCatalog =
+      type === "link" &&
+      from?.route.id === "/commons" &&
+      parseMapUrlState($page.url.searchParams).focus?.type === "node";
     const entry = enterDiscoveryHistory(
       "map",
       $page.state.discoveryHistoryId,
@@ -760,6 +765,7 @@
     onDiscoveryAccountChange(() => {
       cancelMapReturn();
       focusedListQuery = null;
+      returnToCatalog = false;
       resetNodeSearch();
       if ($page.route.id !== "/map") return;
       if (
@@ -1200,6 +1206,12 @@
         pitch: restoredCamera?.pitch ?? currentBasemap.pitch ?? 0,
         bearing: restoredCamera?.bearing ?? currentBasemap.bearing ?? 0,
         attributionControl: false,
+        locale: {
+          "Map.Title": "Karte",
+          "NavigationControl.ZoomIn": "Vergrößern",
+          "NavigationControl.ZoomOut": "Verkleinern",
+          "NavigationControl.ResetBearing": "Karte nach Norden ausrichten",
+        },
         transformRequest: transformRequestFn,
       });
       // The constructor's `style` option cannot transform the fetched style,
@@ -1240,6 +1252,27 @@
         new maplibregl.NavigationControl({ showZoom: true }),
         "bottom-right",
       );
+      const currentMap = map;
+      const compass = container.querySelector<HTMLButtonElement>(
+        ".maplibregl-ctrl-compass",
+      );
+      if (compass) {
+        const updateCompass = () => {
+          const north =
+            Math.abs(currentMap.getBearing()) < 1 && currentMap.getPitch() < 1;
+          compass.style.display =
+            north && !compass.matches(":focus") ? "none" : "";
+        };
+        currentMap.on("rotate", updateCompass);
+        currentMap.on("pitch", updateCompass);
+        compass.addEventListener("blur", updateCompass);
+        currentMap.once("remove", () => {
+          currentMap.off("rotate", updateCompass);
+          currentMap.off("pitch", updateCompass);
+          compass.removeEventListener("blur", updateCompass);
+        });
+        updateCompass();
+      }
       map.addControl(
         new maplibregl.AttributionControl({
           customAttribution:
@@ -1786,6 +1819,17 @@
       return;
     const parsed = parseMapUrlState($page.url.searchParams);
     if (!parsed.focus || parsed.compose) return;
+    // A fast close may precede the WebGL initialization result.
+    if (returnToCatalog && isLoading) return;
+    if (
+      returnToCatalog &&
+      mapInitFailed &&
+      window.location.search === $page.url.search
+    ) {
+      returnToCatalog = false;
+      history.back();
+      return;
+    }
     const next = new URL($page.url);
     next.searchParams.delete("focus");
     if (parsed.lens) next.searchParams.delete("lens");

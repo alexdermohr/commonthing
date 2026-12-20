@@ -27,7 +27,7 @@ test("a new private node is private in the first POST, never temporarily public"
     (req) =>
       new URL(req.url()).pathname === "/api/nodes" && req.method() === "POST",
   );
-  await panel.getByRole("button", { name: "Knoten knüpfen" }).click();
+  await panel.getByRole("button", { name: "Privat speichern" }).click();
   expect((await post).postDataJSON()).toMatchObject({
     title: "Privater Leiter-Knoten",
     search_visibility: "private",
@@ -104,7 +104,9 @@ test("an explicit circle grant follows, never precedes, private node creation", 
   await panel.locator("#new-node-audience-scope").selectOption("circles");
   await panel.getByRole("checkbox", { name: "Test-Haus" }).check();
 
-  await panel.getByRole("button", { name: "Knoten knüpfen" }).click();
+  await panel
+    .getByRole("button", { name: "Mit Gemeinschaften teilen" })
+    .click();
   await expect.poll(() => methods.length, { timeout: 10_000 }).toBe(2);
   expect(methods).toEqual(["POST-node", "PUT-audience"]);
 });
@@ -168,7 +170,9 @@ test("failed circle grant keeps one private node and disables another creation",
   await panel.locator("#nodeType").selectOption("resource");
   await panel.locator("#new-node-audience-scope").selectOption("circles");
   await panel.getByRole("checkbox", { name: "Test-Haus" }).check();
-  await panel.getByRole("button", { name: "Knoten knüpfen" }).click();
+  await panel
+    .getByRole("button", { name: "Mit Gemeinschaften teilen" })
+    .click();
 
   await expect(panel.getByRole("alert")).toContainText(
     "Der Knoten wurde privat gespeichert",
@@ -183,7 +187,7 @@ test("failed circle grant keeps one private node and disables another creation",
   // another POST with a different idempotency key for the already-saved node.
   await panel.locator("#new-node-audience-scope").selectOption("public");
   await expect(
-    panel.getByRole("button", { name: "Knoten knüpfen" }),
+    panel.getByRole("button", { name: "Öffentlich eintragen" }),
   ).toBeDisabled();
   await page.waitForTimeout(250);
   expect(nodeCreates).toBe(1);
@@ -250,7 +254,7 @@ test("a former circle grant remains removable without reopening a private node",
   await form.locator("#title").fill("Verwaiste Hausfreigabe");
   await form.locator("#nodeType").selectOption("resource");
   await form.locator("#new-node-audience-scope").selectOption("private");
-  await form.getByRole("button", { name: "Knoten knüpfen" }).click();
+  await form.getByRole("button", { name: "Privat speichern" }).click();
   await expect(page).toHaveURL(/focus=node:mock-node-1/);
 
   const panel = page.getByTestId("context-panel");
