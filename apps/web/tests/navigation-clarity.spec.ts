@@ -44,7 +44,8 @@ test("Hauptmenü führt verständlich zu Kartenfunktionen und Seiten", async ({
   });
   await page.goto("/map");
   const trigger = page.getByTestId("site-menu-trigger");
-  await expect(trigger).toHaveText(/Menü/);
+  await expect(trigger).toHaveAccessibleName("Menü");
+  await expect(trigger).toHaveAttribute("title", "Menü");
   await trigger.click();
 
   const menu = page.getByRole("navigation", { name: "Hauptmenü" });
@@ -136,7 +137,17 @@ for (const width of [320, 390, 510, 511, 768]) {
       expect(badgeBox).not.toBeNull();
       expect(menuBox!.x).toBeGreaterThanOrEqual(0);
       expect(badgeBox!.x + badgeBox!.width).toBeLessThanOrEqual(width);
-      expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(badgeBox!.x + 1);
+      const mail = await page
+        .getByRole("link", { name: /Private Nachrichten/ })
+        .boundingBox();
+      expect(mail).not.toBeNull();
+      expect(badgeBox!.x + badgeBox!.width).toBeLessThanOrEqual(mail!.x + 1);
+      expect(mail!.x + mail!.width).toBeLessThanOrEqual(menuBox!.x + 1);
+      expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(width);
+      for (const box of [mail!, menuBox!]) {
+        expect(box.width).toBeGreaterThanOrEqual(44);
+        expect(box.height).toBeGreaterThanOrEqual(44);
+      }
 
       await menu.click();
       await expect(

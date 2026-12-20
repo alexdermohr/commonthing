@@ -212,7 +212,11 @@
         ? proposals.filter((proposal) => proposal.veto_count > 0)
         : eventFilter === "gespraech"
           ? proposals.filter((proposal) => proposalMessageCount(proposal) > 0)
-          : proposals,
+          : [...proposals].sort(
+              (a, b) =>
+                Number(b.status === "consent" || b.status === "voting") -
+                Number(a.status === "consent" || a.status === "voting"),
+            ),
   );
   let proposalListTitle = $derived(
     statusFilter === "consent"
@@ -263,12 +267,15 @@
       <header class="wg-page__header">
         <p class="wg-eyebrow">Gemeinsame Entscheidungen</p>
         <h1 class="wg-title">Anträge</h1>
-        <p class="wg-lede">
-          Jeder Antrag liegt sieben Tage offen. Ohne Veto wird er angenommen.
-          Nach einem Veto folgen weitere sieben Tage Gespräch und Abstimmung;
-          angenommen ist er genau dann, wenn mehr Ja- als Nein-Stimmen
-          vorliegen.
-        </p>
+        <details class="rules">
+          <summary>So wird entschieden</summary>
+          <p class="wg-lede">
+            Jeder Antrag liegt sieben Tage offen. Ohne Veto wird er angenommen.
+            Nach einem Veto folgen weitere sieben Tage Gespräch und Abstimmung;
+            angenommen ist er genau dann, wenn mehr Ja- als Nein-Stimmen
+            vorliegen.
+          </p>
+        </details>
       </header>
 
       {#if isGuest}
@@ -391,6 +398,7 @@
               {eventFilter === "gespraech"
                 ? "Noch gibt es keine Gespräche mit Beiträgen."
                 : "Für diese Ansicht liegen keine Anträge vor."}
+              <a href="/antraege">Alle Anträge</a>
             </p>
           {:else}
             <div class="proposal-list">
@@ -465,6 +473,14 @@
 {/if}
 
 <style>
+  .rules summary {
+    cursor: pointer;
+    color: var(--accent);
+    font-weight: 600;
+    padding-block: 0.7rem;
+    min-height: 44px;
+    box-sizing: border-box;
+  }
   h2,
   h3,
   p {

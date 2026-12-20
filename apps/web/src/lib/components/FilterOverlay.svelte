@@ -54,7 +54,7 @@
 
   function filterLabel(type: { id: string; label: string }): string {
     if (type.id === "Garnrolle") return "Garnrollen";
-    if (type.id === "Webgemeindezentrum") return "Webgemeindezentren";
+    if (type.id === "Webgemeindezentrum") return "Zentren";
     return nodeKindLabel(type.id);
   }
   function handleGlobalKeydown(e: KeyboardEvent) {
@@ -79,10 +79,7 @@
     aria-modal="false"
   >
     <div class="filter-header">
-      <div>
-        <span class="eyebrow">Kartenlinse</span>
-        <h3>Karteninhalt</h3>
-      </div>
+      <h3>Filter</h3>
       <button
         class="close-btn"
         bind:this={closeBtnEl}
@@ -202,13 +199,6 @@
     margin: 0.1rem 0 0;
     font-size: 1.15rem;
   }
-  .eyebrow {
-    color: var(--muted);
-    font-size: 0.7rem;
-    font-weight: 700;
-    letter-spacing: 0.09em;
-    text-transform: uppercase;
-  }
   .close-btn {
     background: none;
     border: none;
@@ -226,6 +216,7 @@
     font-size: 0.82rem;
   }
   .filter-group {
+    min-inline-size: 0;
     border: 0;
     padding: 0;
     margin: 0;
@@ -284,9 +275,7 @@
   .filter-label {
     min-width: 0;
     flex: 1;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
   .filter-count {
     color: var(--muted);
@@ -337,7 +326,7 @@
       border-radius: 14px;
     }
     .filter-list {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 </style>

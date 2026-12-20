@@ -71,8 +71,12 @@
     <header class="page-header">
       <h1>Einstellungen</h1>
       <p class="intro">
-        Verwalte deine Garnrolle, dein Konto, Benachrichtigungen und die
-        Darstellung an einem übersichtlichen Ort.
+        {#if $authStore.state === "unauthenticated"}
+          Wähle die Darstellung für dieses Gerät. Melde dich an, um dein Profil,
+          deine Benachrichtigungen und dein Konto zu verwalten.
+        {:else}
+          Verwalte dein Profil, deine Gemeinschaften und dein Konto.
+        {/if}
       </p>
     </header>
 
@@ -82,29 +86,29 @@
         aria-label="Einstellungsmenü"
         data-testid="settings-menu"
       >
-        <div class="col">
-          <p class="menu-heading"><strong>Bereiche</strong></p>
-          <nav class="menu-links" aria-label="Einstellungsbereiche">
-            <a href="#meine-garnrolle">
-              <strong>Meine Garnrolle</strong>
-              <span>Profil, Kartenanker und Sichtbarkeit</span>
-            </a>
-            {#if $authStore.authenticated}
-              <a href="#meine-gemeinschaften">
-                <strong>Meine Gemeinschaften</strong>
-                <span>Hausgemeinschaften und Einladungen</span>
+        {#if $authStore.state !== "unauthenticated"}<div class="col">
+            <p class="menu-heading"><strong>Bereiche</strong></p>
+            <nav class="menu-links" aria-label="Einstellungsbereiche">
+              <a href="#meine-garnrolle">
+                <strong>Meine Garnrolle</strong>
+                <span>Profil, Kartenanker und Sichtbarkeit</span>
               </a>
-            {/if}
-            <a href="#benachrichtigungen">
-              <strong>Benachrichtigungen</strong>
-              <span>Push-Hinweise und dieses Gerät</span>
-            </a>
-            <a href="#konto-und-sicherheit">
-              <strong>Konto &amp; Sicherheit</strong>
-              <span>Sitzungen, Geräte und Anmeldung</span>
-            </a>
-          </nav>
-        </div>
+              {#if $authStore.authenticated}
+                <a href="#meine-gemeinschaften">
+                  <strong>Meine Gemeinschaften</strong>
+                  <span>Hausgemeinschaften und Einladungen</span>
+                </a>
+              {/if}
+              <a href="#benachrichtigungen">
+                <strong>Benachrichtigungen</strong>
+                <span>Push-Hinweise und dieses Gerät</span>
+              </a>
+              <a href="#konto-und-sicherheit">
+                <strong>Konto &amp; Sicherheit</strong>
+                <span>Sitzungen, Geräte und Anmeldung</span>
+              </a>
+            </nav>
+          </div>{/if}
 
         <div class="col appearance-section">
           <label class="menu-heading" for="theme-select"
@@ -131,57 +135,60 @@
           onclick={(event) => navigateSiteLink(event, "/build")}
           data-testid="build-diagnostics-link"
         >
-          Technische Build-Diagnose
+          Technische Informationen
         </a>
       </aside>
 
       <main class="col settings-content">
-        <section class="panel primary-card" aria-label="Meine Garnrolle">
-          <MyGarnrolleSection
-            accounts={data.accounts}
-            accountsLoadError={data.accountsLoadError}
-          />
-          <div id="meine-gemeinschaften">
-            {#if AudienceCircleControls}
-              <AudienceCircleControls
-                selectedAccountId={$authStore.account_id ?? ""}
-              />
-            {:else if circleLoadFailed}
-              <p class="lazy-status" role="alert">
-                Hausgemeinschaften konnten nicht geladen werden.
+        {#if $authStore.state !== "unauthenticated"}<section
+            class="panel primary-card"
+            aria-label="Meine Garnrolle"
+          >
+            <MyGarnrolleSection
+              accounts={data.accounts}
+              accountsLoadError={data.accountsLoadError}
+            />
+            <div id="meine-gemeinschaften">
+              {#if AudienceCircleControls}
+                <AudienceCircleControls
+                  selectedAccountId={$authStore.account_id ?? ""}
+                />
+              {:else if circleLoadFailed}
+                <p class="lazy-status" role="alert">
+                  Hausgemeinschaften konnten nicht geladen werden.
+                  <button
+                    class="btn secondary touch-target"
+                    type="button"
+                    onclick={loadAudienceCircles}>Erneut versuchen</button
+                  >
+                </p>
+              {:else}
+                <p class="lazy-status" role="status">
+                  Hausgemeinschaften werden geladen …
+                </p>
+              {/if}
+            </div>
+          </section>
+
+          <div class="panel notification-card">
+            {#if NotificationSettings}
+              <NotificationSettings />
+            {:else if notificationLoadFailed}
+              <div id="benachrichtigungen" class="lazy-status" role="alert">
+                <p>Benachrichtigungen konnten nicht geladen werden.</p>
                 <button
                   class="btn secondary touch-target"
                   type="button"
-                  onclick={loadAudienceCircles}>Erneut versuchen</button
+                  onclick={loadNotificationSettings}>Erneut versuchen</button
                 >
-              </p>
+              </div>
             {:else}
-              <p class="lazy-status" role="status">
-                Hausgemeinschaften werden geladen …
+              <p id="benachrichtigungen" class="lazy-status" role="status">
+                Benachrichtigungen werden geladen …
               </p>
             {/if}
           </div>
-        </section>
-
-        <div class="panel notification-card">
-          {#if NotificationSettings}
-            <NotificationSettings />
-          {:else if notificationLoadFailed}
-            <div id="benachrichtigungen" class="lazy-status" role="alert">
-              <p>Benachrichtigungen konnten nicht geladen werden.</p>
-              <button
-                class="btn secondary touch-target"
-                type="button"
-                onclick={loadNotificationSettings}>Erneut versuchen</button
-              >
-            </div>
-          {:else}
-            <p id="benachrichtigungen" class="lazy-status" role="status">
-              Benachrichtigungen werden geladen …
-            </p>
-          {/if}
-        </div>
-
+        {/if}
         <div id="konto-und-sicherheit" class="panel">
           {#if AccountSection}
             <AccountSection />

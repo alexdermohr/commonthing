@@ -120,7 +120,7 @@ test.describe("T007 authorized server search contract", () => {
     expect(searchRequests).toBe(2);
   });
 
-  for (const localKind of ["Garnrolle", "Webgemeindezentren"]) {
+  for (const localKind of ["Garnrolle", "Zentren"]) {
     test(`shows empty state for local-only ${localKind} without server search`, async ({
       page,
     }) => {
@@ -132,7 +132,7 @@ test.describe("T007 authorized server search contract", () => {
       });
       // The shared T007 fixture has no public center. Inject one only in the
       // center-only case so the Sicht option exists before it is selected.
-      if (localKind === "Webgemeindezentren") {
+      if (localKind === "Zentren") {
         await page.route("**/api/webgemeindezentren*", async (route) => {
           const center = {
             type: "webgemeindezentrum",
@@ -330,7 +330,7 @@ test.describe("T007 authorized server search contract", () => {
     const trigger = section.getByRole("button", {
       name: "Ähnliche Knoten suchen",
     });
-    await expect(trigger).toHaveText("Suchen");
+    await expect(trigger).toHaveText("Ähnliche suchen");
     const sectionBox = await section.boundingBox();
     const headingBox = await headingTrigger.boundingBox();
     const triggerBox = await trigger.boundingBox();

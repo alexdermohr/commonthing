@@ -357,7 +357,8 @@ test.describe("Settings — notifications information architecture", () => {
     });
     await page.goto("/settings#benachrichtigungen");
 
-    const section = page.locator("#benachrichtigungen");
+    const section = page.getByRole("main");
+    await expect(page.getByRole("link", { name: "Anmelden" })).toHaveCount(1);
     await expect(
       section.getByRole("link", { name: "Anmelden" }),
     ).toHaveAttribute("href", "/login");

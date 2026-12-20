@@ -305,12 +305,25 @@
           class="mobile-panel-title"
           aria-controls="context-panel-content"
           aria-expanded={sheetStage === "full"}
-          aria-label={`${panelTitle}: ${
-            sheetStage === "compact" ? "vollständig öffnen" : "kompakt anzeigen"
-          }`}
+          aria-label={`${panelTitle}: ${sheetStage === "compact" ? "Details öffnen" : "Verkleinern"}`}
           onclick={toggleSheetStage}
         >
-          <span>{panelTitle}</span>
+          <span
+            >{sheetStage === "compact" ? "Details öffnen" : "Verkleinern"}</span
+          >
+          <svg
+            width="18"
+            height="18"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            aria-hidden="true"
+          >
+            <path
+              d={sheetStage === "compact" ? "M4 13l6-6 6 6" : "M4 7l6 6 6-6"}
+            />
+          </svg>
         </button>
       </div>
       <button class="close-btn" onclick={closePanel} aria-label="Schließen"
@@ -397,13 +410,11 @@
     z-index: var(--z-map-context-panel);
     /* Material is painted behind content, never as an overlay on glyphs. */
     background-color: var(--context-material);
-    background-image:
-      var(--context-weave),
-      linear-gradient(145deg, var(--context-light), transparent 65%);
-    background-size:
-      192px 192px,
-      100% 100%;
-    background-repeat: repeat, no-repeat;
+    background-image: linear-gradient(
+      145deg,
+      var(--context-light),
+      transparent 65%
+    );
     color: var(--text);
     box-shadow:
       inset 1px 0 0 var(--context-edge),
@@ -420,6 +431,8 @@
   }
 
   .panel-header {
+    background-image: var(--context-weave);
+    background-size: 192px 192px;
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -550,6 +563,7 @@
 
     .mobile-panel-title {
       display: flex;
+      gap: 0.4rem;
       align-items: center;
       width: 100%;
       min-height: 44px;

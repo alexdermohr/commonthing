@@ -1,7 +1,7 @@
 <script lang="ts">
   interface Props {
     label: string;
-    symbol: string;
+    symbol: "search" | "filter" | "add";
     testId: string;
     href?: string | null;
     active?: boolean | undefined;
@@ -28,6 +28,33 @@
   }: Props = $props();
 </script>
 
+{#snippet icon()}
+  <svg
+    class="fan-symbol"
+    aria-hidden="true"
+    viewBox="0 0 24 24"
+    width="18"
+    height="18"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="1.8"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+  >
+    {#if symbol === "search"}
+      <circle cx="10.5" cy="10.5" r="6.8" /><path d="m16 16 5 5" />
+    {:else if symbol === "filter"}
+      <path d="M3 7h3m5 0h10M3 17h10m5 0h3" /><circle
+        cx="8.5"
+        cy="7"
+        r="2.5"
+      /><circle cx="15.5" cy="17" r="2.5" />
+    {:else}
+      <path d="M12 4v16M4 12h16" />
+    {/if}
+  </svg>
+{/snippet}
+
 {#if href && !disabled}
   <a
     class="fan-action"
@@ -40,7 +67,7 @@
     {title}
     {onclick}
   >
-    <span class="fan-symbol" aria-hidden="true">{symbol}</span>
+    {@render icon()}
     <span class="fan-label">{label}</span>
     {@render children?.()}
   </a>
@@ -57,7 +84,7 @@
     {title}
     {onclick}
   >
-    <span class="fan-symbol" aria-hidden="true">{symbol}</span>
+    {@render icon()}
     <span class="fan-label">{label}</span>
     {@render children?.()}
   </button>
@@ -100,8 +127,7 @@
     width: 1.1rem;
     flex: 0 0 1.1rem;
     color: var(--accent);
-    text-align: center;
-    font-size: 1.05rem;
+    height: 1.1rem;
   }
 
   .fan-label {

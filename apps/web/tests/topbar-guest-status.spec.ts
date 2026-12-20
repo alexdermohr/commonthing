@@ -100,7 +100,8 @@ test.describe("Topbar — guest role visibility", () => {
 
     const messages = page.getByRole("link", { name: "Private Nachrichten" });
     await expect(messages).toBeVisible();
-    await expect(messages.locator(".message-unread-badge")).toHaveCount(0);
+    await expect(messages).toHaveAccessibleName(/3 ungelesene Nachrichten/);
+    await expect(messages).toHaveText("3");
 
     const attention = page.getByTestId("attention-bubbles");
     await expect(attention).toBeVisible();

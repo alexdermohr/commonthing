@@ -107,17 +107,24 @@
   }
 
   let discoveryHistoryId: string | undefined;
-  beforeNavigate(({ to }) => {
+  beforeNavigate(({ to, type }) => {
     // The map consumes its focus URL on close. Keep the return target with
     // this account-bound in-memory entry, never in the browser history state.
     const focus =
       to?.route.id === "/map"
         ? parseMapUrlState(to.url.searchParams).focus
         : null;
+    // Only the explicit “Auf Karte weitersuchen” link submits the current
+    // draft. Back/Forward and result links must never send an unfinished edit.
+    const continueSearch =
+      type === "link" &&
+      to?.route.id === "/map" &&
+      !focus &&
+      to.url.searchParams.get("lens") === "search";
     rememberDiscoveryHistory(
       discoveryHistoryId,
       "commons",
-      activeQuery,
+      continueSearch ? query.trim() : activeQuery,
       focus?.type === "node" ? focus.id : undefined,
     );
   });
@@ -159,19 +166,20 @@
   onDestroy(() => controller?.abort());
 </script>
 
-<svelte:head><title>Knoten · commonThing</title></svelte:head>
+<svelte:head><title>Einträge · commonThing</title></svelte:head>
 <main>
-  <h1>Knoten im Gewebe</h1>
+  <h1>Einträge</h1>
   <p>
-    Hier findest du Knoten mit und ohne Kartenort. Garnrollen und Zentren
-    findest du auf der Karte.
+    Einträge heißen hier Knoten. Du findest sie auch ohne Kartenort. Profile und
+    Zentren zeigt die Karte.
   </p>
   <nav aria-label="Knotenansichten">
-    <a
-      href={query.trim() ? "/map?lens=search" : "/map"}
-      onclick={(event) => stageDiscoverySearch(event, "map", query)}
-      >{query.trim() ? "Auf Karte weitersuchen" : "Karte öffnen"}</a
-    >
+    {#if query.trim()}
+      <a
+        href="/map?lens=search"
+        onclick={(event) => stageDiscoverySearch(event, "map", query)}
+        >Auf Karte weitersuchen</a
+      >{/if}
     <a href="/map?compose=node">Beitragen</a>
   </nav>
   <form
@@ -239,20 +247,78 @@
 <style>
   main {
     max-width: 48rem;
-    margin: 2rem auto;
+    margin: 0.5rem auto;
     padding: 1rem;
+  }
+  h1,
+  h2 {
+    margin: 0.5rem 0;
+  }
+  h2 {
+    font-size: 1.15rem;
+    overflow-wrap: anywhere;
+  }
+  p {
+    line-height: 1.5;
+    color: var(--muted);
+  }
+  ul {
+    list-style: none;
+    padding: 0;
+    margin: 0;
+  }
+  li {
+    border-bottom: 1px solid var(--panel-border);
+  }
+  li a {
+    padding-inline: 0.4rem;
+    border-radius: 0.5rem;
+  }
+  li a:hover {
+    background: var(--accent-soft);
+  }
+  a,
+  a:visited {
+    color: var(--accent);
+  }
+  form label {
+    flex-basis: 100%;
+    font-weight: 600;
+  }
+  input,
+  button,
+  nav a {
+    padding: 0.55rem 0.85rem;
+    color: var(--text);
+    background: var(--panel-solid);
+    font: inherit;
+    border: 1px solid var(--panel-border-strong);
+    border-radius: 0.8rem;
+  }
+  nav a,
+  button {
+    font-weight: 600;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: wait;
+  }
+  button[type="submit"] {
+    background: var(--accent);
+    color: var(--bg);
   }
   nav,
   form {
     display: flex;
     flex-wrap: wrap;
-    gap: 1rem;
+    gap: 0.5rem;
     margin: 1rem 0;
     align-items: center;
   }
   input {
     flex: 1;
-    min-width: 10rem;
+    min-width: 7rem;
   }
   nav a,
   li a,
@@ -282,7 +348,7 @@
     text-decoration: none;
   }
   li a strong {
-    text-decoration: underline;
+    font-size: 1.05rem;
   }
   li a span {
     color: var(--text, inherit);

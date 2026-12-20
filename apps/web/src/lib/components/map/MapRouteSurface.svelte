@@ -77,6 +77,17 @@
     ) !important;
   }
 
+  #map :global(.maplibregl-ctrl-group) {
+    background: var(--panel-solid);
+    border-radius: 14px;
+    box-shadow: 0 2px 12px #0002;
+    border: 1px solid var(--panel-border-strong);
+  }
+  :global([data-color-scheme="dark"])
+    #map
+    :global(.maplibregl-ctrl-group .maplibregl-ctrl-icon) {
+    filter: invert(1);
+  }
   #map :global(.maplibregl-ctrl-group button) {
     width: 44px;
     height: 44px;

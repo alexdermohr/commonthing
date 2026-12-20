@@ -749,7 +749,7 @@ test.describe("Farbschema", () => {
       page.getByTestId("search-overlay"),
       "Suchfläche",
     );
-    await page.getByRole("button", { name: "Finden schließen" }).click();
+    await page.getByRole("button", { name: "Suche schließen" }).click();
 
     await page.getByTestId("tool-fan-map-content").click();
     await expectReadableSurface(

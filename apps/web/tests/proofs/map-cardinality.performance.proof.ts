@@ -477,6 +477,13 @@ test("keeps 1k/10k/100k map cardinalities inside fixed browser budgets", async (
 
         await combobox.focus();
         await page.keyboard.press("Tab");
+        await expect(
+          dialog.getByRole("button", { name: "Suche schließen" }),
+        ).toBeFocused();
+        await page.keyboard.press("Tab");
+        await expect(
+          dialog.getByRole("link", { name: /Einträge als Liste/ }),
+        ).toBeFocused();
         await page.keyboard.press("Tab");
         const firstBrowseButton = browseList.getByRole("button").first();
         await expect(firstBrowseButton).toBeFocused();

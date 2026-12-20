@@ -316,7 +316,9 @@ test.describe("Eigene Garnrolle speichern", () => {
         new URL(request.url()).pathname === "/api/nodes" &&
         request.method() === "POST",
     );
-    await panel.getByRole("button", { name: "Knoten knüpfen" }).click();
+    await panel
+      .getByRole("button", { name: "Mit Gemeinschaften teilen" })
+      .click();
     const payload = (await nodeRequest).postDataJSON();
     expect(payload).toMatchObject({
       kind: "resource",

@@ -249,7 +249,7 @@ test.describe("Sicht mode", () => {
     // arriving map types may otherwise shift the label under the pointer.
     await expect(
       sichtOverlay.getByRole("checkbox", {
-        name: /^(Ereignis|Garnrollen|Ort|Webgemeindezentren) 1$/,
+        name: /^(Ereignis|Garnrollen|Ort|Zentren) 1$/,
       }),
     ).toHaveCount(4);
     await expect(
@@ -291,15 +291,13 @@ test.describe("Sicht mode", () => {
     });
   });
 
-  test("labels Webgemeindezentren as a distinct content type", async ({
-    page,
-  }) => {
+  test("labels Zentren as a distinct content type", async ({ page }) => {
     await activateToolFanAction(page, "sight");
 
     await expect(
       page
         .getByTestId("filter-overlay")
-        .locator("label.filter-item", { hasText: "Webgemeindezentren" }),
+        .locator("label.filter-item", { hasText: "Zentren" }),
     ).toBeVisible();
   });
 

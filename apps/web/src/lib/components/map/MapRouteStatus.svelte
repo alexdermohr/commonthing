@@ -154,6 +154,7 @@
   .map-init-error__list:hover,
   .map-init-error__retry:hover {
     background: var(--accent);
+    color: var(--bg);
   }
 
   .debug-badge {
