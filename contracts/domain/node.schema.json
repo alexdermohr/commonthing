@@ -26,6 +26,16 @@
       "minLength": 1,
       "maxLength": 200
     },
+    "event_time": {
+      "type": "object",
+      "description": "Optional scheduled time for an event. End, if supplied, must follow start. Independent of record creation.",
+      "properties": {
+        "start": { "type": "string", "format": "date-time" },
+        "end": { "type": "string", "format": "date-time" }
+      },
+      "required": ["start"],
+      "additionalProperties": false
+    },
     "created_at": {
       "type": "string",
       "format": "date-time"
@@ -109,6 +119,8 @@
       "description": "Optional complete WGS84 coordinate pair. Missing or null means no map projection."
     }
   },
+  "if": { "required": ["event_time"] },
+  "then": { "properties": { "kind": { "const": "event" } } },
   "required": [
     "id",
     "kind",

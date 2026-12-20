@@ -56,7 +56,14 @@
   let mutationError = $state("");
   let archiveHref = $state("");
   let formTitle = $state("");
+  import EventTimeFields from "./EventTimeFields.svelte";
+  import type { EventTime } from "$lib/map/types";
+  import { eventInput, eventLabel, localMinute } from "$lib/ui/eventTime";
   let formKind = $state("");
+  let from = $state("");
+  let until = $state("");
+  let originalTime: EventTime | undefined = $state();
+  const timing = $derived(eventInput(from, until, originalTime));
   let formSummary = $state("");
   let formInfo = $state("");
   let formAddress = $state("");
@@ -79,6 +86,7 @@
   };
 
   interface NodeDetails {
+    event_time?: EventTime;
     id: string;
     title: string;
     summary?: string | null;
@@ -197,6 +205,9 @@
     formSummary = nodeDetails?.summary || fallback?.summary || "";
     formInfo = nodeDetails?.info || fallback?.info || "";
     formAddress = nodeDetails?.address || "";
+    originalTime = nodeDetails?.event_time;
+    from = localMinute(originalTime?.start);
+    until = localMinute(originalTime?.end);
     formLat = location ? String(location.lat) : "";
     formLon = location ? String(location.lon) : "";
     const splitTags = splitKnottingTags(
@@ -217,6 +228,14 @@
     void focusAfterRender(() => editTab);
   }
 
+  function applyNodeSnapshot(node: NodeDetails) {
+    // PUT and conflict snapshots omit an empty event_time. A shallow merge
+    // alone would resurrect a removed time the next time we edit the node.
+    const next = { ...(nodeDetails ?? {}), ...node };
+    if (!node.event_time) delete next.event_time;
+    detailsLoader.setDetails(next);
+  }
+
   async function saveNode() {
     const id = $selection?.type === "node" ? $selection.id : undefined;
     const location = parseOptionalNodeLocation(formLat, formLon);
@@ -228,6 +247,7 @@
       mutationError = "Titel und eine gültige Knotenart werden benötigt.";
       return;
     }
+    if (formKind === "event" && timing.error) return;
     if (location === undefined) {
       mutationError = "Bitte beide Koordinaten angeben oder beide leer lassen.";
       return;
@@ -241,6 +261,9 @@
         {
           title: formTitle.trim(),
           kind: formKind.trim(),
+          ...(formKind === "event" && (timing.time || originalTime)
+            ? { event_time: timing.time }
+            : {}),
           address: formAddress.trim() || null,
           location,
           summary: formSummary.trim() || undefined,
@@ -258,10 +281,7 @@
         node: updatedNode,
       });
       if (!mutationIsCurrent(id, generation)) return;
-      detailsLoader.setDetails({
-        ...(nodeDetails ?? {}),
-        ...updatedNode,
-      } as NodeDetails);
+      applyNodeSnapshot(updatedNode);
       conflictNode = null;
       editing = false;
       activeTab = "uebersicht";
@@ -279,10 +299,7 @@
         mutationError =
           "Der Knoten wurde in der Zwischenzeit geändert. Dein Entwurf bleibt erhalten. Vergleiche ihn mit dem aktuellen Stand und speichere anschließend erneut.";
         conflictNode = currentNode;
-        detailsLoader.setDetails({
-          ...(nodeDetails ?? {}),
-          ...currentNode,
-        } as NodeDetails);
+        applyNodeSnapshot(currentNode);
       } else {
         const message = await describeMutationError(error, "save");
         if (mutationIsCurrent(id, generation)) mutationError = message;
@@ -348,10 +365,7 @@
       ) {
         mutationError =
           "Der Knoten wurde in der Zwischenzeit geändert und konnte nicht gelöscht werden. Die Ansicht zeigt nun den aktuellen Stand.";
-        detailsLoader.setDetails({
-          ...(nodeDetails ?? {}),
-          ...(error.body as object),
-        } as NodeDetails);
+        applyNodeSnapshot(error.body as NodeDetails);
       } else {
         const message = await describeMutationError(error, "delete");
         if (mutationIsCurrent(id, generation)) mutationError = message;
@@ -423,11 +437,11 @@
     <a href={archiveHref} aria-live="polite">Knoten entfernt: Archiv öffnen</a>
   {:else}
     <h3>{nodeDetails?.title || $selection?.data?.title || $selection?.id}</h3>
-    {#if (nodeDetails?.kind || $selection?.data?.kind) === "event"}<p
-        class="ghost"
-      >
-        Termin nicht separat angegeben
-      </p>{/if}
+    {#if !editing && nodeDetails?.kind === "event"}
+      <p class:ghost={!nodeDetails.event_time}>
+        {eventLabel(nodeDetails.event_time)}
+      </p>
+    {/if}
     {#if summary}<p class="summary node-summary">{summary}</p>{/if}
     <div
       class="compact-node-summary"
@@ -464,6 +478,16 @@
             {/each}
           </select>
         </label>
+        {#if formKind === "event"}
+          <EventTimeFields
+            bind:from
+            bind:until
+            error={timing.error}
+            disabled={saving}
+          />
+        {:else if originalTime}
+          <p>Beim Wechsel der Knotenart wird der Termin entfernt.</p>
+        {/if}
         <label>
           Kurzbeschreibung
           <textarea bind:value={formSummary} maxlength="500" rows="3"
@@ -517,6 +541,10 @@
                 <dt>Knotenart</dt>
                 <dd>{conflictNode.kind}</dd>
               </div>
+              {#if conflictNode.kind === "event"}<div>
+                  <dt>Termin</dt>
+                  <dd>{eventLabel(conflictNode.event_time)}</dd>
+                </div>{/if}
               {#if conflictNode.summary}<div>
                   <dt>Kurzbeschreibung</dt>
                   <dd>{conflictNode.summary}</dd>

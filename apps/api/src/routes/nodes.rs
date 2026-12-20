@@ -228,6 +228,14 @@ pub fn normalize_account_id(s: Option<&str>) -> Option<String> {
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct EventTime {
+    pub start: chrono::DateTime<chrono::Utc>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub end: Option<chrono::DateTime<chrono::Utc>>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Node {
     pub id: String,
     pub kind: String,
@@ -252,6 +260,8 @@ pub struct Node {
     /// Optional human-readable address, independent of the map projection.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub address: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event_time: Option<EventTime>,
     pub location: Option<Location>,
 }
 
@@ -430,6 +440,7 @@ struct NodeDto {
     tags: Vec<String>,
     #[serde(default, deserialize_with = "deserialize_opt_string_loose")]
     address: Option<String>,
+    event_time: Option<EventTime>,
     location: Option<LocationDto>,
 }
 
@@ -611,6 +622,7 @@ impl From<NodeDto> for Node {
             info: dto.info,
             tags: dto.tags,
             address: dto.address,
+            event_time: dto.event_time,
             location: dto.location.map(|location| Location {
                 lat: location.lat,
                 lon: location.lon,
@@ -737,6 +749,9 @@ pub(crate) fn map_json_to_node(v: &Value) -> Option<Node> {
         info,
         tags,
         address,
+        event_time: v
+            .get("event_time")
+            .and_then(|value| serde_json::from_value(value.clone()).ok()),
         location,
     })
 }
@@ -965,6 +980,7 @@ fn node_matches_create(node: &Node, expected: &node_create::ValidatedCreateNode)
         && node.kind == expected.kind
         && node.search_visibility == expected.search_visibility.unwrap_or_default()
         && node.address == expected.address
+        && node.event_time.as_ref() == expected.event_time.as_ref().and_then(Option::as_ref)
         && node.location == expected.location
         && node.summary == expected.summary
         && node.info == expected.info
@@ -992,6 +1008,7 @@ fn build_node_record(
         info: validated.info,
         tags: validated.tags,
         address: validated.address,
+        event_time: validated.event_time.flatten(),
         location: validated.location,
     };
 
@@ -1020,6 +1037,9 @@ fn build_node_record(
     if let Some(address) = &node.address {
         record.insert("address".into(), json!(address));
     }
+    if let Some(time) = &node.event_time {
+        record.insert("event_time".into(), json!(time));
+    }
     record.insert("location".into(), json!(node.location));
 
     (node, Value::Object(record))
@@ -1036,6 +1056,9 @@ fn node_create_error_message(err: &node_create::NodeCreateValidationError) -> St
         }
         E::InvalidUuid { field, value } => format!("invalid UUID for {field}: {value}"),
         E::InvalidKind { value } => format!("unsupported node kind: {value}"),
+        E::InvalidEventTime => {
+            "event_time requires an event and an end after its start".to_string()
+        }
         E::TooManyTags { max } => format!("tags exceeds the maximum count of {max}"),
     }
 }
@@ -1869,6 +1892,10 @@ mod node_create {
         kind: String,
         address: Option<String>,
         location: Option<CreateLocation>,
+        // Missing on PUT keeps an existing appointment for legacy clients.
+        // Explicit null clears it. Leaving the event kind clears it as well.
+        #[serde(default, deserialize_with = "super::deserialize_some")]
+        event_time: Option<Option<super::EventTime>>,
         #[serde(default)]
         search_visibility: Option<SearchVisibility>,
         #[serde(default)]
@@ -1890,6 +1917,7 @@ mod node_create {
         /// to `public`; replacement preserves the existing canonical value.
         pub(super) search_visibility: Option<SearchVisibility>,
         pub(super) location: Option<Location>,
+        pub(super) event_time: Option<Option<super::EventTime>>,
         pub(super) summary: Option<String>,
         pub(super) info: Option<String>,
         pub(super) tags: Vec<String>,
@@ -1903,6 +1931,7 @@ mod node_create {
         InvalidCoordinate { field: &'static str },
         InvalidUuid { field: &'static str, value: String },
         InvalidKind { value: String },
+        InvalidEventTime,
         TooManyTags { max: usize },
     }
 
@@ -1979,6 +2008,12 @@ mod node_create {
                 return Err(NodeCreateValidationError::InvalidKind { value: kind });
             }
 
+            if let Some(Some(time)) = &self.event_time {
+                if kind != "event" || time.end.is_some_and(|end| end <= time.start) {
+                    return Err(NodeCreateValidationError::InvalidEventTime);
+                }
+            }
+
             let location = self
                 .location
                 .map(|location| {
@@ -2045,6 +2080,7 @@ mod node_create {
                 location,
                 summary,
                 info,
+                event_time: self.event_time,
                 tags: validated_tags,
                 operation_id,
             })
@@ -2054,6 +2090,51 @@ mod node_create {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn event_time_rejects_wrong_kind_and_invalid_ranges_and_survives_jsonl() {
+            let input = |kind: &str, time: serde_json::Value| {
+                serde_json::from_value::<CreateNodeRequest>(serde_json::json!({
+                    "kind":kind,"title":"Termin","event_time":time
+                }))
+                .unwrap()
+            };
+            let t = serde_json::json!({"start":"2027-01-21T18:00:00+01:00","end":"2027-01-21T18:30:00+01:00"});
+            assert!(input("resource", t.clone()).validate().is_err());
+            for end in ["2027-01-21T17:00:00Z", "2027-01-21T16:59:00Z"] {
+                assert!(input(
+                    "event",
+                    serde_json::json!({"start":"2027-01-21T18:00:00+01:00","end":end})
+                )
+                .validate()
+                .is_err());
+            }
+            let valid = input("event", t).validate().unwrap();
+            let (node, raw) = super::super::build_node_record(
+                valid.clone(),
+                "e".into(),
+                "2026-12-01T10:00:00Z".into(),
+                "owner".into(),
+            );
+            assert_eq!(raw["event_time"]["start"], "2027-01-21T17:00:00Z");
+            let restored: super::super::Node = serde_json::from_value::<super::super::NodeDto>(raw)
+                .unwrap()
+                .into();
+            assert!(super::super::node_matches_create(&restored, &valid));
+            assert_eq!(node.event_time, restored.event_time);
+            assert!(
+                input("event", serde_json::Value::Null)
+                    .validate()
+                    .unwrap()
+                    .event_time
+                    == Some(None)
+            );
+            assert!(valid_request().validate().unwrap().event_time.is_none());
+            assert!(serde_json::from_str::<CreateNodeRequest>(
+                r#"{"kind":"event","title":"E","event_time":{"start":"2027-01-01T17:00"}}"#
+            )
+            .is_err());
+        }
 
         #[test]
         fn canonical_kinds_match_catalog() {
@@ -2094,6 +2175,7 @@ mod node_create {
                 title: "A Node".to_string(),
                 kind: "place".to_string(),
                 address: Some("Musterstraße 1, 12345 Musterstadt".to_string()),
+                event_time: None,
                 location: Some(CreateLocation {
                     lat: 53.5,
                     lon: 10.0,
@@ -2443,6 +2525,10 @@ fn set_node_record_fields(record: &mut Value, node: &Node) -> std::io::Result<()
         ("summary", node.summary.as_ref().map(|value| json!(value))),
         ("info", node.info.as_ref().map(|value| json!(value))),
         ("address", node.address.as_ref().map(|value| json!(value))),
+        (
+            "event_time",
+            node.event_time.as_ref().map(|value| json!(value)),
+        ),
     ] {
         if let Some(value) = value {
             object.insert(key.to_string(), value);
@@ -3377,6 +3463,13 @@ pub async fn replace_node(
         .ok_or(NodeMutationError::Status(StatusCode::NOT_FOUND))?;
     let mut node = Node {
         id: existing.id.clone(),
+        event_time: if validated.kind == "event" {
+            validated
+                .event_time
+                .unwrap_or_else(|| existing.event_time.clone())
+        } else {
+            None
+        },
         kind: validated.kind,
         title: validated.title,
         created_at: existing.created_at.clone(),
@@ -4746,6 +4839,7 @@ mod node_contract_wire_tests {
             info: Some("Lang".to_string()),
             tags: vec!["geschichte".to_string()],
             address: Some("Marktplatz 1".to_string()),
+            event_time: None,
             location: Some(Location {
                 lat: 48.1,
                 lon: 11.5,

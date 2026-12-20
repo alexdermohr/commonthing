@@ -195,6 +195,7 @@ export async function moveProfileTagToResource(
 }
 
 export interface CreateNodePayload {
+  event_time?: Node["event_time"];
   title: string;
   kind: string;
   address?: string | null;
@@ -213,6 +214,7 @@ export function createNode(payload: CreateNodePayload): Promise<Node> {
 }
 
 export interface ReplaceNodePayload {
+  event_time?: Node["event_time"] | null;
   title: string;
   kind: string;
   address?: string | null;

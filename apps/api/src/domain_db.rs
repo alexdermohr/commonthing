@@ -1138,6 +1138,12 @@ fn node_from_row(row: NodeRow) -> Result<Node, anyhow::Error> {
         info: payload_string(&payload, "info"),
         tags: payload_string_array(&payload, "tags"),
         address: payload_string(&payload, "address"),
+        event_time: payload
+            .get("event_time")
+            .cloned()
+            .map(serde_json::from_value)
+            .transpose()?
+            .flatten(),
         location,
     })
 }
@@ -1183,6 +1189,9 @@ fn serialize_node_payload(node: &Node) -> Result<String, serde_json::Error> {
     }
     if let Some(address) = &node.address {
         payload_map.insert("address".to_string(), json!(address));
+    }
+    if let Some(time) = &node.event_time {
+        payload_map.insert("event_time".to_string(), json!(time));
     }
     serde_json::to_string(&Value::Object(payload_map))
 }
@@ -1638,8 +1647,7 @@ async fn delete_node_with_edges_in_postgres_inner(
 // Narrow PostgreSQL write helper for `POST /nodes` only. Maps the validated
 // `Node` the create route already builds (server-owned id/timestamps) into a
 // `domain_nodes` row inside a transaction. Payload keys mirror
-// `load_nodes_from_postgres` (summary, info, tags, address) — no new key
-// names. It does NOT touch in-memory caches and does NOT write JSONL — the
+// `load_nodes_from_postgres` (summary, info, tags, address, event_time). It does NOT touch in-memory caches and does NOT write JSONL — the
 // caller owns cache updates.
 
 /// Error from the node-create write path.

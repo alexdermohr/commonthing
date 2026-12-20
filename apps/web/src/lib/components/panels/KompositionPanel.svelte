@@ -26,7 +26,12 @@
   let title = $state("");
   let description = $state("");
   let address = $state("");
+  import EventTimeFields from "./EventTimeFields.svelte";
+  import { eventInput } from "$lib/ui/eventTime";
   let nodeType = $state("");
+  let from = $state("");
+  let until = $state("");
+  const timing = $derived(eventInput(from, until));
   let topics: KnottingTopic[] = $state([]);
   let isSubmitting = $state(false);
   let audienceScope: NodeAudienceScope = $state("public");
@@ -65,6 +70,7 @@
       createdNodeId === null &&
       !!title.trim() &&
       isNodeKind(nodeType) &&
+      (nodeType !== "event" || !timing.error) &&
       (!geographic || !!$kompositionDraft?.lngLat) &&
       (selected !== "circles" ||
         (chosenCircleIds.length > 0 && chosenCircleIds.length <= 8))
@@ -215,6 +221,9 @@
       const nodePayload = {
         title: title.trim(),
         kind: nodeType,
+        ...(nodeType === "event" && timing.time
+          ? { event_time: timing.time }
+          : {}),
         address: address.trim() || null,
         location,
         summary: description.trim() || undefined,
@@ -435,6 +444,14 @@
         </select>
       </div>
 
+      {#if nodeType === "event"}
+        <EventTimeFields
+          bind:from
+          bind:until
+          error={timing.error}
+          disabled={isSubmitting}
+        />
+      {/if}
       <div class="form-group">
         <label for="title">Name *</label>
         <input
