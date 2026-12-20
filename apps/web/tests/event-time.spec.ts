@@ -36,6 +36,8 @@ test("event time is a separate editable instant, not its creation time", async (
         const body = req.postDataJSON();
         expect(body.event_time).toBeNull();
         node = { ...node, ...body };
+        // Rust omits None on the wire, even for an explicit null in the PUT.
+        Reflect.deleteProperty(node, "event_time");
       }
       return route.fulfill({ json: node });
     }
@@ -78,4 +80,10 @@ test("event time is a separate editable instant, not its creation time", async (
     .getByRole("button", { name: "Änderungen speichern", exact: true })
     .click();
   await expect(panel.getByText("Termin nicht separat angegeben")).toBeVisible();
+  await panel.getByRole("tab", { name: "Bearbeiten", exact: true }).click();
+  await panel.getByRole("button", { name: "Bearbeiten", exact: true }).click();
+  await expect(panel.getByLabel("Beginn", { exact: true })).toHaveValue("");
+  await expect(
+    panel.getByLabel("Ende (optional)", { exact: true }),
+  ).toHaveValue("");
 });

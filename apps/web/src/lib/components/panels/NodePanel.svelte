@@ -228,6 +228,14 @@
     void focusAfterRender(() => editTab);
   }
 
+  function applyNodeSnapshot(node: NodeDetails) {
+    // PUT and conflict snapshots omit an empty event_time. A shallow merge
+    // alone would resurrect a removed time the next time we edit the node.
+    const next = { ...(nodeDetails ?? {}), ...node };
+    if (!node.event_time) delete next.event_time;
+    detailsLoader.setDetails(next);
+  }
+
   async function saveNode() {
     const id = $selection?.type === "node" ? $selection.id : undefined;
     const location = parseOptionalNodeLocation(formLat, formLon);
@@ -273,10 +281,7 @@
         node: updatedNode,
       });
       if (!mutationIsCurrent(id, generation)) return;
-      detailsLoader.setDetails({
-        ...(nodeDetails ?? {}),
-        ...updatedNode,
-      } as NodeDetails);
+      applyNodeSnapshot(updatedNode);
       conflictNode = null;
       editing = false;
       activeTab = "uebersicht";
@@ -294,10 +299,7 @@
         mutationError =
           "Der Knoten wurde in der Zwischenzeit geändert. Dein Entwurf bleibt erhalten. Vergleiche ihn mit dem aktuellen Stand und speichere anschließend erneut.";
         conflictNode = currentNode;
-        detailsLoader.setDetails({
-          ...(nodeDetails ?? {}),
-          ...currentNode,
-        } as NodeDetails);
+        applyNodeSnapshot(currentNode);
       } else {
         const message = await describeMutationError(error, "save");
         if (mutationIsCurrent(id, generation)) mutationError = message;
@@ -363,10 +365,7 @@
       ) {
         mutationError =
           "Der Knoten wurde in der Zwischenzeit geändert und konnte nicht gelöscht werden. Die Ansicht zeigt nun den aktuellen Stand.";
-        detailsLoader.setDetails({
-          ...(nodeDetails ?? {}),
-          ...(error.body as object),
-        } as NodeDetails);
+        applyNodeSnapshot(error.body as NodeDetails);
       } else {
         const message = await describeMutationError(error, "delete");
         if (mutationIsCurrent(id, generation)) mutationError = message;
