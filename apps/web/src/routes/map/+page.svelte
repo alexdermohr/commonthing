@@ -1210,7 +1210,8 @@
           "Map.Title": "Karte",
           "NavigationControl.ZoomIn": "Vergrößern",
           "NavigationControl.ZoomOut": "Verkleinern",
-          "NavigationControl.ResetBearing": "Karte nach Norden ausrichten",
+          "NavigationControl.ResetBearing":
+            "Karte nach Norden und flach ausrichten",
         },
         transformRequest: transformRequestFn,
       });
@@ -1249,7 +1250,12 @@
           failMapInit("auth-camera", error);
         });
       map.addControl(
-        new maplibregl.NavigationControl({ showZoom: true }),
+        // The compass is shown when the map is rotated or tilted, so its click
+        // must undo both; plain resetNorth would leave a tilted map unchanged.
+        new maplibregl.NavigationControl({
+          showZoom: true,
+          visualizePitch: true,
+        }),
         "bottom-right",
       );
       const currentMap = map;
