@@ -87,3 +87,51 @@ test("event time is a separate editable instant, not its creation time", async (
     panel.getByLabel("Ende (optional)", { exact: true }),
   ).toHaveValue("");
 });
+
+test("the public list names past and upcoming event times", async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date("2027-03-10T12:00:00+01:00"));
+  await mockApiResponses(page, {});
+  const base = {
+    kind: "event",
+    created_at: "2026-08-01T03:00:00Z",
+    updated_at: "2026-08-01T03:00:00Z",
+    search_visibility: "public",
+    tags: [],
+    location: null,
+  };
+  await page.route("**/api/public/nodes**", (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            ...base,
+            id: "past-event",
+            title: "Flohmarkt",
+            event_time: { start: "2027-03-01T09:00:00Z" },
+          },
+          {
+            ...base,
+            id: "next-event",
+            title: "Repaircafé",
+            event_time: {
+              start: "2027-03-12T16:00:00Z",
+              end: "2027-03-12T18:00:00Z",
+            },
+          },
+          { ...base, id: "no-time", title: "Ohne Termin" },
+        ],
+        page: { next_cursor: null },
+      },
+    }),
+  );
+  await page.goto("/commons");
+  const past = page.locator("#commons-node-past-event");
+  const next = page.locator("#commons-node-next-event");
+  await expect(past).toContainText("Vorbei · ");
+  await expect(past).toHaveAccessibleDescription(/^Vorbei · /);
+  await expect(next).toContainText("12.03.2027");
+  await expect(next).not.toContainText(/Vorbei|Heute|Läuft/);
+  await expect(page.locator("#commons-node-no-time .when")).toHaveCount(0);
+});

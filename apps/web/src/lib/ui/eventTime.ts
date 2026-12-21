@@ -48,15 +48,60 @@ export function eventInput(
   return { time: end ? { start, end } : { start }, error: "" };
 }
 
-export function eventLabel(time?: EventTime) {
-  if (
-    !time ||
-    !localMinute(time.start) ||
-    (time.end &&
-      (!localMinute(time.end) ||
-        Date.parse(time.end) <= Date.parse(time.start)))
-  )
-    return "Termin nicht separat angegeben";
+function validTime(time?: EventTime): time is EventTime {
+  return Boolean(
+    time &&
+    localMinute(time.start) &&
+    (!time.end ||
+      (localMinute(time.end) && Date.parse(time.end) > Date.parse(time.start))),
+  );
+}
+
+export type EventPhase = "upcoming" | "running" | "past";
+
+// Without an end, an event counts as running for the rest of its start day
+// (device-local), because most entries name only a start time.
+export function eventPhase(
+  time?: EventTime,
+  now: Date = new Date(),
+): EventPhase | undefined {
+  if (!validTime(time)) return;
+  const start = Date.parse(time.start);
+  let end: number;
+  if (time.end) {
+    end = Date.parse(time.end);
+  } else {
+    const day = new Date(start);
+    day.setHours(24, 0, 0, 0);
+    end = day.getTime();
+  }
+  const at = now.getTime();
+  if (at < start) return "upcoming";
+  return at < end ? "running" : "past";
+}
+
+function sameLocalDay(a: Date, b: Date) {
+  return (
+    a.getFullYear() === b.getFullYear() &&
+    a.getMonth() === b.getMonth() &&
+    a.getDate() === b.getDate()
+  );
+}
+
+function phasePrefix(phase: EventPhase, time: EventTime, now: Date) {
+  if (phase === "past") return "Vorbei · ";
+  // Without an end we only know the day, not whether it is still going on.
+  if (phase === "running") return time.end ? "Läuft gerade · " : "Heute · ";
+  return sameLocalDay(new Date(time.start), now) ? "Heute · " : "";
+}
+
+export function eventLabel(time?: EventTime, now: Date = new Date()) {
+  const phase = eventPhase(time, now);
+  if (!phase || !validTime(time)) return "Termin nicht separat angegeben";
+  return phasePrefix(phase, time, now) + eventRange(time);
+}
+
+function eventRange(time: EventTime) {
   const fmt = new Intl.DateTimeFormat("de-DE", {
     weekday: "short",
     day: "2-digit",

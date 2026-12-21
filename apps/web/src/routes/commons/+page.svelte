@@ -3,6 +3,7 @@
   import { afterNavigate, beforeNavigate, replaceState } from "$app/navigation";
   import { page } from "$app/stores";
   import { nodeKindLabel } from "$lib/ui/productLanguage";
+  import { eventLabel, eventPhase } from "$lib/ui/eventTime";
   import { parseMapUrlState } from "$lib/map/urlState";
   import { searchNodes } from "$lib/api/search";
   import {
@@ -218,9 +219,17 @@
             href={`/map?focus=node:${encodeURIComponent(node.id)}`}
             onclick={(event) => stageDiscoverySearch(event, "map", activeQuery)}
             aria-labelledby={`node-title-${node.id}`}
-            aria-describedby={`node-description-${node.id}`}
+            aria-describedby={node.kind === "event" && node.event_time
+              ? `node-when-${node.id} node-description-${node.id}`
+              : `node-description-${node.id}`}
           >
             <strong id={`node-title-${node.id}`}>{node.title}</strong>
+            {#if node.kind === "event" && node.event_time}<span
+                id={`node-when-${node.id}`}
+                class="when"
+                class:past={eventPhase(node.event_time) === "past"}
+                >{eventLabel(node.event_time)}</span
+              >{/if}
             <span id={`node-description-${node.id}`}
               >{node.summary?.trim() || nodeKindLabel(node.kind)} · {node.location
                 ? "Mit Kartenort"
@@ -352,6 +361,13 @@
   }
   li a span {
     color: var(--text, inherit);
+  }
+  li a .when {
+    font-weight: 600;
+  }
+  li a .when.past {
+    font-weight: 400;
+    color: var(--muted);
   }
   li a:focus-visible {
     outline: 2px solid currentColor;
