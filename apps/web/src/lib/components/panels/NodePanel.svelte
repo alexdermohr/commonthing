@@ -64,6 +64,7 @@
     eventPhase,
     localMinute,
   } from "$lib/ui/eventTime";
+  import { minuteClock } from "$lib/stores/minuteClock";
   let formKind = $state("");
   let from = $state("");
   let until = $state("");
@@ -445,9 +446,9 @@
     {#if !editing && nodeDetails?.kind === "event"}
       <p
         class:ghost={!nodeDetails.event_time ||
-          eventPhase(nodeDetails.event_time) === "past"}
+          eventPhase(nodeDetails.event_time, $minuteClock) === "past"}
       >
-        {eventLabel(nodeDetails.event_time)}
+        {eventLabel(nodeDetails.event_time, $minuteClock)}
       </p>
     {/if}
     {#if summary}<p class="summary node-summary">{summary}</p>{/if}
@@ -551,7 +552,7 @@
               </div>
               {#if conflictNode.kind === "event"}<div>
                   <dt>Termin</dt>
-                  <dd>{eventLabel(conflictNode.event_time)}</dd>
+                  <dd>{eventLabel(conflictNode.event_time, $minuteClock)}</dd>
                 </div>{/if}
               {#if conflictNode.summary}<div>
                   <dt>Kurzbeschreibung</dt>

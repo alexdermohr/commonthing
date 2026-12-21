@@ -4,6 +4,7 @@
   import { page } from "$app/stores";
   import { nodeKindLabel } from "$lib/ui/productLanguage";
   import { eventLabel, eventPhase } from "$lib/ui/eventTime";
+  import { minuteClock } from "$lib/stores/minuteClock";
   import { parseMapUrlState } from "$lib/map/urlState";
   import { searchNodes } from "$lib/api/search";
   import {
@@ -227,8 +228,8 @@
             {#if node.kind === "event" && node.event_time}<span
                 id={`node-when-${node.id}`}
                 class="when"
-                class:past={eventPhase(node.event_time) === "past"}
-                >{eventLabel(node.event_time)}</span
+                class:past={eventPhase(node.event_time, $minuteClock) === "past"}
+                >{eventLabel(node.event_time, $minuteClock)}</span
               >{/if}
             <span id={`node-description-${node.id}`}
               >{node.summary?.trim() || nodeKindLabel(node.kind)} · {node.location
