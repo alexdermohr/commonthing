@@ -578,6 +578,16 @@ Projektion. Private Knoten mit gültigem Eigentümer bleiben ausschließlich als
 autorisierte lexikalische PostgreSQL-Projektion erhalten und werden nie an
 Ollama übergeben. Alle übrigen Sichtbarkeitszustände werden nur als
 inhaltsfreier Platzhalter abgebildet.
+
+Das Embedding-Modell bleibt im Sidecar dauerhaft geladen
+(`OLLAMA_KEEP_ALIVE=-1`, überschreibbar mit
+`WELTGEWEBE_SEARCH_OLLAMA_KEEP_ALIVE`). Jede Suche berechnet ihre Anfrage
+synchron. Mit dem Ollama-Standard von 5 Minuten wurde das Modell zwischen den
+seltenen Produktionssuchen entladen, und Suchen dauerten dann 4–7 s statt
+rund 2,3 s (öffentliche Messung vom 21.12.2026). Der Speicher bleibt durch das
+`mem_limit` des Sidecars und die 5-GiB-Prüfung des Reconcilers begrenzt.
+Wird der Host knapp, genügt `WELTGEWEBE_SEARCH_OLLAMA_KEEP_ALIVE=5m` in der
+Server-`.env`.
 Die Modellbeschaffung, der begrenzte Backfill und die Aktivierung erfolgen
 absichtlich separat über `scripts/ops/activate-production-search-vps.sh`. Der
 Helper hält denselben Produktionslock wie der Deploypfad, prüft Live-Commit,

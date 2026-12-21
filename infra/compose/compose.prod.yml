@@ -79,7 +79,11 @@ services:
       - ollama_models:/root/.ollama
     environment:
       OLLAMA_HOST: 127.0.0.1:11434
-      OLLAMA_KEEP_ALIVE: ${WELTGEWEBE_SEARCH_OLLAMA_KEEP_ALIVE:-5m}
+      # Every search embeds its query synchronously. With the 5m default the
+      # 4b model was unloaded between the rare production searches, so most
+      # searches paid a 2-4 s reload (measured 2026-12-21: 4.3-6.7 s cold vs
+      # ~2.3 s warm). -1 keeps it resident within the mem_limit below.
+      OLLAMA_KEEP_ALIVE: ${WELTGEWEBE_SEARCH_OLLAMA_KEEP_ALIVE:--1}
       OLLAMA_NUM_PARALLEL: ${WELTGEWEBE_SEARCH_OLLAMA_NUM_PARALLEL:-1}
       OLLAMA_MAX_LOADED_MODELS: ${WELTGEWEBE_SEARCH_OLLAMA_MAX_LOADED_MODELS:-1}
     mem_limit: ${WELTGEWEBE_SEARCH_OLLAMA_MEMORY_LIMIT:-5g}
