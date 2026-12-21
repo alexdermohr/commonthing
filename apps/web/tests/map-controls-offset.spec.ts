@@ -40,6 +40,33 @@ test.describe("MapLibre control placement", () => {
     await page.keyboard.press("Tab");
     await expect(compass).toBeHidden();
   });
+  test("compass resets a tilted map so it can hide again", async ({ page }) => {
+    const tilt = (pitch: number) =>
+      page.evaluate((angle) => {
+        const map = window.__TEST_MAP__;
+        if (!map || !("setPitch" in map) || typeof map.setPitch !== "function")
+          throw new Error("Map pitch unavailable");
+        map.setPitch(angle);
+      }, pitch);
+    const compass = page.locator(".maplibregl-ctrl-compass");
+    await expect(compass).toBeAttached();
+    await expect(compass).toBeHidden();
+    await tilt(40);
+    await expect(compass).toBeVisible();
+    await compass.click();
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const map = window.__TEST_MAP__;
+          return map && "getPitch" in map && typeof map.getPitch === "function"
+            ? map.getPitch()
+            : -1;
+        }),
+      )
+      .toBeLessThan(1);
+    await page.keyboard.press("Tab");
+    await expect(compass).toBeHidden();
+  });
   test.beforeEach(async ({ page }) => {
     // This suite measures controls for a returning authenticated user.
     // First-visit onboarding and its marker hitboxes are tested separately.
