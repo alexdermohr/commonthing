@@ -1,4 +1,4 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 import { mockApiResponses } from "./fixtures/mockApi";
 
 test.use({
@@ -86,4 +86,69 @@ test("event time is a separate editable instant, not its creation time", async (
   await expect(
     panel.getByLabel("Ende (optional)", { exact: true }),
   ).toHaveValue("");
+});
+
+async function routePublicEvents(page: Page) {
+  const base = {
+    kind: "event",
+    created_at: "2026-08-01T03:00:00Z",
+    updated_at: "2026-08-01T03:00:00Z",
+    search_visibility: "public",
+    tags: [],
+    location: null,
+  };
+  await page.route("**/api/public/nodes**", (route) =>
+    route.fulfill({
+      json: {
+        items: [
+          {
+            ...base,
+            id: "past-event",
+            title: "Flohmarkt",
+            event_time: { start: "2027-03-01T09:00:00Z" },
+          },
+          {
+            ...base,
+            id: "next-event",
+            title: "Repaircafé",
+            event_time: {
+              start: "2027-03-12T16:00:00Z",
+              end: "2027-03-12T18:00:00Z",
+            },
+          },
+          { ...base, id: "no-time", title: "Ohne Termin" },
+        ],
+        page: { next_cursor: null },
+      },
+    }),
+  );
+}
+
+test("the public list names past and upcoming event times", async ({
+  page,
+}) => {
+  await page.clock.setFixedTime(new Date("2027-03-10T12:00:00+01:00"));
+  await mockApiResponses(page, {});
+  await routePublicEvents(page);
+  await page.goto("/commons");
+  const past = page.locator("#commons-node-past-event");
+  const next = page.locator("#commons-node-next-event");
+  await expect(past).toContainText("Vorbei · ");
+  await expect(past).toHaveAccessibleDescription(/^Vorbei · /);
+  await expect(next).toContainText("12.03.2027");
+  await expect(next).not.toContainText(/Vorbei|Heute|Läuft/);
+  await expect(page.locator("#commons-node-no-time .when")).toHaveCount(0);
+});
+
+test("event labels follow the clock while the list stays open", async ({
+  page,
+}) => {
+  await page.clock.install({ time: new Date("2027-03-12T15:59:30Z") });
+  await mockApiResponses(page, {});
+  await routePublicEvents(page);
+  await page.goto("/commons");
+  const next = page.locator("#commons-node-next-event");
+  await expect(next).toContainText("Heute · ");
+  await page.clock.runFor(60_000);
+  await expect(next).toContainText("Läuft gerade · ");
 });

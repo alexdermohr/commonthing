@@ -58,7 +58,13 @@
   let formTitle = $state("");
   import EventTimeFields from "./EventTimeFields.svelte";
   import type { EventTime } from "$lib/map/types";
-  import { eventInput, eventLabel, localMinute } from "$lib/ui/eventTime";
+  import {
+    eventInput,
+    eventLabel,
+    eventPhase,
+    localMinute,
+  } from "$lib/ui/eventTime";
+  import { minuteClock } from "$lib/stores/minuteClock";
   let formKind = $state("");
   let from = $state("");
   let until = $state("");
@@ -438,8 +444,11 @@
   {:else}
     <h3>{nodeDetails?.title || $selection?.data?.title || $selection?.id}</h3>
     {#if !editing && nodeDetails?.kind === "event"}
-      <p class:ghost={!nodeDetails.event_time}>
-        {eventLabel(nodeDetails.event_time)}
+      <p
+        class:ghost={!nodeDetails.event_time ||
+          eventPhase(nodeDetails.event_time, $minuteClock) === "past"}
+      >
+        {eventLabel(nodeDetails.event_time, $minuteClock)}
       </p>
     {/if}
     {#if summary}<p class="summary node-summary">{summary}</p>{/if}
@@ -543,7 +552,7 @@
               </div>
               {#if conflictNode.kind === "event"}<div>
                   <dt>Termin</dt>
-                  <dd>{eventLabel(conflictNode.event_time)}</dd>
+                  <dd>{eventLabel(conflictNode.event_time, $minuteClock)}</dd>
                 </div>{/if}
               {#if conflictNode.summary}<div>
                   <dt>Kurzbeschreibung</dt>
