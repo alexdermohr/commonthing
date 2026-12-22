@@ -691,8 +691,8 @@ class HoldReleaseVerificationTests(unittest.TestCase):
         run = {
             "head_sha": COMMIT, "head_branch": "main", "event": "push",
             "path": ".github/workflows/ci.yml",
-            "repository": {"full_name": "heimgewebe/commonthing"},
-            "head_repository": {"full_name": "heimgewebe/commonthing"},
+            "repository": {"full_name": "alexdermohr/commonthing", "id": 1062717255},
+            "head_repository": {"full_name": "alexdermohr/commonthing", "id": 1062717255},
             "run_number": 1, "run_attempt": 1, "id": 123,
             "status": "completed", "conclusion": "success",
         }
@@ -701,6 +701,10 @@ class HoldReleaseVerificationTests(unittest.TestCase):
             {"head_sha": "f" * 40}, {"head_branch": "topic"}, {"event": "pull_request"},
             {"path": ".github/workflows/production-live-contract.yml"},
             {"head_repository": {"full_name": "other/repo"}},
+            {"repository": {"full_name": "alexdermohr/commonthing", "id": 1}},
+            {"head_repository": {"full_name": "alexdermohr/commonthing", "id": 1}},
+            {"repository": {"full_name": "heimgewebe/commonthing", "id": 1062717255}},
+            {"head_repository": {"full_name": "alexdermohr/commonthing"}},
             {"status": "in_progress"}, {"conclusion": "failure"},
         ):
             with self.subTest(changes=changes):
@@ -716,8 +720,8 @@ class HoldReleaseVerificationTests(unittest.TestCase):
         return {
             "head_sha": COMMIT, "head_branch": "main", "event": "push",
             "path": ".github/workflows/ci.yml",
-            "repository": {"full_name": "heimgewebe/commonthing"},
-            "head_repository": {"full_name": "heimgewebe/commonthing"},
+            "repository": {"full_name": "alexdermohr/commonthing", "id": 1062717255},
+            "head_repository": {"full_name": "alexdermohr/commonthing", "id": 1062717255},
             "run_number": 10, "run_attempt": 2, "id": 123,
             "status": "completed", "conclusion": "success",
         }

@@ -23,11 +23,11 @@ from urllib.request import Request, urlopen
 URLS = {
     "frontend": "https://commonthing.net/_app/version.json",
     "api": "https://commonthing.net/api/version",
-    "main": "https://api.github.com/repos/heimgewebe/commonthing/commits/main",
-    "schedule": "https://api.github.com/repos/heimgewebe/commonthing/actions/workflows/production-live-contract.yml/runs?event=schedule&per_page=2",
+    "main": "https://api.github.com/repos/alexdermohr/commonthing/commits/main",
+    "schedule": "https://api.github.com/repos/alexdermohr/commonthing/actions/workflows/production-live-contract.yml/runs?event=schedule&per_page=2",
 }
 SCHEDULE_COMPLETED_URL = (
-    "https://api.github.com/repos/heimgewebe/commonthing/actions/workflows/"
+    "https://api.github.com/repos/alexdermohr/commonthing/actions/workflows/"
     "production-live-contract.yml/runs?event=schedule&status=completed&per_page=1"
 )
 SHA = re.compile(r"^[0-9a-f]{40}$")
@@ -385,7 +385,7 @@ def _public_main_ref_over_git(*, timeout_seconds=8):
     previous_mask = signal.pthread_sigmask(signal.SIG_BLOCK, {signal.SIGALRM})
     try:
         process = subprocess.Popen(
-            ["git", "ls-remote", "https://github.com/heimgewebe/commonthing.git",
+            ["git", "ls-remote", "https://github.com/alexdermohr/commonthing.git",
              "refs/heads/main"],
             stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
             text=True, start_new_session=True,
@@ -788,7 +788,7 @@ def _record_unverifiable_prior_state(result, directory, heartbeat, cause, *, sta
                 "status": "ALARM",
                 "issues": newly_confirmed,
                 "state_read_unverified": True,
-                "issue_url": "https://github.com/heimgewebe/commonthing/issues/1939",
+                "issue_url": "https://github.com/alexdermohr/commonthing/issues/1939",
             }
             durable_intent.append({"event": "ALARM", "payload": original})
     if durable_intent:
@@ -1756,7 +1756,7 @@ def record(result, directory, *, serialized_poll=False, suppress_transition_even
                     "event": event_name,
                     **{key: deepcopy(value) for key, value in result.items()
                        if key not in {"pending_transitions", "pending_surge_overflow"}},
-                    "issue_url": "https://github.com/heimgewebe/commonthing/issues/1939",
+                    "issue_url": "https://github.com/alexdermohr/commonthing/issues/1939",
                 }
                 entry = {"event": event_name, "payload": payload}
                 if entry not in pending:
@@ -1882,7 +1882,7 @@ def record(result, directory, *, serialized_poll=False, suppress_transition_even
             {"event": event_name, **{
                 key: value for key, value in result.items()
                 if key not in {"pending_transitions", "pending_surge_overflow"}
-            }, "issue_url": "https://github.com/heimgewebe/commonthing/issues/1939"}
+            }, "issue_url": "https://github.com/alexdermohr/commonthing/issues/1939"}
             for event_name in events if event_name == "MONITOR_DATA_FAILURE"
         )
         if journal_events:

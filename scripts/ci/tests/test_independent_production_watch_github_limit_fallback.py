@@ -45,7 +45,7 @@ class GitMainRateFallbackTests(unittest.TestCase):
         self.assertEqual(runner.call_count, 1)
         argv = runner.call_args.args[0]
         self.assertIn("ls-remote", argv)
-        self.assertIn("https://github.com/heimgewebe/commonthing.git", argv)
+        self.assertIn("https://github.com/alexdermohr/commonthing.git", argv)
         self.assertIn("refs/heads/main", argv)
 
     def test_git_fallback_main_ref_without_api_committer_does_not_fake_p2(self):

@@ -1,6 +1,6 @@
 [Unit]
 Description=Reconcile commonThing origin/main to verified production
-Documentation=https://github.com/heimgewebe/commonthing
+Documentation=https://github.com/alexdermohr/commonthing
 Wants=network-online.target docker.service
 After=network-online.target docker.service
 
