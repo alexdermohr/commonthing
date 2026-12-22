@@ -41,10 +41,11 @@ class KubernetesOciMirrorPublisherContractTests(unittest.TestCase):
         ]))
         original["owner"] = "alexdermohr/commonthing"
         original["target"]["repository"] = "ghcr.io/alexdermohr/commonthing-proof-oci"
+        original["target"]["visibility"] = "public"
         self.assertEqual(self.publisher._load_seed(), original)
         self.assertEqual(locked["mirror"]["package_id"], 14022808)
 
-    def test_seed_is_private_repository_owned_and_exactly_inventoried(self) -> None:
+    def test_seed_is_public_repository_owned_and_exactly_inventoried(self) -> None:
         result = self.publisher.validate()
         self.assertEqual(result["status"], "pass")
         self.assertEqual(result["owner"], "alexdermohr/commonthing")
@@ -52,7 +53,7 @@ class KubernetesOciMirrorPublisherContractTests(unittest.TestCase):
             result["target_repository"],
             "ghcr.io/alexdermohr/commonthing-proof-oci",
         )
-        self.assertEqual(result["visibility"], "private")
+        self.assertEqual(result["visibility"], "public")
         self.assertEqual(result["retention_state"], "bootstrap_pending_lock")
         self.assertEqual(set(result["inventory"]), set(self.publisher.EXPECTED_IMAGES))
         self.assertEqual(result["publisher_policy"]["max_parallelism"], 3)
@@ -327,7 +328,7 @@ class KubernetesOciMirrorPublisherContractTests(unittest.TestCase):
             "owner": "alexdermohr/commonthing",
             "target": {
                 "repository": "ghcr.io/alexdermohr/commonthing-proof-oci",
-                "visibility": "private",
+                "visibility": "public",
                 "retention": {"state": "bootstrap_pending_lock"},
             },
             "publisher": {
@@ -431,7 +432,8 @@ class KubernetesOciMirrorPublisherContractTests(unittest.TestCase):
         self.assertNotIn("not-visible-or-absent", preflight)
         self.assertNotIn("HTTP 404", preflight)
         self.assertIn('package_json="$(gh api "$package_api")"', preflight)
-        self.assertIn('.visibility == "private"', preflight)
+        self.assertIn('.visibility == "public"', preflight)
+        self.assertIn(".id == 18259583", preflight)
         self.assertIn(".repository.id == 1062717255", preflight)
         self.assertIn(".owner.id == 216529510", preflight)
         self.assertLess(
@@ -440,8 +442,9 @@ class KubernetesOciMirrorPublisherContractTests(unittest.TestCase):
         )
         self.assertNotIn("/repositories", preflight)
         self.assertNotIn("--method PATCH", preflight)
-        postflight = named["Attest private package metadata"]["run"]
+        postflight = named["Attest public package metadata"]["run"]
         self.assertIn(".version_count", postflight)
+        self.assertIn('.id <<<"$package_json")" = "18259583"', postflight)
         self.assertNotIn("/repositories", postflight)
         self.assertNotIn("--method PATCH", postflight)
         publish = named["Publish exact digest-preserving OCI mirror"]["run"]
