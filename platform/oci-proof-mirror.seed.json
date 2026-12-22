@@ -1,9 +1,9 @@
 {
   "schema_version": 1,
-  "owner": "heimgewebe/weltgewebe",
+  "owner": "alexdermohr/commonthing",
   "target": {
     "registry": "ghcr.io",
-    "repository": "ghcr.io/heimgewebe/weltgewebe-proof-oci",
+    "repository": "ghcr.io/alexdermohr/commonthing-proof-oci",
     "visibility": "private",
     "retention": {
       "state": "bootstrap_pending_lock",

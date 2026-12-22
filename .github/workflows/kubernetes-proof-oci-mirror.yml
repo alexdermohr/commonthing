@@ -45,7 +45,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # tag: v7.0.1
         with:
           ref: ${{ github.sha }}
-          fetch-depth: 1
+          fetch-depth: 0 # validate the reviewed migration against its source
           persist-credentials: false
       - uses: actions/setup-python@8549b9f8f590ad24eab7482f36f6e1e24d34597b # provenance: untagged (after v7.0.0)
         with:
@@ -83,6 +83,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "alexdermohr/commonthing"
+          test "$GITHUB_REPOSITORY_ID" = "1062717255"
           test "$GITHUB_REF" = "refs/heads/main"
           test "$GITHUB_SHA" = "$EXPECTED_HEAD"
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
@@ -149,6 +151,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "alexdermohr/commonthing"
+          test "$GITHUB_REPOSITORY_ID" = "1062717255"
           test "$GITHUB_REF" = "refs/heads/main"
           test "$GITHUB_SHA" = "$EXPECTED_HEAD"
           test "$(git rev-parse HEAD)" = "$EXPECTED_HEAD"
@@ -164,11 +168,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p build/kubernetes-platform
-          package_api="/orgs/heimgewebe/packages/container/weltgewebe-proof-oci"
+          package_api="/users/alexdermohr/packages/container/commonthing-proof-oci"
           error_file="$RUNNER_TEMP/package-preflight-error.txt"
           if package_json="$(gh api "$package_api" 2>"$error_file")"; then
-            test "$(jq -r .owner.login <<<"$package_json")" = "heimgewebe"
-            test "$(jq -r .name <<<"$package_json")" = "weltgewebe-proof-oci"
+            test "$(jq -r .owner.login <<<"$package_json")" = "alexdermohr"
+            test "$(jq -r .owner.id <<<"$package_json")" = "216529510"
+            test "$(jq -r .repository.id <<<"$package_json")" = "1062717255"
+            test "$(jq -r .repository.full_name <<<"$package_json")" = "alexdermohr/commonthing"
+            test "$(jq -r .name <<<"$package_json")" = "commonthing-proof-oci"
             test "$(jq -r .package_type <<<"$package_json")" = "container"
             test "$(jq -r .visibility <<<"$package_json")" = "private"
             state="existing-private-visible-to-workflow"
@@ -215,10 +222,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          package_api="/orgs/heimgewebe/packages/container/weltgewebe-proof-oci"
+          package_api="/users/alexdermohr/packages/container/commonthing-proof-oci"
           package_json="$(gh api "$package_api")"
-          test "$(jq -r .owner.login <<<"$package_json")" = "heimgewebe"
-          test "$(jq -r .name <<<"$package_json")" = "weltgewebe-proof-oci"
+          test "$(jq -r .owner.login <<<"$package_json")" = "alexdermohr"
+          test "$(jq -r .owner.id <<<"$package_json")" = "216529510"
+          test "$(jq -r .repository.id <<<"$package_json")" = "1062717255"
+          test "$(jq -r .repository.full_name <<<"$package_json")" = "alexdermohr/commonthing"
+          test "$(jq -r .name <<<"$package_json")" = "commonthing-proof-oci"
           test "$(jq -r .package_type <<<"$package_json")" = "container"
           test "$(jq -r .visibility <<<"$package_json")" = "private"
           test "$(jq -r .version_count <<<"$package_json")" -ge 1
@@ -287,6 +297,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "alexdermohr/commonthing"
+          test "$GITHUB_REPOSITORY_ID" = "1062717255"
           test "$GITHUB_REF" = "refs/heads/main"
           test "$GITHUB_SHA" = "$EXPECTED_HEAD"
           provenance="build/kubernetes-platform/oci-mirror-provenance.json"
@@ -306,10 +318,13 @@ jobs:
               [.key, .value.mirror, .value.mirror_digest] | @tsv' "$provenance"
           )
           test "$checked" -eq "$(jq -r .image_count "$provenance")"
-          package_api="/orgs/heimgewebe/packages/container/weltgewebe-proof-oci"
+          package_api="/users/alexdermohr/packages/container/commonthing-proof-oci"
           package_json="$(gh api "$package_api")"
-          test "$(jq -r .owner.login <<<"$package_json")" = "heimgewebe"
-          test "$(jq -r .name <<<"$package_json")" = "weltgewebe-proof-oci"
+          test "$(jq -r .owner.login <<<"$package_json")" = "alexdermohr"
+          test "$(jq -r .owner.id <<<"$package_json")" = "216529510"
+          test "$(jq -r .repository.id <<<"$package_json")" = "1062717255"
+          test "$(jq -r .repository.full_name <<<"$package_json")" = "alexdermohr/commonthing"
+          test "$(jq -r .name <<<"$package_json")" = "commonthing-proof-oci"
           test "$(jq -r .package_type <<<"$package_json")" = "container"
           test "$(jq -r .visibility <<<"$package_json")" = "private"
           jq -n \

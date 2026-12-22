@@ -32,13 +32,25 @@ class KubernetesOciMirrorPublisherContractTests(unittest.TestCase):
     def policy(self) -> dict[str, object]:
         return dict(self.publisher.EXPECTED_PUBLISHER_POLICY)
 
+    def test_namespace_request_preserves_every_source_and_limit(self) -> None:
+        from scripts.platform import oci_proof_mirror
+
+        locked = oci_proof_mirror._load_lock()
+        original = json.loads(oci_proof_mirror._git_bytes([
+            "show", locked["generation"]["source_head"] + ":platform/oci-proof-mirror.seed.json"
+        ]))
+        original["owner"] = "alexdermohr/commonthing"
+        original["target"]["repository"] = "ghcr.io/alexdermohr/commonthing-proof-oci"
+        self.assertEqual(self.publisher._load_seed(), original)
+        self.assertEqual(locked["mirror"]["package_id"], 14022808)
+
     def test_seed_is_private_repository_owned_and_exactly_inventoried(self) -> None:
         result = self.publisher.validate()
         self.assertEqual(result["status"], "pass")
-        self.assertEqual(result["owner"], "heimgewebe/weltgewebe")
+        self.assertEqual(result["owner"], "alexdermohr/commonthing")
         self.assertEqual(
             result["target_repository"],
-            "ghcr.io/heimgewebe/weltgewebe-proof-oci",
+            "ghcr.io/alexdermohr/commonthing-proof-oci",
         )
         self.assertEqual(result["visibility"], "private")
         self.assertEqual(result["retention_state"], "bootstrap_pending_lock")
@@ -75,6 +87,7 @@ class KubernetesOciMirrorPublisherContractTests(unittest.TestCase):
             self.assertIn(".", repository.split("/", 1)[0])
             self.assertNotEqual(repository, target)
             self.assertFalse(repository.startswith("ghcr.io/heimgewebe/"))
+            self.assertFalse(repository.startswith("ghcr.io/alexdermohr/"))
 
     def test_canonical_manifest_availability_is_retried_with_bounded_backoff(self) -> None:
         digest = "sha256:" + "a" * 64
@@ -120,7 +133,7 @@ class KubernetesOciMirrorPublisherContractTests(unittest.TestCase):
             self.publisher, "_manifest_digest", side_effect=[digest, digest]
         ), mock.patch.object(self.publisher, "_create_mirror") as create:
             result = self.publisher._publish_one(
-                "ghcr.io/heimgewebe/weltgewebe-proof-oci",
+                "ghcr.io/alexdermohr/commonthing-proof-oci",
                 "test",
                 canonical,
                 self.policy(),
@@ -133,7 +146,7 @@ class KubernetesOciMirrorPublisherContractTests(unittest.TestCase):
     def test_verified_unchanged_mirror_avoids_upstream_quota(self) -> None:
         digest = "sha256:" + "a" * 64
         canonical = "docker.io/library/test:v1@" + digest
-        target = "ghcr.io/heimgewebe/weltgewebe-proof-oci"
+        target = "ghcr.io/alexdermohr/commonthing-proof-oci"
         with mock.patch.object(
             self.publisher, "_manifest_digest", return_value=digest
         ) as inspect, mock.patch.object(self.publisher, "_create_mirror") as create:
@@ -156,7 +169,7 @@ class KubernetesOciMirrorPublisherContractTests(unittest.TestCase):
         ) as inspect, mock.patch.object(self.publisher, "_create_mirror") as create:
             with self.assertRaises(self.publisher.AvailabilityError):
                 self.publisher._publish_one(
-                    "ghcr.io/heimgewebe/weltgewebe-proof-oci", "test",
+                    "ghcr.io/alexdermohr/commonthing-proof-oci", "test",
                     canonical, self.policy(), self.publisher.Deadline.after(60),
                 )
         self.assertEqual(inspect.call_args_list[1].args[0], canonical)
@@ -169,7 +182,7 @@ class KubernetesOciMirrorPublisherContractTests(unittest.TestCase):
             self.publisher, "_manifest_digest", side_effect=[None, digest, digest]
         ) as inspect, mock.patch.object(self.publisher, "_create_mirror") as create:
             result = self.publisher._publish_one(
-                "ghcr.io/heimgewebe/weltgewebe-proof-oci", "test",
+                "ghcr.io/alexdermohr/commonthing-proof-oci", "test",
                 canonical, self.policy(), self.publisher.Deadline.after(60),
                 previously_verified=True,
             )
@@ -184,7 +197,7 @@ class KubernetesOciMirrorPublisherContractTests(unittest.TestCase):
         ) as inspect, mock.patch.object(self.publisher, "_create_mirror") as create:
             with self.assertRaisesRegex(self.publisher.IntegrityError, "existing mirror tag digest mismatch"):
                 self.publisher._publish_one(
-                    "ghcr.io/heimgewebe/weltgewebe-proof-oci", "test",
+                    "ghcr.io/alexdermohr/commonthing-proof-oci", "test",
                     canonical, self.policy(), self.publisher.Deadline.after(60),
                     previously_verified=True,
                 )
@@ -288,7 +301,7 @@ class KubernetesOciMirrorPublisherContractTests(unittest.TestCase):
         result = mock.Mock(returncode=0)
         with mock.patch.object(self.publisher.subprocess, "run", return_value=result) as run:
             self.publisher._create_mirror_once(
-                "ghcr.io/heimgewebe/weltgewebe-proof-oci:test-" + "a" * 64,
+                "ghcr.io/alexdermohr/commonthing-proof-oci:test-" + "a" * 64,
                 "docker.io/library/test:v1@sha256:" + "a" * 64,
                 timeout=30,
             )
@@ -311,9 +324,9 @@ class KubernetesOciMirrorPublisherContractTests(unittest.TestCase):
     def test_partial_batch_failure_is_written_to_durable_provenance(self) -> None:
         digest = "sha256:" + "a" * 64
         seed = {
-            "owner": "heimgewebe/weltgewebe",
+            "owner": "alexdermohr/commonthing",
             "target": {
-                "repository": "ghcr.io/heimgewebe/weltgewebe-proof-oci",
+                "repository": "ghcr.io/alexdermohr/commonthing-proof-oci",
                 "visibility": "private",
                 "retention": {"state": "bootstrap_pending_lock"},
             },
