@@ -1819,27 +1819,56 @@ class KubernetesPlatformContractTests(unittest.TestCase):
             self.assertEqual(result["registries"][registry]["ipv4"], ["127.0.0.1"])
             self.assertEqual(result["registries"][registry]["ipv6"], ["::1"])
 
-    def test_oci_mirror_live_package_budget_is_fail_closed(self) -> None:
-        lock = self.oci_mirror._load_lock()
+    def test_oci_mirror_live_package_and_consumer_are_bound_separately(self) -> None:
         package = {
-            "id": lock["mirror"]["package_id"],
+            "id": 14022808,
+            "owner": {"login": "heimgewebe", "id": 236528253},
             "name": "weltgewebe-proof-oci",
             "package_type": "container",
             "visibility": "private",
-            "repository": {"full_name": "heimgewebe/commonthing"},
-            "version_count": lock["budgets"]["package_version_hard_limit"] + 1,
+            "repository": None,
+            "version_count": 211,
         }
-        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(
-            self.oci_mirror, "_output", return_value=json.dumps(package)
-        ):
+        env = {
+            "GITHUB_ACTIONS": "true",
+            "GITHUB_REPOSITORY": "alexdermohr/commonthing",
+            "GITHUB_REPOSITORY_ID": "1062717255",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
             state = Path(tmp)
+
+            def verify(metadata, context):
+                with mock.patch.object(
+                    self.oci_mirror, "_output", return_value=json.dumps(metadata)
+                ), mock.patch.dict(os.environ, context, clear=True):
+                    return self.oci_mirror.verify_live_package(state)
+
+            self.assertEqual(verify(package, env)["status"], "pass")
+            for mutation in (
+                {"id": 1}, {"owner": {"login": "heimgewebe", "id": 1}},
+                {"owner": {"login": "other", "id": 236528253}},
+                {"visibility": "public"}, {"repository": {}},
+                {"repository": {"full_name": "heimgewebe/commonthing"}},
+                {"version_count": True},
+            ):
+                with self.subTest(metadata=mutation), self.assertRaises(
+                    self.oci_mirror.IntegrityError
+                ):
+                    verify({**package, **mutation}, env)
+            for context in (
+                {}, {**env, "GITHUB_REPOSITORY_ID": "1"},
+                {**env, "GITHUB_REPOSITORY": "other/commonthing"},
+                {**env, "GITHUB_ACTIONS": "false"},
+            ):
+                with self.subTest(context=context), self.assertRaises(
+                    self.oci_mirror.IntegrityError
+                ):
+                    verify(package, context)
             with self.assertRaises(self.oci_mirror.BudgetError):
-                self.oci_mirror.verify_live_package(state)
+                verify({**package, "version_count": 513}, env)
             receipt = json.loads((state / "live-package-receipt.json").read_text())
         self.assertEqual(receipt["status"], "fail")
-        self.assertEqual(
-            receipt["failure_class"], "integrity_or_budget_mismatch"
-        )
+        self.assertEqual(receipt["failure_class"], "integrity_or_budget_mismatch")
 
     def test_oci_mirror_lock_rejects_target_digest_injection(self) -> None:
         lock = json.loads(
