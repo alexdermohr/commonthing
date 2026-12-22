@@ -12,7 +12,7 @@ labels:
   - pairs:
       app.kubernetes.io/part-of: commonthing
 images:
-  - name: ghcr.io/heimgewebe/weltgewebe-api
+  - name: ghcr.io/alexdermohr/weltgewebe-api
     newTag: promotion-required
-  - name: ghcr.io/heimgewebe/weltgewebe-web
+  - name: ghcr.io/alexdermohr/weltgewebe-web
     newTag: promotion-required

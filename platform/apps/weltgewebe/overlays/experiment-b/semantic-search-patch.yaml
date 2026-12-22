@@ -65,7 +65,7 @@ spec:
             - name: tmp
               mountPath: /tmp
         - name: search-worker
-          image: ghcr.io/heimgewebe/commonthing-api@${API_DIGEST}
+          image: ghcr.io/alexdermohr/commonthing-api@${API_DIGEST}
           imagePullPolicy: IfNotPresent
           command: ["/usr/local/bin/search-worker-loop"]
           envFrom:

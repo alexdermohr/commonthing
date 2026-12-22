@@ -5,12 +5,12 @@
   "workflow": ".github/workflows/staging-image-promotion.yml",
   "source_policy": "exact-current-protected-main",
   "required_images": [
-    "ghcr.io/heimgewebe/commonthing-api",
-    "ghcr.io/heimgewebe/commonthing-web"
+    "ghcr.io/alexdermohr/commonthing-api",
+    "ghcr.io/alexdermohr/commonthing-web"
   ],
   "legacy_aliases": {
-    "ghcr.io/heimgewebe/weltgewebe-api": "ghcr.io/heimgewebe/commonthing-api",
-    "ghcr.io/heimgewebe/weltgewebe-web": "ghcr.io/heimgewebe/commonthing-web"
+    "ghcr.io/alexdermohr/weltgewebe-api": "ghcr.io/alexdermohr/commonthing-api",
+    "ghcr.io/alexdermohr/weltgewebe-web": "ghcr.io/alexdermohr/commonthing-web"
   },
   "platforms": [
     "linux/amd64",

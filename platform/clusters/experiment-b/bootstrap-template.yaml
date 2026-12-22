@@ -6,7 +6,7 @@ metadata:
   namespace: flux-system
 spec:
   interval: 1m
-  url: https://github.com/heimgewebe/commonthing
+  url: https://github.com/alexdermohr/commonthing
   ref:
     commit: ${SOURCE_COMMIT}
 ---

@@ -2618,11 +2618,11 @@ spec:
                 "template": {"spec": {"containers": [
                     {
                         "name": "api",
-                        "image": "ghcr.io/heimgewebe/commonthing-api@" + api_digest,
+                        "image": "ghcr.io/alexdermohr/commonthing-api@" + api_digest,
                     },
                     {
                         "name": "search-worker",
-                        "image": "ghcr.io/heimgewebe/commonthing-api@" + api_digest,
+                        "image": "ghcr.io/alexdermohr/commonthing-api@" + api_digest,
                     },
                 ]}},
             },
@@ -2642,7 +2642,7 @@ spec:
                 "replicas": 2,
                 "template": {"spec": {"containers": [{
                     "name": "web",
-                    "image": "ghcr.io/heimgewebe/commonthing-web@" + web_digest,
+                    "image": "ghcr.io/alexdermohr/commonthing-web@" + web_digest,
                 }]}},
             },
             "status": {
@@ -2658,7 +2658,7 @@ spec:
         migration = {
             "spec": {"template": {"spec": {"containers": [{
                 "name": "migration",
-                "image": "ghcr.io/heimgewebe/commonthing-api@" + api_digest,
+                "image": "ghcr.io/alexdermohr/commonthing-api@" + api_digest,
             }]}}},
             "status": {
                 "succeeded": 1,
@@ -2694,7 +2694,7 @@ spec:
 
         stale_api = json.loads(json.dumps(api))
         stale_api["spec"]["template"]["spec"]["containers"][0]["image"] = (
-            "ghcr.io/heimgewebe/commonthing-api@sha256:" + "d" * 64
+            "ghcr.io/alexdermohr/commonthing-api@sha256:" + "d" * 64
         )
         with self.assertRaisesRegex(runtime.RuntimeErrorEB, "live API image"):
             runtime._require_requested_release_artifacts(
@@ -2711,7 +2711,7 @@ spec:
 
         stale_migration = json.loads(json.dumps(migration))
         stale_migration["spec"]["template"]["spec"]["containers"][0]["image"] = (
-            "ghcr.io/heimgewebe/commonthing-api@sha256:" + "d" * 64
+            "ghcr.io/alexdermohr/commonthing-api@sha256:" + "d" * 64
         )
         with self.assertRaisesRegex(runtime.RuntimeErrorEB, "migration image"):
             runtime._require_requested_release_artifacts(
@@ -4799,12 +4799,12 @@ spec:
                     }
                     runtime_binding = config["runtime_binding"]
                     api_images = {
-                        "api": "ghcr.io/heimgewebe/commonthing-api@sha256:" + "b" * 64,
-                        "search-worker": "ghcr.io/heimgewebe/commonthing-api@sha256:" + "b" * 64,
+                        "api": "ghcr.io/alexdermohr/commonthing-api@sha256:" + "b" * 64,
+                        "search-worker": "ghcr.io/alexdermohr/commonthing-api@sha256:" + "b" * 64,
                         "ollama": config["semantic_search"]["ollama_image"],
                     }
                     web_images = {
-                        "web": "ghcr.io/heimgewebe/commonthing-web@sha256:" + "c" * 64,
+                        "web": "ghcr.io/alexdermohr/commonthing-web@sha256:" + "c" * 64,
                     }
                     payload["pods"] = {
                         "weltgewebe-api": {
@@ -8963,8 +8963,8 @@ class ExperimentBVMSubstrateTests(unittest.TestCase):
                 },
             }
 
-        api_image = "ghcr.io/heimgewebe/commonthing-api@sha256:" + "b" * 64
-        web_image = "ghcr.io/heimgewebe/commonthing-web@sha256:" + "c" * 64
+        api_image = "ghcr.io/alexdermohr/commonthing-api@sha256:" + "b" * 64
+        web_image = "ghcr.io/alexdermohr/commonthing-web@sha256:" + "c" * 64
         api_pod_images = {
             "containers": {
                 "api": api_image,
@@ -10060,7 +10060,7 @@ class ExperimentBVMSubstrateTests(unittest.TestCase):
             return {
                 "spec": {"template": {"spec": {"containers": [{
                     "name": "migration",
-                    "image": "ghcr.io/heimgewebe/commonthing-api@sha256:" + "b" * 64,
+                    "image": "ghcr.io/alexdermohr/commonthing-api@sha256:" + "b" * 64,
                 }]}}},
                 "status": {
                     "succeeded": 1,
@@ -10101,9 +10101,9 @@ class ExperimentBVMSubstrateTests(unittest.TestCase):
                 "metadata": {"generation": 1},
                 "spec": {"replicas": replicas, "template": {"spec": {"containers": [
                     {"name": name, "image": image} for name, image in {
-                        "api": "ghcr.io/heimgewebe/commonthing-api@sha256:" + "b" * 64,
-                        "web": "ghcr.io/heimgewebe/commonthing-web@sha256:" + "c" * 64,
-                        "search-worker": "ghcr.io/heimgewebe/commonthing-api@sha256:" + "b" * 64,
+                        "api": "ghcr.io/alexdermohr/commonthing-api@sha256:" + "b" * 64,
+                        "web": "ghcr.io/alexdermohr/commonthing-web@sha256:" + "c" * 64,
+                        "search-worker": "ghcr.io/alexdermohr/commonthing-api@sha256:" + "b" * 64,
                         "ollama": self.config["semantic_search"]["ollama_image"],
                     }.items()
                 ]}}},
@@ -11602,7 +11602,7 @@ spec:
             container
             for container in api_pod["spec"]["containers"]
             if container["name"] == "api"
-        )["image"] = "ghcr.io/heimgewebe/commonthing-api@sha256:" + "0" * 64
+        )["image"] = "ghcr.io/alexdermohr/commonthing-api@sha256:" + "0" * 64
         with self.assertRaisesRegex(
             runtime.RuntimeErrorEB, "requested images drifted"
         ):
@@ -11626,7 +11626,7 @@ spec:
             if item["name"] == "api"
         )
         api_status["imageID"] = (
-            "docker-pullable://ghcr.io/heimgewebe/commonthing-api@sha256:"
+            "docker-pullable://ghcr.io/alexdermohr/commonthing-api@sha256:"
             + "0" * 64
         )
         with self.assertRaisesRegex(
@@ -12553,9 +12553,9 @@ spec:
             return_value=json.loads(json.dumps(config)),
         )
         images = {
-            "api": f"ghcr.io/heimgewebe/commonthing-api@{api_digest}",
+            "api": f"ghcr.io/alexdermohr/commonthing-api@{api_digest}",
             "search-worker": (
-                f"ghcr.io/heimgewebe/commonthing-api@{api_digest}"
+                f"ghcr.io/alexdermohr/commonthing-api@{api_digest}"
             ),
             "ollama": config["semantic_search"]["ollama_image"],
         }
@@ -12609,7 +12609,7 @@ spec:
 
         requested_drift = json.loads(json.dumps(pod))
         requested_drift["spec"]["containers"][0]["image"] = (
-            "ghcr.io/heimgewebe/commonthing-api@sha256:" + "0" * 64
+            "ghcr.io/alexdermohr/commonthing-api@sha256:" + "0" * 64
         )
         with (
             mock.patch.object(
@@ -13065,11 +13065,11 @@ spec:
 
         api = workload(
             "weltgewebe-api",
-            "ghcr.io/heimgewebe/commonthing-api@sha256:" + "b" * 64,
+            "ghcr.io/alexdermohr/commonthing-api@sha256:" + "b" * 64,
         )
         web = workload(
             "weltgewebe-web",
-            "ghcr.io/heimgewebe/commonthing-web@sha256:" + "c" * 64,
+            "ghcr.io/alexdermohr/commonthing-web@sha256:" + "c" * 64,
         )
         expected = {
             "weltgewebe-api": api[2],
@@ -15398,7 +15398,7 @@ def install(*args, **kwargs):
 
     def test_migration_job_and_completed_pod_are_fully_bound(self) -> None:
         api_digest = "sha256:" + "b" * 64
-        image = "ghcr.io/heimgewebe/commonthing-api@" + api_digest
+        image = "ghcr.io/alexdermohr/commonthing-api@" + api_digest
         template_labels = {
             "app.kubernetes.io/name": runtime.MIGRATION_JOB_NAME,
             "app.kubernetes.io/component": "database-migration",

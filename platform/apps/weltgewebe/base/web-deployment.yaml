@@ -44,7 +44,7 @@ spec:
               app.kubernetes.io/name: weltgewebe-web
       containers:
         - name: web
-          image: ghcr.io/heimgewebe/weltgewebe-web:promotion-required
+          image: ghcr.io/alexdermohr/weltgewebe-web:promotion-required
           imagePullPolicy: IfNotPresent
           ports:
             - name: http

@@ -83,7 +83,7 @@ Platzhalterkoordinaten. Ein nicht verorteter Knoten erscheint in Suche und
 Listen, nicht als erfundener Marker. Geografische Kartenabfragen berücksichtigen
 nur tatsächlich verortete Knoten.
 
-Diese Fähigkeit ist in [PR #1969](https://github.com/heimgewebe/commonthing/pull/1969)
+Diese Fähigkeit ist in [PR #1969](https://github.com/alexdermohr/commonthing/pull/1969)
 als noch nicht integrierter eigener Produktpfad bearbeitet. Sie darf nicht
 parallel und abweichend implementiert werden.
 

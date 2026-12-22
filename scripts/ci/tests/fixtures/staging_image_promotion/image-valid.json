@@ -3,7 +3,7 @@
   "config": {
     "Labels": {
       "org.opencontainers.image.revision": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-      "org.opencontainers.image.source": "https://github.com/heimgewebe/commonthing"
+      "org.opencontainers.image.source": "https://github.com/alexdermohr/commonthing"
     }
   },
   "os": "linux"

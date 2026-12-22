@@ -75,7 +75,7 @@ APP_DEPLOYMENTS = {
     "api": (APP_NAMESPACE, "commonthing-api"),
     "web": (APP_NAMESPACE, "commonthing-web"),
 }
-PUBLIC_REPOSITORY = "https://github.com/heimgewebe/commonthing"
+PUBLIC_REPOSITORY = "https://github.com/alexdermohr/commonthing"
 SECRET_SOURCE_ANNOTATION = "commonthing.net/external-secret-source-sha256"
 REGISTRY_SOURCE_ANNOTATION = "commonthing.net/registry-secret-source-sha256"
 DATA_KUSTOMIZATION_TIMEOUT = "8m"
@@ -2450,7 +2450,7 @@ def load_promotion_receipt(root: Path, commit: str) -> dict[str, Any]:
         "status": "pass",
         "scope": "staging-only",
         "source_commit": commit,
-        "repository": "heimgewebe/commonthing",
+        "repository": "alexdermohr/commonthing",
         "image_identity": "digest-authoritative",
         "production_activation": False,
     }
@@ -2469,8 +2469,8 @@ def load_promotion_receipt(root: Path, commit: str) -> dict[str, Any]:
         raise StagingCellError("promotion receipt has no image map")
     result_images: dict[str, str] = {}
     for label, canonical in (
-        ("api", "ghcr.io/heimgewebe/commonthing-api"),
-        ("web", "ghcr.io/heimgewebe/commonthing-web"),
+        ("api", "ghcr.io/alexdermohr/commonthing-api"),
+        ("web", "ghcr.io/alexdermohr/commonthing-web"),
     ):
         image = images.get(label)
         if not isinstance(image, dict) or image.get("canonical") != canonical:
@@ -2504,7 +2504,7 @@ def migration_plan(commit: str, promotion: dict[str, Any]) -> dict[str, str]:
         raise StagingCellError("promotion evidence has no canonical receipt hash")
     images = promotion.get("images") if isinstance(promotion, dict) else None
     api_image = images.get("api") if isinstance(images, dict) else None
-    prefix = "ghcr.io/heimgewebe/commonthing-api@"
+    prefix = "ghcr.io/alexdermohr/commonthing-api@"
     if not isinstance(api_image, str) or not api_image.startswith(prefix):
         raise StagingCellError("promotion evidence has no canonical API image")
     digest = api_image[len(prefix):]

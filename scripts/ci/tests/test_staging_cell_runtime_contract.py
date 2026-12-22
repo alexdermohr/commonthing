@@ -65,8 +65,8 @@ class StagingCellRuntimeContractTests(unittest.TestCase):
     def _write_promotion_receipt(self, root: Path, *, commit: str) -> dict:
         api_digest = "sha256:" + "a" * 64
         web_digest = "sha256:" + "b" * 64
-        api = "ghcr.io/heimgewebe/commonthing-api"
-        web = "ghcr.io/heimgewebe/commonthing-web"
+        api = "ghcr.io/alexdermohr/commonthing-api"
+        web = "ghcr.io/alexdermohr/commonthing-web"
         path = root / "promotion" / commit / "receipt.json"
         staging.atomic_json(
             path,
@@ -75,7 +75,7 @@ class StagingCellRuntimeContractTests(unittest.TestCase):
                 "status": "pass",
                 "scope": "staging-only",
                 "source_commit": commit,
-                "repository": "heimgewebe/commonthing",
+                "repository": "alexdermohr/commonthing",
                 "image_identity": "digest-authoritative",
                 "production_activation": False,
                 "images": {
@@ -1817,7 +1817,7 @@ class StagingCellRuntimeContractTests(unittest.TestCase):
             digest = "sha256:" + "9" * 64
             payload["images"]["api"]["digest"] = digest
             payload["images"]["api"]["canonical_reference"] = (
-                "ghcr.io/heimgewebe/commonthing-api@" + digest
+                "ghcr.io/alexdermohr/commonthing-api@" + digest
             )
             staging.atomic_json(path, payload)
             with (
@@ -1949,7 +1949,7 @@ class StagingCellRuntimeContractTests(unittest.TestCase):
             digest = "sha256:" + "9" * 64
             payload["images"]["web"]["digest"] = digest
             payload["images"]["web"]["canonical_reference"] = (
-                "ghcr.io/heimgewebe/commonthing-web@" + digest
+                "ghcr.io/alexdermohr/commonthing-web@" + digest
             )
             staging.atomic_json(path, payload)
             with (
@@ -3229,19 +3229,19 @@ class StagingCellRuntimeContractTests(unittest.TestCase):
                 "status": "pass",
                 "scope": "staging-only",
                 "source_commit": commit,
-                "repository": "heimgewebe/commonthing",
+                "repository": "alexdermohr/commonthing",
                 "image_identity": "digest-authoritative",
                 "production_activation": False,
                 "images": {
                     "api": {
-                        "canonical": "ghcr.io/heimgewebe/commonthing-api",
+                        "canonical": "ghcr.io/alexdermohr/commonthing-api",
                         "digest": api_digest,
-                        "canonical_reference": "ghcr.io/heimgewebe/commonthing-api@" + api_digest,
+                        "canonical_reference": "ghcr.io/alexdermohr/commonthing-api@" + api_digest,
                     },
                     "web": {
-                        "canonical": "ghcr.io/heimgewebe/commonthing-web",
+                        "canonical": "ghcr.io/alexdermohr/commonthing-web",
                         "digest": web_digest,
-                        "canonical_reference": "ghcr.io/heimgewebe/commonthing-web@" + web_digest,
+                        "canonical_reference": "ghcr.io/alexdermohr/commonthing-web@" + web_digest,
                     },
                 },
             }
@@ -3251,11 +3251,11 @@ class StagingCellRuntimeContractTests(unittest.TestCase):
             self.assertEqual(result["source_commit"], commit)
             self.assertEqual(
                 result["images"]["api"],
-                "ghcr.io/heimgewebe/commonthing-api@" + api_digest,
+                "ghcr.io/alexdermohr/commonthing-api@" + api_digest,
             )
             self.assertEqual(
                 result["images"]["web"],
-                "ghcr.io/heimgewebe/commonthing-web@" + web_digest,
+                "ghcr.io/alexdermohr/commonthing-web@" + web_digest,
             )
             payload["production_activation"] = True
             receipt.write_text(json.dumps(payload) + "\n", encoding="utf-8")
@@ -3290,8 +3290,8 @@ class StagingCellRuntimeContractTests(unittest.TestCase):
         web_digest = "sha256:" + "b" * 64
         promotion = {
             "images": {
-                "api": "ghcr.io/heimgewebe/commonthing-api@" + api_digest,
-                "web": "ghcr.io/heimgewebe/commonthing-web@" + web_digest,
+                "api": "ghcr.io/alexdermohr/commonthing-api@" + api_digest,
+                "web": "ghcr.io/alexdermohr/commonthing-web@" + web_digest,
             }
         }
         material = {
@@ -3329,13 +3329,13 @@ class StagingCellRuntimeContractTests(unittest.TestCase):
         self.assertEqual(urlopen.call_count, 4)
         requests = [call.args[0] for call in urlopen.call_args_list]
         self.assertIn(
-            "scope=repository%3Aheimgewebe%2Fcommonthing-api%3Apull",
+            "scope=repository%3Aalexdermohr%2Fcommonthing-api%3Apull",
             requests[0].full_url,
         )
         self.assertEqual(requests[1].get_method(), "HEAD")
         self.assertTrue(requests[1].full_url.endswith("/manifests/" + api_digest))
         self.assertIn(
-            "scope=repository%3Aheimgewebe%2Fcommonthing-web%3Apull",
+            "scope=repository%3Aalexdermohr%2Fcommonthing-web%3Apull",
             requests[2].full_url,
         )
         self.assertEqual(requests[3].get_method(), "HEAD")
@@ -3417,8 +3417,8 @@ class StagingCellRuntimeContractTests(unittest.TestCase):
             "source_commit": active,
             "receipt_sha256": "c" * 64,
             "images": {
-                "api": "ghcr.io/heimgewebe/commonthing-api@sha256:" + "a" * 64,
-                "web": "ghcr.io/heimgewebe/commonthing-web@sha256:" + "b" * 64,
+                "api": "ghcr.io/alexdermohr/commonthing-api@sha256:" + "a" * 64,
+                "web": "ghcr.io/alexdermohr/commonthing-web@sha256:" + "b" * 64,
             },
         }
         with tempfile.TemporaryDirectory(prefix="staging-registry-preflight-") as tmp_name:
@@ -3776,8 +3776,8 @@ class StagingCellRuntimeContractTests(unittest.TestCase):
             "source_commit": commit,
             "receipt_sha256": "c" * 64,
             "images": {
-                "api": "ghcr.io/heimgewebe/commonthing-api@sha256:" + "a" * 64,
-                "web": "ghcr.io/heimgewebe/commonthing-web@sha256:" + "b" * 64,
+                "api": "ghcr.io/alexdermohr/commonthing-api@sha256:" + "a" * 64,
+                "web": "ghcr.io/alexdermohr/commonthing-web@sha256:" + "b" * 64,
             },
         }
         plan = staging.migration_plan(commit, promotion)
@@ -3820,8 +3820,8 @@ class StagingCellRuntimeContractTests(unittest.TestCase):
             "source_commit": commit,
             "receipt_sha256": "c" * 64,
             "images": {
-                "api": "ghcr.io/heimgewebe/commonthing-api@sha256:" + "a" * 64,
-                "web": "ghcr.io/heimgewebe/commonthing-web@sha256:" + "b" * 64,
+                "api": "ghcr.io/alexdermohr/commonthing-api@sha256:" + "a" * 64,
+                "web": "ghcr.io/alexdermohr/commonthing-web@sha256:" + "b" * 64,
             },
         }
         desired = staging.migration_job_document(commit, promotion)
@@ -3876,8 +3876,8 @@ class StagingCellRuntimeContractTests(unittest.TestCase):
             "source_commit": commit,
             "receipt_sha256": "c" * 64,
             "images": {
-                "api": "ghcr.io/heimgewebe/commonthing-api@sha256:" + "a" * 64,
-                "web": "ghcr.io/heimgewebe/commonthing-web@sha256:" + "b" * 64,
+                "api": "ghcr.io/alexdermohr/commonthing-api@sha256:" + "a" * 64,
+                "web": "ghcr.io/alexdermohr/commonthing-web@sha256:" + "b" * 64,
             },
         }
         desired = staging.migration_job_document(commit, promotion)
@@ -3928,8 +3928,8 @@ class StagingCellRuntimeContractTests(unittest.TestCase):
             "source_commit": commit,
             "receipt_sha256": "c" * 64,
             "images": {
-                "api": "ghcr.io/heimgewebe/commonthing-api@sha256:" + "a" * 64,
-                "web": "ghcr.io/heimgewebe/commonthing-web@sha256:" + "b" * 64,
+                "api": "ghcr.io/alexdermohr/commonthing-api@sha256:" + "a" * 64,
+                "web": "ghcr.io/alexdermohr/commonthing-web@sha256:" + "b" * 64,
             },
         }
         failed = staging.migration_job_document(commit, promotion)
@@ -3953,8 +3953,8 @@ class StagingCellRuntimeContractTests(unittest.TestCase):
             "source_commit": commit,
             "receipt_sha256": "c" * 64,
             "images": {
-                "api": "ghcr.io/heimgewebe/commonthing-api@sha256:" + "a" * 64,
-                "web": "ghcr.io/heimgewebe/commonthing-web@sha256:" + "b" * 64,
+                "api": "ghcr.io/alexdermohr/commonthing-api@sha256:" + "a" * 64,
+                "web": "ghcr.io/alexdermohr/commonthing-web@sha256:" + "b" * 64,
             },
         }
         document = staging.migration_job_document(commit, promotion)
@@ -3985,8 +3985,8 @@ class StagingCellRuntimeContractTests(unittest.TestCase):
             "source_commit": commit,
             "receipt_sha256": "c" * 64,
             "images": {
-                "api": "ghcr.io/heimgewebe/commonthing-api@sha256:" + "a" * 64,
-                "web": "ghcr.io/heimgewebe/commonthing-web@sha256:" + "b" * 64,
+                "api": "ghcr.io/alexdermohr/commonthing-api@sha256:" + "a" * 64,
+                "web": "ghcr.io/alexdermohr/commonthing-web@sha256:" + "b" * 64,
             },
         }
         observed = staging.migration_job_document(commit, promotion)
@@ -4007,8 +4007,8 @@ class StagingCellRuntimeContractTests(unittest.TestCase):
             "source_commit": commit,
             "receipt_sha256": "c" * 64,
             "images": {
-                "api": "ghcr.io/heimgewebe/commonthing-api@sha256:" + "a" * 64,
-                "web": "ghcr.io/heimgewebe/commonthing-web@sha256:" + "b" * 64,
+                "api": "ghcr.io/alexdermohr/commonthing-api@sha256:" + "a" * 64,
+                "web": "ghcr.io/alexdermohr/commonthing-web@sha256:" + "b" * 64,
             },
         }
         failed = staging.migration_job_document(commit, promotion)
@@ -4042,8 +4042,8 @@ class StagingCellRuntimeContractTests(unittest.TestCase):
             "source_commit": commit,
             "receipt_sha256": "c" * 64,
             "images": {
-                "api": "ghcr.io/heimgewebe/commonthing-api@sha256:" + "a" * 64,
-                "web": "ghcr.io/heimgewebe/commonthing-web@sha256:" + "b" * 64,
+                "api": "ghcr.io/alexdermohr/commonthing-api@sha256:" + "a" * 64,
+                "web": "ghcr.io/alexdermohr/commonthing-web@sha256:" + "b" * 64,
             },
         }
         failed = staging.migration_job_document(commit, promotion)
@@ -4067,8 +4067,8 @@ class StagingCellRuntimeContractTests(unittest.TestCase):
         commit = "f" * 40
         promotion = {
             "images": {
-                "api": "ghcr.io/heimgewebe/commonthing-api@sha256:" + "3" * 64,
-                "web": "ghcr.io/heimgewebe/commonthing-web@sha256:" + "4" * 64,
+                "api": "ghcr.io/alexdermohr/commonthing-api@sha256:" + "3" * 64,
+                "web": "ghcr.io/alexdermohr/commonthing-web@sha256:" + "4" * 64,
             }
         }
         document = staging.app_kustomization_document(commit, promotion)
@@ -4113,8 +4113,8 @@ class StagingCellRuntimeContractTests(unittest.TestCase):
         bootstrap = "1" * 40
         active = "2" * 40
         owner = "owner-a"
-        api = "ghcr.io/heimgewebe/commonthing-api@sha256:" + "a" * 64
-        web = "ghcr.io/heimgewebe/commonthing-web@sha256:" + "b" * 64
+        api = "ghcr.io/alexdermohr/commonthing-api@sha256:" + "a" * 64
+        web = "ghcr.io/alexdermohr/commonthing-web@sha256:" + "b" * 64
         args = argparse.Namespace(
             cluster=staging.DEFAULT_CLUSTER,
             owner_id=owner,
@@ -4517,8 +4517,8 @@ class StagingCellRuntimeContractTests(unittest.TestCase):
         live = {name: "True" for name in staging.LIVE_DEPLOYMENTS}
         app_live = {name: "True" for name in staging.APP_DEPLOYMENTS}
         images = {
-            "api": "ghcr.io/heimgewebe/commonthing-api@sha256:" + "c" * 64,
-            "web": "ghcr.io/heimgewebe/commonthing-web@sha256:" + "d" * 64,
+            "api": "ghcr.io/alexdermohr/commonthing-api@sha256:" + "c" * 64,
+            "web": "ghcr.io/alexdermohr/commonthing-web@sha256:" + "d" * 64,
         }
         with tempfile.TemporaryDirectory(prefix="staging-activated-status-") as tmp_name:
             root = Path(tmp_name)
@@ -4698,8 +4698,8 @@ class StagingCellRuntimeContractTests(unittest.TestCase):
             "source_commit": pending,
             "receipt_sha256": "c" * 64,
             "images": {
-                "api": "ghcr.io/heimgewebe/commonthing-api@sha256:" + "a" * 64,
-                "web": "ghcr.io/heimgewebe/commonthing-web@sha256:" + "b" * 64,
+                "api": "ghcr.io/alexdermohr/commonthing-api@sha256:" + "a" * 64,
+                "web": "ghcr.io/alexdermohr/commonthing-web@sha256:" + "b" * 64,
             },
         }
         args = argparse.Namespace(
@@ -4751,8 +4751,8 @@ class StagingCellRuntimeContractTests(unittest.TestCase):
             "source_commit": pending,
             "receipt_sha256": "c" * 64,
             "images": {
-                "api": "ghcr.io/heimgewebe/commonthing-api@sha256:" + "a" * 64,
-                "web": "ghcr.io/heimgewebe/commonthing-web@sha256:" + "b" * 64,
+                "api": "ghcr.io/alexdermohr/commonthing-api@sha256:" + "a" * 64,
+                "web": "ghcr.io/alexdermohr/commonthing-web@sha256:" + "b" * 64,
             },
         }
         changed = {
@@ -4760,7 +4760,7 @@ class StagingCellRuntimeContractTests(unittest.TestCase):
             "receipt_sha256": "d" * 64,
             "images": {
                 **original["images"],
-                "api": "ghcr.io/heimgewebe/commonthing-api@sha256:" + "e" * 64,
+                "api": "ghcr.io/alexdermohr/commonthing-api@sha256:" + "e" * 64,
             },
         }
         cell = {
@@ -4808,8 +4808,8 @@ class StagingCellRuntimeContractTests(unittest.TestCase):
             "source_commit": pending,
             "receipt_sha256": "c" * 64,
             "images": {
-                "api": "ghcr.io/heimgewebe/commonthing-api@sha256:" + "a" * 64,
-                "web": "ghcr.io/heimgewebe/commonthing-web@sha256:" + "b" * 64,
+                "api": "ghcr.io/alexdermohr/commonthing-api@sha256:" + "a" * 64,
+                "web": "ghcr.io/alexdermohr/commonthing-web@sha256:" + "b" * 64,
             },
         }
         original_registry = {
@@ -4892,8 +4892,8 @@ class StagingCellRuntimeContractTests(unittest.TestCase):
             "source_commit": active,
             "receipt_sha256": "c" * 64,
             "images": {
-                "api": "ghcr.io/heimgewebe/commonthing-api@sha256:" + "a" * 64,
-                "web": "ghcr.io/heimgewebe/commonthing-web@sha256:" + "b" * 64,
+                "api": "ghcr.io/alexdermohr/commonthing-api@sha256:" + "a" * 64,
+                "web": "ghcr.io/alexdermohr/commonthing-web@sha256:" + "b" * 64,
             },
         }
         registry_material = {

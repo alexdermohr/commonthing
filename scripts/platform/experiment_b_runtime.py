@@ -5793,8 +5793,8 @@ def _require_requested_release_artifacts(
     web_replicas: int,
     source_commit: str | None = None,
 ) -> dict[str, Any]:
-    expected_api = f"ghcr.io/heimgewebe/commonthing-api@{api_digest}"
-    expected_web = f"ghcr.io/heimgewebe/commonthing-web@{web_digest}"
+    expected_api = f"ghcr.io/alexdermohr/commonthing-api@{api_digest}"
+    expected_web = f"ghcr.io/alexdermohr/commonthing-web@{web_digest}"
     api_images = _container_images(api, "Experiment-B API Deployment")
     web_images = _container_images(web, "Experiment-B Web Deployment")
     migration_images = _container_images(migration, "Experiment-B migration Job")
@@ -12355,8 +12355,8 @@ def _require_t048_api_release_binding(
     pod_name, pod = _api_pod(root)
     expected_images = {
         "containers": {
-            "api": f"ghcr.io/heimgewebe/commonthing-api@{api_digest}",
-            "search-worker": f"ghcr.io/heimgewebe/commonthing-api@{api_digest}",
+            "api": f"ghcr.io/alexdermohr/commonthing-api@{api_digest}",
+            "search-worker": f"ghcr.io/alexdermohr/commonthing-api@{api_digest}",
             "ollama": str(
                 _source_commit_config(source_commit)[
                     "semantic_search"
@@ -14661,14 +14661,14 @@ def _functional_serving_runtime_binding(
     semantic = config["semantic_search"]
     expected_images = {
         "weltgewebe-api": {
-            "api": f"ghcr.io/heimgewebe/commonthing-api@{api_digest}",
+            "api": f"ghcr.io/alexdermohr/commonthing-api@{api_digest}",
             "search-worker": (
-                f"ghcr.io/heimgewebe/commonthing-api@{api_digest}"
+                f"ghcr.io/alexdermohr/commonthing-api@{api_digest}"
             ),
             "ollama": str(semantic["ollama_image"]),
         },
         "weltgewebe-web": {
-            "web": f"ghcr.io/heimgewebe/commonthing-web@{web_digest}",
+            "web": f"ghcr.io/alexdermohr/commonthing-web@{web_digest}",
         },
     }
     pod_readback = {
@@ -18013,15 +18013,15 @@ def portability_report(root: Path) -> dict[str, Any]:
         "weltgewebe-api": {
             "replicas": int(config["semantic_search"]["api_replicas"]),
             "images": {
-                "api": f"ghcr.io/heimgewebe/commonthing-api@{api_digest}",
-                "search-worker": f"ghcr.io/heimgewebe/commonthing-api@{api_digest}",
+                "api": f"ghcr.io/alexdermohr/commonthing-api@{api_digest}",
+                "search-worker": f"ghcr.io/alexdermohr/commonthing-api@{api_digest}",
                 "ollama": str(config["semantic_search"]["ollama_image"]),
             },
         },
         "weltgewebe-web": {
             "replicas": int(config["runtime_binding"]["web_replicas"]),
             "images": {
-                "web": f"ghcr.io/heimgewebe/commonthing-web@{web_digest}",
+                "web": f"ghcr.io/alexdermohr/commonthing-web@{web_digest}",
             },
         },
     }
