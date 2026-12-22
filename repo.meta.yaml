@@ -9,7 +9,7 @@ summary: >
   PostgreSQL, NATS, Caddy und Compose.
 
 owners:
-  - heimgewebe
+  - alexdermohr
 
 primary_languages:
   - rust

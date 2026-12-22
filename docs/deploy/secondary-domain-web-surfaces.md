@@ -29,7 +29,7 @@ separate, aktuelle Owner-Entscheidung für den Edge und anschließend Operatorar
 
 ## 1. Eigentumsgrenzen
 
-`heimgewebe/commonthing` besitzt:
+`alexdermohr/commonthing` besitzt:
 
 - den Inhalt;
 - das statische Quellartefakt;
@@ -102,14 +102,14 @@ Bis zum abgeschlossenen Aktivierungsgate gilt:
 - das Artefakt bleibt inhaltlich frei von Kontakt- und Privatdaten.
 
 Ein späterer, separater Aktivierungs-PR im Owner-Repo
-`heimgewebe/commonthing` darf den Robots-Endzustand und den Canonical-Link
+`alexdermohr/commonthing` darf den Robots-Endzustand und den Canonical-Link
 erst nach belegtem HTTPS-, Edge-, DNS- und Publikationsgate ändern.
 
 Die Aktivierungsreihenfolge ist:
 
 1. Eine separate Owner-Entscheidung bindet eine aktuelle Implementierungsfläche, die den Edge-Vertrag implementiert und validiert.
 2. Der Operator belegt Deployment, HTTPS, DNS und öffentliche Runtime.
-3. Erst danach aktualisiert ein separater PR in `heimgewebe/commonthing`
+3. Erst danach aktualisiert ein separater PR in `alexdermohr/commonthing`
    Robots-Metadaten, Canonical-Link, Browser-Proof und Task-Evidenz.
 
 ## 4. Vorgesehener späterer Edge-Vertrag

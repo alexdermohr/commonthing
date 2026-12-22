@@ -665,6 +665,15 @@ def inspect_standing_release_source(
 
 
 
+_COMMONTHING_REPO = "alexdermohr/commonthing"
+_COMMONTHING_REPO_ID = 1062717255
+
+
+def _is_commonthing_repository(repo: object) -> bool:
+    return (isinstance(repo, dict) and repo.get("full_name") == _COMMONTHING_REPO
+            and type(repo.get("id")) is int and repo["id"] == _COMMONTHING_REPO_ID)
+
+
 def select_latest_main_ci_run(payload: object, commit: str) -> dict:
     """Return the newest exact push run of the unchanged main CI workflow."""
     if not isinstance(payload, dict) or not isinstance(payload.get("workflow_runs"), list):
@@ -674,10 +683,8 @@ def select_latest_main_ci_run(payload: object, commit: str) -> dict:
         run for run in runs if isinstance(run, dict)
         and run.get("head_sha") == commit and run.get("head_branch") == "main"
         and run.get("event") == "push" and run.get("path") == ".github/workflows/ci.yml"
-        and isinstance(run.get("repository"), dict)
-        and run["repository"].get("full_name") == "heimgewebe/commonthing"
-        and isinstance(run.get("head_repository"), dict)
-        and run["head_repository"].get("full_name") == "heimgewebe/commonthing"
+        and _is_commonthing_repository(run.get("repository"))
+        and _is_commonthing_repository(run.get("head_repository"))
         and type(run.get("run_number")) is int and type(run.get("run_attempt")) is int
     ]
     if not exact:
@@ -701,7 +708,7 @@ def select_main_ci_run(payload: object, commit: str) -> int:
 def fetch_main_ci_runs(commit: str, *, token: str | None = None) -> object:
     if not SHA40.fullmatch(commit):
         raise HoldReleaseError("invalid main CI target")
-    url = ("https://api.github.com/repos/heimgewebe/commonthing/actions/workflows/ci.yml/runs"
+    url = (f"https://api.github.com/repos/{_COMMONTHING_REPO}/actions/workflows/ci.yml/runs"
            f"?head_sha={commit}&branch=main&event=push&per_page=5")
     headers = {
         "Accept": "application/vnd.github+json", "User-Agent": "commonthing-production-reconciler",
@@ -749,7 +756,7 @@ def select_required_main_ci_job(payload: object, commit: str,
 def fetch_main_ci_jobs(run_id: int, attempt: int) -> object:
     if type(run_id) is not int or run_id <= 0 or type(attempt) is not int or attempt <= 0:
         raise HoldReleaseError("invalid main CI attempt identity")
-    url = ("https://api.github.com/repos/heimgewebe/commonthing/actions/runs/"
+    url = (f"https://api.github.com/repos/{_COMMONTHING_REPO}/actions/runs/"
            f"{run_id}/attempts/{attempt}/jobs?per_page=100")
     request = urllib.request.Request(url, headers={
         "Accept": "application/vnd.github+json",

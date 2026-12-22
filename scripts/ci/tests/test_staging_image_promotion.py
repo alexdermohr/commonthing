@@ -26,7 +26,7 @@ BUILDKIT_IMAGE = (
     "28a898719c18a33f4e8000685287fa36fd0dd9560c6440227d3a732d79bb41d8"
 )
 COMMIT = "a" * 40
-SOURCE = "https://github.com/heimgewebe/commonthing"
+SOURCE = "https://github.com/alexdermohr/commonthing"
 
 
 SPEC = importlib.util.spec_from_file_location("staging_image_verifier", VERIFIER)

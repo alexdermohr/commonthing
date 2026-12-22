@@ -346,8 +346,8 @@ class ClassifyProductionLiveStateTest(unittest.TestCase):
         run = {
             "head_sha": C, "head_branch": "main", "event": "push",
             "path": ".github/workflows/ci.yml",
-            "repository": {"full_name": "heimgewebe/commonthing"},
-            "head_repository": {"full_name": "heimgewebe/commonthing"},
+            "repository": {"full_name": "alexdermohr/commonthing", "id": 1062717255},
+            "head_repository": {"full_name": "alexdermohr/commonthing", "id": 1062717255},
             "id": 42, "run_number": 10, "run_attempt": 1,
             "status": "completed", "conclusion": "success",
             "created_at": "2026-11-25T09:35:42Z",
@@ -486,8 +486,8 @@ class ClassifyProductionLiveStateTest(unittest.TestCase):
         run = {
             "head_sha": C, "head_branch": "main", "event": "push",
             "path": ".github/workflows/ci.yml",
-            "repository": {"full_name": "heimgewebe/commonthing"},
-            "head_repository": {"full_name": "heimgewebe/commonthing"},
+            "repository": {"full_name": "alexdermohr/commonthing", "id": 1062717255},
+            "head_repository": {"full_name": "alexdermohr/commonthing", "id": 1062717255},
             "id": 42, "run_number": 10, "run_attempt": 2,
             "status": "in_progress", "conclusion": None,
             "created_at": "2026-12-12T18:23:22Z",

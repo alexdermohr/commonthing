@@ -75,7 +75,7 @@ class StagingCellRuntimeContractTests(unittest.TestCase):
                 "status": "pass",
                 "scope": "staging-only",
                 "source_commit": commit,
-                "repository": "heimgewebe/commonthing",
+                "repository": "alexdermohr/commonthing",
                 "image_identity": "digest-authoritative",
                 "production_activation": False,
                 "images": {
@@ -3229,7 +3229,7 @@ class StagingCellRuntimeContractTests(unittest.TestCase):
                 "status": "pass",
                 "scope": "staging-only",
                 "source_commit": commit,
-                "repository": "heimgewebe/commonthing",
+                "repository": "alexdermohr/commonthing",
                 "image_identity": "digest-authoritative",
                 "production_activation": False,
                 "images": {

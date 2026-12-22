@@ -3363,7 +3363,7 @@ class WatchTests(unittest.TestCase):
                     "event": "ALARM",
                     "payload": {
                         "event": "ALARM", **report,
-                        "issue_url": "https://github.com/heimgewebe/commonthing/issues/1939",
+                        "issue_url": "https://github.com/alexdermohr/commonthing/issues/1939",
                     },
                 })
             for name in ("state.json", "heartbeat.json"):
@@ -3406,7 +3406,7 @@ class WatchTests(unittest.TestCase):
                             NOW + timedelta(seconds=index + 1),
                             self.fixtures(cache="public, max-age=30"),
                         ),
-                        "issue_url": "https://github.com/heimgewebe/commonthing/issues/1939",
+                        "issue_url": "https://github.com/alexdermohr/commonthing/issues/1939",
                     },
                 }
                 for index in range(16)
@@ -3476,7 +3476,7 @@ class WatchTests(unittest.TestCase):
                             NOW + timedelta(seconds=index + 1),
                             self.fixtures(cache="public, max-age=30"),
                         ),
-                        "issue_url": "https://github.com/heimgewebe/commonthing/issues/1939",
+                        "issue_url": "https://github.com/alexdermohr/commonthing/issues/1939",
                     },
                 }
                 for index in range(16)
