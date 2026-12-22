@@ -586,6 +586,11 @@ test.describe("Farbschema", () => {
       expect(box!.x + box!.width).toBeLessThanOrEqual(320);
       expect(box!.height).toBeGreaterThanOrEqual(44);
     }
+    // A first-time visitor reads the word, not only an arrow symbol.
+    await expect(login.getByText("Anmelden", { exact: true })).toBeVisible();
+    const loginBox = (await login.boundingBox())!;
+    const triggerBox = (await trigger.boundingBox())!;
+    expect(loginBox.x + loginBox.width).toBeLessThanOrEqual(triggerBox.x);
 
     await trigger.click();
     const settings = page

@@ -190,7 +190,7 @@ def _load_seed(seed_bytes: bytes) -> dict[str, Any]:
         not isinstance(payload, dict)
         or type(payload.get("schema_version")) is not int
         or payload["schema_version"] != 1
-        or payload.get("owner") != "heimgewebe/weltgewebe"
+        or payload.get("owner") != "alexdermohr/commonthing"
     ):
         raise IntegrityError("OCI mirror seed identity mismatch")
     return payload
@@ -340,7 +340,7 @@ def _load_lock() -> dict[str, Any]:
         raise IntegrityError("unsupported OCI mirror lock schema")
     if lock.get("kind") != "weltgewebe.oci-proof-mirror-lock":
         raise IntegrityError("OCI mirror lock kind mismatch")
-    if lock.get("owner") != "heimgewebe/weltgewebe":
+    if lock.get("owner") != "alexdermohr/commonthing":
         raise IntegrityError("OCI mirror lock owner mismatch")
 
     generation = lock.get("generation")
@@ -370,12 +370,12 @@ def _load_lock() -> dict[str, Any]:
         raise IntegrityError("OCI mirror read-access evidence did not verify inventory")
 
     expected_mirror = {
-        "repository": "ghcr.io/heimgewebe/weltgewebe-proof-oci",
+        "repository": "ghcr.io/alexdermohr/commonthing-proof-oci",
         "package_type": "container",
-        "visibility": "private",
-        "package_id": 14022808,
+        "visibility": "public",
+        "package_id": 18259583,
         # Publication-time evidence remains byte-bound to the publisher run.
-        "repository_binding": "heimgewebe/commonthing",
+        "repository_binding": "alexdermohr/commonthing",
     }
     if {key: mirror.get(key) for key in expected_mirror} != expected_mirror:
         raise IntegrityError("OCI mirror package binding mismatch")
@@ -406,20 +406,12 @@ def _load_lock() -> dict[str, Any]:
         raise IntegrityError("OCI mirror inventory mismatch")
     if budgets.get("observed_inventory_images") != len(images):
         raise IntegrityError("OCI mirror observed inventory count mismatch")
-    # One reviewed namespace move to the existing public package. Both blobs have already been checked
-    # against Git. Continue consuming only the old published generation
-    # until the new package and its readback evidence can replace the lock.
-    namespace_move = (
-        pending_seed
-        and generation["seed_sha256"] == "c6e58a736fb6ca37304b9a16a638f96b701fa89e5baa52638493c32718af3da9"
-        and generation["pending_seed_sha256"] == "326e0d0b969b137639e5f79e9128c3c89cfb08af44e17e220f06f089c733bd67"
-    )
-    seed = published_seed if namespace_move else _load_seed(verified_seed_bytes)
+    seed = _load_seed(verified_seed_bytes)
     seed_images = seed.get("images")
     if not isinstance(seed_images, dict) or set(seed_images) != EXPECTED_IMAGES:
         raise IntegrityError("OCI mirror seed inventory mismatch")
     locked_seed_images = seed_images
-    if pending_seed and not namespace_move:
+    if pending_seed:
         # A pending seed is only a reviewed publication request. The old lock
         # remains the sole build/offline proof authority until main publishes
         # and verifies the replacement mirror generation. No extra seed keys
@@ -652,7 +644,7 @@ def load_host(state: Path, suites: Iterable[str]) -> dict[str, Any]:
             "schema_version": 1,
             "status": "pass" if not failures else "fail",
             "strict": True,
-            "source": "private-ghcr-digest-mirror",
+            "source": "public-ghcr-digest-mirror",
             "lock_sha256": _lock_sha256(),
             "generation": lock["generation"],
             "suites": list(dict.fromkeys(suites)),
@@ -1304,7 +1296,7 @@ def verify_live_package(state: Path) -> dict[str, Any]:
             [
                 "gh",
                 "api",
-                "orgs/heimgewebe/packages/container/weltgewebe-proof-oci",
+                "users/alexdermohr/packages/container/commonthing-proof-oci",
             ],
             timeout=60,
         )
@@ -1327,19 +1319,23 @@ def verify_live_package(state: Path) -> dict[str, Any]:
             f"live OCI mirror package metadata is unavailable: {error}"
         ) from error
 
-    # The transfer detached the package link. Pin the GHCR publisher separately
-    # from the Actions consumer. Never treat a missing link alone as authority.
+    # Pin the package owner, its linked repository, and the Actions consumer
+    # separately. Digests, not visibility, protect the public image contents.
     owner = package.get("owner")
     if not isinstance(owner, dict):
         owner = {}
+    repository = package.get("repository")
+    if not isinstance(repository, dict):
+        repository = {}
     expected = {
         "id": lock["mirror"]["package_id"],
-        "name": "weltgewebe-proof-oci",
+        "name": "commonthing-proof-oci",
         "package_type": "container",
-        "visibility": "private",
-        "owner": "heimgewebe",
-        "owner_id": 236528253,
-        "repository": None,
+        "visibility": "public",
+        "owner": "alexdermohr",
+        "owner_id": 216529510,
+        "repository": "alexdermohr/commonthing",
+        "repository_id": 1062717255,
         "actions": "true",
         "consumer": "alexdermohr/commonthing",
         "consumer_id": "1062717255",
@@ -1351,7 +1347,8 @@ def verify_live_package(state: Path) -> dict[str, Any]:
         "visibility": package.get("visibility"),
         "owner": owner.get("login"),
         "owner_id": owner.get("id"),
-        "repository": None if package.get("repository") is None else "linked",
+        "repository": repository.get("full_name"),
+        "repository_id": repository.get("id"),
         "actions": os.environ.get("GITHUB_ACTIONS"),
         "consumer": os.environ.get("GITHUB_REPOSITORY"),
         "consumer_id": os.environ.get("GITHUB_REPOSITORY_ID"),
@@ -1363,8 +1360,9 @@ def verify_live_package(state: Path) -> dict[str, Any]:
         observed != expected
         or type(observed["id"]) is not int
         or type(observed["owner_id"]) is not int
+        or type(observed["repository_id"]) is not int
     ):
-        failure = "package identity, privacy, or repository binding drifted"
+        failure = "package identity, visibility, or repository binding drifted"
     elif type(version_count) is not int or version_count <= 0:
         failure = "package version count is invalid"
     elif version_count > hard_limit:
@@ -1421,7 +1419,7 @@ def validate_contract() -> dict[str, Any]:
         "schema_version": 1,
         "status": "pass",
         "owner": lock["owner"],
-        "source_kind": "private-ghcr-digest-mirror",
+        "source_kind": "public-ghcr-digest-mirror",
         "mirror_repository": lock["mirror"]["repository"],
         "visibility": lock["mirror"]["visibility"],
         "repository_binding": lock["mirror"]["repository_binding"],

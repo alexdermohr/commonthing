@@ -906,20 +906,20 @@ class KubernetesPlatformContractTests(unittest.TestCase):
             )
         )
 
-    def test_oci_proof_mirror_contract_is_private_digest_bound_and_budgeted(self) -> None:
+    def test_oci_proof_mirror_contract_is_public_digest_bound_and_budgeted(self) -> None:
         result = self.oci_mirror.validate_contract()
         self.assertEqual(result["status"], "pass")
-        self.assertEqual(result["owner"], "heimgewebe/weltgewebe")
-        self.assertEqual(result["source_kind"], "private-ghcr-digest-mirror")
+        self.assertEqual(result["owner"], "alexdermohr/commonthing")
+        self.assertEqual(result["source_kind"], "public-ghcr-digest-mirror")
         self.assertEqual(
             result["mirror_repository"],
-            "ghcr.io/heimgewebe/weltgewebe-proof-oci",
+            "ghcr.io/alexdermohr/commonthing-proof-oci",
         )
-        self.assertEqual(result["visibility"], "private")
-        self.assertEqual(result["repository_binding"], "heimgewebe/commonthing")
+        self.assertEqual(result["visibility"], "public")
+        self.assertEqual(result["repository_binding"], "alexdermohr/commonthing")
         self.assertEqual(result["image_count"], 25)
         self.assertTrue(result["retention"]["unbounded_growth_prevented"])
-        self.assertEqual(result["retention"]["observed_package_versions"], 211)
+        self.assertEqual(result["retention"]["observed_package_versions"], 182)
         self.assertEqual(result["retention"]["package_version_hard_limit"], 512)
         self.assertEqual(result["retention"]["orphan_grace_days"], 14)
 
@@ -939,7 +939,7 @@ class KubernetesPlatformContractTests(unittest.TestCase):
     def test_oci_mirror_wrong_digest_fails_without_retry(self) -> None:
         digest = "sha256:" + "a" * 64
         spec = {
-            "mirror": "ghcr.io/heimgewebe/weltgewebe-proof-oci@" + digest,
+            "mirror": "ghcr.io/alexdermohr/commonthing-proof-oci@" + digest,
             "local_ref": "example.invalid/image:test",
         }
         budgets = {"pull_attempts": 3, "retry_backoff_seconds": [5, 10]}
@@ -948,7 +948,7 @@ class KubernetesPlatformContractTests(unittest.TestCase):
         ), mock.patch.object(self.oci_mirror, "_run") as run, mock.patch.object(
             self.oci_mirror,
             "_repo_digests",
-            return_value=["ghcr.io/heimgewebe/weltgewebe-proof-oci@sha256:" + "b" * 64],
+            return_value=["ghcr.io/alexdermohr/commonthing-proof-oci@sha256:" + "b" * 64],
         ), mock.patch.object(self.oci_mirror.time, "sleep") as sleep:
             with self.assertRaises(self.oci_mirror.IntegrityError):
                 self.oci_mirror._pull_one("test", spec, budgets)
@@ -958,7 +958,7 @@ class KubernetesPlatformContractTests(unittest.TestCase):
     def test_oci_mirror_unavailable_uses_bounded_retries(self) -> None:
         digest = "sha256:" + "a" * 64
         spec = {
-            "mirror": "ghcr.io/heimgewebe/weltgewebe-proof-oci@" + digest,
+            "mirror": "ghcr.io/alexdermohr/commonthing-proof-oci@" + digest,
             "local_ref": "example.invalid/image:test",
         }
         budgets = {"pull_attempts": 3, "retry_backoff_seconds": [5, 10]}
@@ -981,7 +981,7 @@ class KubernetesPlatformContractTests(unittest.TestCase):
     def test_oci_mirror_pull_tags_only_after_exact_digest_verification(self) -> None:
         digest = "sha256:" + "a" * 64
         spec = {
-            "mirror": "ghcr.io/heimgewebe/weltgewebe-proof-oci@" + digest,
+            "mirror": "ghcr.io/alexdermohr/commonthing-proof-oci@" + digest,
             "local_ref": "example.invalid/image:test",
         }
         budgets = {"pull_attempts": 3, "retry_backoff_seconds": [5, 10]}
@@ -1821,13 +1821,13 @@ class KubernetesPlatformContractTests(unittest.TestCase):
 
     def test_oci_mirror_live_package_and_consumer_are_bound_separately(self) -> None:
         package = {
-            "id": 14022808,
-            "owner": {"login": "heimgewebe", "id": 236528253},
-            "name": "weltgewebe-proof-oci",
+            "id": 18259583,
+            "owner": {"login": "alexdermohr", "id": 216529510},
+            "name": "commonthing-proof-oci",
             "package_type": "container",
-            "visibility": "private",
-            "repository": None,
-            "version_count": 211,
+            "visibility": "public",
+            "repository": {"full_name": "alexdermohr/commonthing", "id": 1062717255},
+            "version_count": 182,
         }
         env = {
             "GITHUB_ACTIONS": "true",
@@ -1845,10 +1845,11 @@ class KubernetesPlatformContractTests(unittest.TestCase):
 
             self.assertEqual(verify(package, env)["status"], "pass")
             for mutation in (
-                {"id": 1}, {"owner": {"login": "heimgewebe", "id": 1}},
-                {"owner": {"login": "other", "id": 236528253}},
-                {"visibility": "public"}, {"repository": {}},
-                {"repository": {"full_name": "heimgewebe/commonthing"}},
+                {"id": 1}, {"owner": {"login": "alexdermohr", "id": 1}},
+                {"owner": {"login": "other", "id": 216529510}},
+                {"visibility": "private"}, {"repository": None}, {"repository": {}},
+                {"repository": {"full_name": "alexdermohr/commonthing", "id": 1}},
+                {"repository": {"full_name": "heimgewebe/commonthing", "id": 1062717255}},
                 {"version_count": True},
             ):
                 with self.subTest(metadata=mutation), self.assertRaises(
@@ -1875,7 +1876,7 @@ class KubernetesPlatformContractTests(unittest.TestCase):
             (ROOT / "platform/oci-proof-mirror.lock.json").read_text()
         )
         lock["images"]["kind_node"]["mirror"] = (
-            "ghcr.io/heimgewebe/weltgewebe-proof-oci@sha256:" + "0" * 64
+            "ghcr.io/alexdermohr/commonthing-proof-oci@sha256:" + "0" * 64
         )
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "lock.json"
@@ -2155,7 +2156,7 @@ class KubernetesPlatformContractTests(unittest.TestCase):
             ("wrong owner",
              lambda seed: seed.__setitem__("owner", "other/owner")),
             ("altered target",
-             lambda seed: seed["target"].__setitem__("visibility", "public")),
+             lambda seed: seed["target"].__setitem__("visibility", "private")),
             ("altered publisher",
              lambda seed: seed["publisher"].__setitem__("require_protected_main", False)),
             ("changed kind load semantics",

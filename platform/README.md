@@ -39,7 +39,7 @@ verifies_with:
 - `infrastructure/gateway/` definiert Gateway API und HTTPRoute.
 - `clusters/local/` definiert die Flux-Abhängigkeitskette `data → migration → app → gateway`.
 - `toolchain.lock.json` bindet Werkzeuge, Clusterimage und Drittartefakte an SHA-256.
-- `oci-proof-mirror.seed.json` und `oci-proof-mirror.lock.json` binden den privaten
+- `oci-proof-mirror.seed.json` und `oci-proof-mirror.lock.json` binden den öffentlichen
   Proof-OCI-Mirror: Seed-Inventar, generierter Lock, Quellcommit (`generation.source_head`),
   Seed-SHA-256 und Publisher-Evidenz. Erlaubte Abstammung ist ausschließlich ein in
   diesem Clone erreichbarer Commit, der Vorfahre von `HEAD` ist und dessen Seed-Blob

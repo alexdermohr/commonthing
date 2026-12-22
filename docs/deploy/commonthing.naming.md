@@ -45,7 +45,7 @@ Namen Weltgewebe eingeführt.
 | Env-Präfix | `COMMONTHING_*` | `WELTGEWEBE_*` nur als gemessener Legacy-Fallback |
 | Build-Header | `X-CommonThing-*` | `X-Weltgewebe-*` nur als Übergangsheader |
 | Repository | `alexdermohr/commonthing` | `heimgewebe/commonthing` und `heimgewebe/weltgewebe` nur als GitHub-Redirect und historische Referenz |
-| Container-Images | `ghcr.io/alexdermohr/commonthing-*` | `ghcr.io/heimgewebe/*` nur für vor dem Umzug veröffentlichte Images und den OCI-Proof-Mirror (siehe 5) |
+| Container-Images | `ghcr.io/alexdermohr/commonthing-*` | `ghcr.io/heimgewebe/*` nur für vor dem Umzug veröffentlichte Images (siehe 5) |
 | Betriebsnamen | `commonthing-*` | `weltgewebe-*` bis zur jeweiligen Unit-/Pfad-Migration |
 | interne Domains | `*.commonthing.home.arpa` als reservierter Namespace; derzeit kein aktiver Service-Layer | `*.weltgewebe.home.arpa` nur historisch/Legacy, ohne aktive Produkt-DNS-Zuordnung |
 | Schema-`$id` | noch nicht festgelegt; wird mit der ersten neuen Contract-Version bestimmt | `https://weltgewebe.org/...` und `https://weltgewebe.net/contracts/...` bleiben für bestehende Contract-Versionen stabil |
@@ -165,17 +165,14 @@ Repository wiederverwendet werden.
 
 GHCR-Pakete ziehen mit einem Repository nicht um. Neue API- und Web-Images werden
 deshalb unter `ghcr.io/alexdermohr` veröffentlicht; ihre Existenz ist erst nach
-einem erfolgreichen Lauf von `staging-image-promotion.yml` belegt. Zwei Stellen
-nennen bewusst weiter den alten Eigentümer:
+einem erfolgreichen Lauf von `staging-image-promotion.yml` belegt. Der
+OCI-Proof-Mirror liegt seit dem Umzug im öffentlichen Paket
+`ghcr.io/alexdermohr/commonthing-proof-oci`. Es enthält nur unveränderte öffentliche
+Upstream-Images; ihre Integrität sichern die Digests, nicht die Sichtbarkeit.
 
-- Das Lock des privaten OCI-Proof-Mirrors `ghcr.io/heimgewebe/weltgewebe-proof-oci`
-  samt Prüfcode. Der Seed fordert bereits das öffentliche Ziel
-  `ghcr.io/alexdermohr/commonthing-proof-oci` an. Das Paket enthält nur unveränderte
-  öffentliche Upstream-Images; ihre Integrität sichern die Digests, nicht die
-  Sichtbarkeit. Das Lock ist Publikationsevidenz und wechselt erst mit den Belegen
-  eines erfolgreichen Publisher-Laufs.
-- `architecture/semantic-search.md`, weil der Dateihash im Beleg
-  `contracts/search/examples/hybrid-ranking-core.heim-pc.json` gebunden ist.
+Bewusst weiter den alten Eigentümer nennt `architecture/semantic-search.md`, weil der
+Dateihash im Beleg `contracts/search/examples/hybrid-ranking-core.heim-pc.json`
+gebunden ist.
 
 Der DNS-Schritt vom 20. September 2026 hatte `commonthing.home.arpa`,
 `api.commonthing.home.arpa` sowie die beiden Legacy-Namen
