@@ -253,7 +253,9 @@ const LEXICAL_RANKING_SQL: &str = concat!(
     authorized_projections!(),
     r#"
                        AND (SELECT count(*) FROM classified WHERE rank_class <= 4) < $9
-                       AND NOT EXISTS (SELECT 1 FROM matched WHERE matched.node_id = p.node_id)
+                       -- NOT IN is hashed. As NOT EXISTS this became a nested loop over
+                       -- `matched`, whose size the planner cannot know. node_id is never null.
+                       AND p.node_id NOT IN (SELECT matched.node_id FROM matched)
                   ) AS candidate
                 OFFSET 0 -- keeps the score from being evaluated again by the filter
               ) AS scored
