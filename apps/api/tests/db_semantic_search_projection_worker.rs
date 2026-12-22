@@ -3277,8 +3277,8 @@ async fn staged_lexical_ranking_equals_the_unstaged_reference() {
                 seen_classes.extend(staged.iter().map(|hit| hit.1));
                 assert_eq!(
                     staged, reference,
-                    "query {query:?}, filters {filters:?}, viewer {:?}",
-                    auth.account_id
+                    "query {query:?}, filters {filters:?}, signed in: {}",
+                    auth.authenticated
                 );
             }
         }
