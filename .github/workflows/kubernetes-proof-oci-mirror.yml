@@ -35,6 +35,29 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  registry-identity:
+    # Observe the private package with read-only permissions. Never check out
+    # a PR or execute any repository code with the package token in this job.
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.repository_id == '1062717255' &&
+      github.event.pull_request.head.repo.id == 1062717255 &&
+      github.event.pull_request.user.id == 216529510
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    permissions:
+      packages: read
+    steps:
+      - name: Inspect private package association before publication changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api /users/alexdermohr/packages/container/commonthing-proof-oci \
+            --jq '{id, name, package_type, visibility, owner_id: .owner.id,
+              owner_login: .owner.login, repository_id: .repository.id,
+              attached: (.repository != null), same_repo: (.repository.full_name == "alexdermohr/commonthing")}'
+
   contract:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
