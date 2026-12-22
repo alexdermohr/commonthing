@@ -27,7 +27,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: migration
-          image: ghcr.io/heimgewebe/weltgewebe-api:promotion-required
+          image: ghcr.io/alexdermohr/weltgewebe-api:promotion-required
           imagePullPolicy: Never
           env:
             - name: DATABASE_URL

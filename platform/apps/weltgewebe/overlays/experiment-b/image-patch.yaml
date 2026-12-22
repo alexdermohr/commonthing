@@ -10,7 +10,7 @@ spec:
         - name: commonthing-experiment-b-registry
       containers:
         - name: api
-          image: ghcr.io/heimgewebe/commonthing-api@${API_DIGEST}
+          image: ghcr.io/alexdermohr/commonthing-api@${API_DIGEST}
           imagePullPolicy: IfNotPresent
 ---
 apiVersion: apps/v1
@@ -24,5 +24,5 @@ spec:
         - name: commonthing-experiment-b-registry
       containers:
         - name: web
-          image: ghcr.io/heimgewebe/commonthing-web@${WEB_DIGEST}
+          image: ghcr.io/alexdermohr/commonthing-web@${WEB_DIGEST}
           imagePullPolicy: IfNotPresent

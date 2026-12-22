@@ -9,7 +9,7 @@ patches:
   - path: config-map-patch.yaml
   - path: replicas-patch.yaml
 images:
-  - name: ghcr.io/heimgewebe/weltgewebe-api
+  - name: ghcr.io/alexdermohr/weltgewebe-api
     newTag: promotion-required
-  - name: ghcr.io/heimgewebe/weltgewebe-web
+  - name: ghcr.io/alexdermohr/weltgewebe-web
     newTag: promotion-required

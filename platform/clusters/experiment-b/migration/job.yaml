@@ -29,7 +29,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: migration
-          image: ghcr.io/heimgewebe/commonthing-api@${API_DIGEST}
+          image: ghcr.io/alexdermohr/commonthing-api@${API_DIGEST}
           imagePullPolicy: IfNotPresent
           env:
             - name: DATABASE_URL

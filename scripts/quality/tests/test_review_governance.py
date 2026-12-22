@@ -1794,7 +1794,7 @@ class EvidenceTests(unittest.TestCase):
 
 
 class MergeGroupEvidenceTests(unittest.TestCase):
-    repository = "heimgewebe/commonthing"
+    repository = "alexdermohr/commonthing"
     run_id = 1234
     group = "f" * 40
     prior = "1" * 40
@@ -2636,7 +2636,7 @@ class WorkflowContractTests(unittest.TestCase):
                         'printf "%s" "$REFS"\nexit "$API_RC"\n'
                     )
                     gh.chmod(0o700)
-                    repo = "heimgewebe/commonthing"
+                    repo = "alexdermohr/commonthing"
                     event = {
                         "repository": {"full_name": repo},
                         "pull_request": {
@@ -2676,7 +2676,7 @@ class WorkflowContractTests(unittest.TestCase):
                                 "discovery_failed": expected,
                             }],
                         })
-                        self.assertIn("repos/heimgewebe/commonthing/git/matching-refs/heads/"
+                        self.assertIn("repos/alexdermohr/commonthing/git/matching-refs/heads/"
                                       "gh-readonly-queue/main/pr-42-", capture.read_text())
 
     def test_known_group_discovery_failure_publishes_without_pr_api(self) -> None:
@@ -2699,7 +2699,7 @@ class WorkflowContractTests(unittest.TestCase):
                 "CAPTURE": str(capture),
                 "RUNNER_TEMP": str(root),
                 "GITHUB_OUTPUT": str(root / "outputs"),
-                "REPOSITORY": "heimgewebe/commonthing",
+                "REPOSITORY": "alexdermohr/commonthing",
                 "PR_NUMBER": "42",
                 "TARGET_GROUP_RUN_ID": "",
                 "TARGET_GROUP_SHA": group,
@@ -2724,7 +2724,7 @@ class WorkflowContractTests(unittest.TestCase):
             subprocess.run(["bash", "-c", publish["run"]], env=env,
                            check=True, capture_output=True, text=True)
             args = capture.read_text().splitlines()
-            self.assertIn(f"repos/heimgewebe/commonthing/statuses/{group}", args)
+            self.assertIn(f"repos/alexdermohr/commonthing/statuses/{group}", args)
             self.assertIn("state=failure", args)
 
     def test_publisher_targets_only_freshly_verified_exact_commit(self) -> None:
@@ -2762,7 +2762,7 @@ class WorkflowContractTests(unittest.TestCase):
                         **os.environ,
                         "PATH": str(root) + os.pathsep + os.environ["PATH"],
                         "CAPTURE": str(capture),
-                        "REPOSITORY": "heimgewebe/commonthing",
+                        "REPOSITORY": "alexdermohr/commonthing",
                         "HEAD_SHA": head,
                         "STATUS_SHA": status_sha,
                         "GROUP_SHA": group_sha,
@@ -2778,11 +2778,11 @@ class WorkflowContractTests(unittest.TestCase):
                         check=True, capture_output=True, text=True,
                     )
                     args = capture.read_text().splitlines()
-                    self.assertIn(f"repos/heimgewebe/commonthing/statuses/{status_sha}", args)
+                    self.assertIn(f"repos/alexdermohr/commonthing/statuses/{status_sha}", args)
                     self.assertIn(f"state={expected}", args)
                     self.assertIn("context=Review evidence gate", args)
                     if group_sha:
-                        self.assertNotIn(f"repos/heimgewebe/commonthing/statuses/{head}", args)
+                        self.assertNotIn(f"repos/alexdermohr/commonthing/statuses/{head}", args)
 
     def test_all_actions_are_pinned_to_full_commit_sha(self) -> None:
         action_lines = [
