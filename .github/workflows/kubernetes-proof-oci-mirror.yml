@@ -169,25 +169,26 @@ jobs:
           set -euo pipefail
           mkdir -p build/kubernetes-platform
           package_api="/users/alexdermohr/packages/container/commonthing-proof-oci"
-          # A first push may inherit public visibility from a public repository.
+          # Publish only into the reviewed public package, bound by its ID.
           # A missing or unreadable package never authorizes an implicit creation.
           package_json="$(gh api "$package_api")"
           jq -e '
+            .id == 18259583 and
             .owner.login == "alexdermohr" and .owner.id == 216529510 and
             .repository.id == 1062717255 and
             .repository.full_name == "alexdermohr/commonthing" and
             .name == "commonthing-proof-oci" and .package_type == "container" and
-            .visibility == "private"
+            .visibility == "public"
           ' <<<"$package_json" >/dev/null || {
-            echo "::error::Existing private package with matching owner and repository required"
+            echo "::error::Existing public package 18259583 with matching owner and repository required"
             exit 1
           }
-          state="existing-private-visible-to-workflow"
+          state="existing-public-visible-to-workflow"
           jq -n \
             --arg status pass \
             --arg state "$state" \
             --arg workflow_repository "$GITHUB_REPOSITORY" \
-            --arg association_contract "pre-existing private package linked to the exact repository" \
+            --arg association_contract "pre-existing public package linked to the exact repository" \
             --argjson package "$package_json" \
             '{schema_version: 1, status: $status, state: $state,
               workflow_repository: $workflow_repository,
@@ -214,20 +215,21 @@ jobs:
           --expected-head "$EXPECTED_HEAD"
           --expected-seed-sha256 "$EXPECTED_SEED_SHA256"
           --output build/kubernetes-platform/oci-mirror-provenance.json
-      - name: Attest private package metadata
+      - name: Attest public package metadata
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           package_api="/users/alexdermohr/packages/container/commonthing-proof-oci"
           package_json="$(gh api "$package_api")"
+          test "$(jq -r .id <<<"$package_json")" = "18259583"
           test "$(jq -r .owner.login <<<"$package_json")" = "alexdermohr"
           test "$(jq -r .owner.id <<<"$package_json")" = "216529510"
           test "$(jq -r .repository.id <<<"$package_json")" = "1062717255"
           test "$(jq -r .repository.full_name <<<"$package_json")" = "alexdermohr/commonthing"
           test "$(jq -r .name <<<"$package_json")" = "commonthing-proof-oci"
           test "$(jq -r .package_type <<<"$package_json")" = "container"
-          test "$(jq -r .visibility <<<"$package_json")" = "private"
+          test "$(jq -r .visibility <<<"$package_json")" = "public"
           test "$(jq -r .version_count <<<"$package_json")" -ge 1
           jq -n \
             --arg status pass \
@@ -317,13 +319,14 @@ jobs:
           test "$checked" -eq "$(jq -r .image_count "$provenance")"
           package_api="/users/alexdermohr/packages/container/commonthing-proof-oci"
           package_json="$(gh api "$package_api")"
+          test "$(jq -r .id <<<"$package_json")" = "18259583"
           test "$(jq -r .owner.login <<<"$package_json")" = "alexdermohr"
           test "$(jq -r .owner.id <<<"$package_json")" = "216529510"
           test "$(jq -r .repository.id <<<"$package_json")" = "1062717255"
           test "$(jq -r .repository.full_name <<<"$package_json")" = "alexdermohr/commonthing"
           test "$(jq -r .name <<<"$package_json")" = "commonthing-proof-oci"
           test "$(jq -r .package_type <<<"$package_json")" = "container"
-          test "$(jq -r .visibility <<<"$package_json")" = "private"
+          test "$(jq -r .visibility <<<"$package_json")" = "public"
           jq -n \
             --arg status pass \
             --arg source_head "$EXPECTED_HEAD" \

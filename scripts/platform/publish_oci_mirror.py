@@ -169,7 +169,9 @@ def _load_seed() -> dict[str, Any]:
     expected_target = {
         "registry": "ghcr.io",
         "repository": "ghcr.io/alexdermohr/commonthing-proof-oci",
-        "visibility": "private",
+        # The mirror holds unchanged public upstream images. Digests, not
+        # secrecy, protect the proofs.
+        "visibility": "public",
         "retention": {
             "state": "bootstrap_pending_lock",
             "future_lock_path": "platform/oci-proof-mirror.lock.json",

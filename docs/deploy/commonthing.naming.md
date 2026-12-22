@@ -168,9 +168,12 @@ deshalb unter `ghcr.io/alexdermohr` veröffentlicht; ihre Existenz ist erst nach
 einem erfolgreichen Lauf von `staging-image-promotion.yml` belegt. Zwei Stellen
 nennen bewusst weiter den alten Eigentümer:
 
-- Der private OCI-Proof-Mirror `ghcr.io/heimgewebe/weltgewebe-proof-oci` samt Seed,
-  Lock und Prüfcode. Das Lock ist Publikationsevidenz und wird nur durch einen
-  Publisher-Lauf neu erzeugt, nicht von Hand umgeschrieben.
+- Das Lock des privaten OCI-Proof-Mirrors `ghcr.io/heimgewebe/weltgewebe-proof-oci`
+  samt Prüfcode. Der Seed fordert bereits das öffentliche Ziel
+  `ghcr.io/alexdermohr/commonthing-proof-oci` an. Das Paket enthält nur unveränderte
+  öffentliche Upstream-Images; ihre Integrität sichern die Digests, nicht die
+  Sichtbarkeit. Das Lock ist Publikationsevidenz und wechselt erst mit den Belegen
+  eines erfolgreichen Publisher-Laufs.
 - `architecture/semantic-search.md`, weil der Dateihash im Beleg
   `contracts/search/examples/hybrid-ranking-core.heim-pc.json` gebunden ist.
 
