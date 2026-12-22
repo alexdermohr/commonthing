@@ -35,29 +35,6 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  registry-identity:
-    # Observe the private package with read-only permissions. Never check out
-    # a PR or execute any repository code with the package token in this job.
-    if: >-
-      github.event_name == 'pull_request' &&
-      github.repository_id == '1062717255' &&
-      github.event.pull_request.head.repo.id == 1062717255 &&
-      github.event.pull_request.user.id == 216529510
-    runs-on: ubuntu-24.04
-    timeout-minutes: 3
-    permissions:
-      packages: read
-    steps:
-      - name: Inspect private package association before publication changes
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          gh api /users/alexdermohr/packages/container/commonthing-proof-oci \
-            --jq '{id, name, package_type, visibility, owner_id: .owner.id,
-              owner_login: .owner.login, repository_id: .repository.id,
-              attached: (.repository != null), same_repo: (.repository.full_name == "alexdermohr/commonthing")}'
-
   contract:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -192,28 +169,25 @@ jobs:
           set -euo pipefail
           mkdir -p build/kubernetes-platform
           package_api="/users/alexdermohr/packages/container/commonthing-proof-oci"
-          error_file="$RUNNER_TEMP/package-preflight-error.txt"
-          if package_json="$(gh api "$package_api" 2>"$error_file")"; then
-            test "$(jq -r .owner.login <<<"$package_json")" = "alexdermohr"
-            test "$(jq -r .owner.id <<<"$package_json")" = "216529510"
-            test "$(jq -r .repository.id <<<"$package_json")" = "1062717255"
-            test "$(jq -r .repository.full_name <<<"$package_json")" = "alexdermohr/commonthing"
-            test "$(jq -r .name <<<"$package_json")" = "commonthing-proof-oci"
-            test "$(jq -r .package_type <<<"$package_json")" = "container"
-            test "$(jq -r .visibility <<<"$package_json")" = "private"
-            state="existing-private-visible-to-workflow"
-          elif grep -Fq '(HTTP 404)' "$error_file"; then
-            package_json='null'
-            state="not-visible-or-absent"
-          else
-            cat "$error_file" >&2
+          # A first push may inherit public visibility from a public repository.
+          # A missing or unreadable package never authorizes an implicit creation.
+          package_json="$(gh api "$package_api")"
+          jq -e '
+            .owner.login == "alexdermohr" and .owner.id == 216529510 and
+            .repository.id == 1062717255 and
+            .repository.full_name == "alexdermohr/commonthing" and
+            .name == "commonthing-proof-oci" and .package_type == "container" and
+            .visibility == "private"
+          ' <<<"$package_json" >/dev/null || {
+            echo "::error::Existing private package with matching owner and repository required"
             exit 1
-          fi
+          }
+          state="existing-private-visible-to-workflow"
           jq -n \
             --arg status pass \
             --arg state "$state" \
             --arg workflow_repository "$GITHUB_REPOSITORY" \
-            --arg association_contract "first workflow GITHUB_TOKEN publication links the package automatically" \
+            --arg association_contract "pre-existing private package linked to the exact repository" \
             --argjson package "$package_json" \
             '{schema_version: 1, status: $status, state: $state,
               workflow_repository: $workflow_repository,
