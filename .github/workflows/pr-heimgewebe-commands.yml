@@ -12,6 +12,13 @@ permissions:
 
 jobs:
   dispatch:
-    if: github.event.issue.pull_request != null
+    # This repository is independently owned. Only command comments need
+    # the cross-repository App. The called workflow authorizes the sender.
+    if: >-
+      github.event.repository.id == 1062717255 &&
+      github.event.issue.pull_request != null &&
+      contains(github.event.comment.body, '@heimgewebe/')
     uses: heimgewebe/metarepo/.github/workflows/heimgewebe-command-dispatch.yml@a1984186a98a1e4214769f87649c5affc9686a53
-    secrets: inherit
+    secrets:
+      HEIMGEWEBE_APP_ID: ${{ secrets.HEIMGEWEBE_APP_ID }}
+      HEIMGEWEBE_APP_PRIVATE_KEY: ${{ secrets.HEIMGEWEBE_APP_PRIVATE_KEY }}
