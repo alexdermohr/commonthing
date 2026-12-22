@@ -343,9 +343,15 @@
       {/if}
 
       <section aria-labelledby="proposal-list-heading">
-        <div class="wg-section-heading">
-          <div>
+        <div class="proposal-list-heading">
+          <div class="wg-inline-spread">
             <h2 id="proposal-list-heading">{proposalListTitle}</h2>
+            <button
+              class="wg-button wg-button--secondary"
+              onclick={refresh}
+              disabled={loading}>Aktualisieren</button
+            >
+          </div>
             <nav
               class="proposal-filters"
               aria-label="Governance-Ereignisse filtern"
@@ -378,12 +384,6 @@
                 href="/antraege?status=voting">Abstimmungen</a
               >
             </nav>
-          </div>
-          <button
-            class="wg-button wg-button--secondary"
-            onclick={refresh}
-            disabled={loading}>Aktualisieren</button
-          >
         </div>
 
         {#if loading}
@@ -497,6 +497,16 @@
 
   .page-error {
     margin-bottom: 24px;
+  }
+
+  /* Title and refresh share one row on every width, so the refresh button
+   * never wraps into the filter row and passes for one more filter. */
+  .proposal-list-heading {
+    margin-bottom: 1rem;
+  }
+
+  .proposal-list-heading h2 {
+    margin: 0;
   }
 
   .proposal-filters {
