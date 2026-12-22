@@ -159,7 +159,7 @@ def _load_seed() -> dict[str, Any]:
         raise PublisherError(f"mirror seed is unreadable: {error}") from error
     if seed.get("schema_version") != 1:
         raise PublisherError("unsupported mirror seed schema")
-    if seed.get("owner") != "heimgewebe/weltgewebe":
+    if seed.get("owner") != "alexdermohr/commonthing":
         raise PublisherError("mirror seed owner mismatch")
     target = seed.get("target")
     publisher = seed.get("publisher")
@@ -168,7 +168,7 @@ def _load_seed() -> dict[str, Any]:
         raise PublisherError("mirror seed lacks target or publisher policy")
     expected_target = {
         "registry": "ghcr.io",
-        "repository": "ghcr.io/heimgewebe/weltgewebe-proof-oci",
+        "repository": "ghcr.io/alexdermohr/commonthing-proof-oci",
         "visibility": "private",
         "retention": {
             "state": "bootstrap_pending_lock",
@@ -212,7 +212,7 @@ def _load_seed() -> dict[str, Any]:
             raise PublisherError(
                 f"mirror source {name} repository mismatch: {repository} != {expected_repository}"
             )
-        if repository.startswith("ghcr.io/heimgewebe/"):
+        if repository.startswith(("ghcr.io/heimgewebe/", "ghcr.io/alexdermohr/")):
             raise PublisherError("publisher may not mirror Heimgewebe-owned application images")
         if repository == target["repository"]:
             raise PublisherError("mirror target may not be used as a canonical source")

@@ -34,6 +34,7 @@
       "bytes": 6687,
       "sha256": "34ccd86e0683d77e27b06a662e9e2680b755fc3c6368600b9ceb629314fc7c56"
     },
+    "pending_seed_sha256": "e68438c32939bb5c2450b32e896daea60719f2174d3fa288aecf9ab6aac30c94",
     "provenance": {
       "bytes": 19851,
       "sha256": "ee9355a39ac339cc7713c5dedc17ec15ddfbaf34d983ba51156f522275f83bf1"

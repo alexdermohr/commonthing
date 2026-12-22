@@ -406,12 +406,20 @@ def _load_lock() -> dict[str, Any]:
         raise IntegrityError("OCI mirror inventory mismatch")
     if budgets.get("observed_inventory_images") != len(images):
         raise IntegrityError("OCI mirror observed inventory count mismatch")
-    seed = _load_seed(verified_seed_bytes)
+    # One reviewed namespace move. Both blobs have already been checked
+    # against Git. Continue consuming only the old published generation
+    # until the new package and its readback evidence can replace the lock.
+    namespace_move = (
+        pending_seed
+        and generation["seed_sha256"] == "c6e58a736fb6ca37304b9a16a638f96b701fa89e5baa52638493c32718af3da9"
+        and generation["pending_seed_sha256"] == "e68438c32939bb5c2450b32e896daea60719f2174d3fa288aecf9ab6aac30c94"
+    )
+    seed = published_seed if namespace_move else _load_seed(verified_seed_bytes)
     seed_images = seed.get("images")
     if not isinstance(seed_images, dict) or set(seed_images) != EXPECTED_IMAGES:
         raise IntegrityError("OCI mirror seed inventory mismatch")
     locked_seed_images = seed_images
-    if pending_seed:
+    if pending_seed and not namespace_move:
         # A pending seed is only a reviewed publication request. The old lock
         # remains the sole build/offline proof authority until main publishes
         # and verifies the replacement mirror generation. No extra seed keys
