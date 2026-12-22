@@ -130,7 +130,7 @@ class CommonThingNamingGuardTests(unittest.TestCase):
             "platform/clusters/local/source.yaml": "https://github.com/alexdermohr/commonthing",
             "scripts/platform/staging_cell.py": 'PUBLIC_REPOSITORY = "https://github.com/alexdermohr/commonthing"',
             "docs/deploy/secondary-domain-web-surfaces.md": "alexdermohr/commonthing",
-            # Hash-bound in the hybrid ranking receipt; keeps the pre-transfer slug.
+            # This historical design is a byte-bound input to the measured T004 receipt.
             "architecture/semantic-search.md": "heimgewebe/commonthing",
             "infra/systemd/system/weltgewebe-production-reconcile.service": "Documentation=https://github.com/alexdermohr/commonthing",
         }
