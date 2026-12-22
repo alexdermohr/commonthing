@@ -373,7 +373,11 @@ def _load_lock() -> dict[str, Any]:
         "repository": "ghcr.io/heimgewebe/weltgewebe-proof-oci",
         "package_type": "container",
         "visibility": "private",
-        "repository_binding": "heimgewebe/commonthing",
+        "package_id": 14022808,
+        "package_owner_id": 236528253,
+        "binding_kind": "independent-workflow-consumer",
+        "repository_binding": "alexdermohr/commonthing",
+        "workflow_repository_id": 1062717255,
     }
     if {key: mirror.get(key) for key in expected_mirror} != expected_mirror:
         raise IntegrityError("OCI mirror package binding mismatch")
@@ -1317,27 +1321,46 @@ def verify_live_package(state: Path) -> dict[str, Any]:
             f"live OCI mirror package metadata is unavailable: {error}"
         ) from error
 
-    repository = package.get("repository") or {}
+    # The transfer detached the package link. Pin the GHCR publisher separately
+    # from the Actions consumer. Never treat a missing link alone as authority.
+    owner = package.get("owner")
+    if not isinstance(owner, dict):
+        owner = {}
+    mirror = lock["mirror"]
     expected = {
         "id": lock["mirror"]["package_id"],
         "name": "weltgewebe-proof-oci",
         "package_type": "container",
         "visibility": "private",
-        "repository": "heimgewebe/commonthing",
+        "owner": "heimgewebe",
+        "owner_id": mirror["package_owner_id"],
+        "repository": None,
+        "actions": "true",
+        "consumer": mirror["repository_binding"],
+        "consumer_id": str(mirror["workflow_repository_id"]),
     }
     observed = {
         "id": package.get("id"),
         "name": package.get("name"),
         "package_type": package.get("package_type"),
         "visibility": package.get("visibility"),
-        "repository": repository.get("full_name"),
+        "owner": owner.get("login"),
+        "owner_id": owner.get("id"),
+        "repository": None if package.get("repository") is None else "linked",
+        "actions": os.environ.get("GITHUB_ACTIONS"),
+        "consumer": os.environ.get("GITHUB_REPOSITORY"),
+        "consumer_id": os.environ.get("GITHUB_REPOSITORY_ID"),
     }
     version_count = package.get("version_count")
     hard_limit = lock["budgets"]["package_version_hard_limit"]
     failure = None
-    if observed != expected:
+    if (
+        observed != expected
+        or type(observed["id"]) is not int
+        or type(observed["owner_id"]) is not int
+    ):
         failure = "package identity, privacy, or repository binding drifted"
-    elif not isinstance(version_count, int) or version_count <= 0:
+    elif type(version_count) is not int or version_count <= 0:
         failure = "package version count is invalid"
     elif version_count > hard_limit:
         failure = "package version hard limit exceeded"
