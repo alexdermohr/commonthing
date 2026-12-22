@@ -428,7 +428,16 @@ class KubernetesOciMirrorPublisherContractTests(unittest.TestCase):
         self.assertIn(".owner.login", preflight)
         self.assertIn(".package_type", preflight)
         self.assertIn(".visibility", preflight)
-        self.assertIn("not-visible-or-absent", preflight)
+        self.assertNotIn("not-visible-or-absent", preflight)
+        self.assertNotIn("HTTP 404", preflight)
+        self.assertIn('package_json="$(gh api "$package_api")"', preflight)
+        self.assertIn('.visibility == "private"', preflight)
+        self.assertIn(".repository.id == 1062717255", preflight)
+        self.assertIn(".owner.id == 216529510", preflight)
+        self.assertLess(
+            order.index("Preflight existing package metadata"),
+            order.index("Authenticate source and target registries"),
+        )
         self.assertNotIn("/repositories", preflight)
         self.assertNotIn("--method PATCH", preflight)
         postflight = named["Attest private package metadata"]["run"]
