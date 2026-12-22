@@ -1,17 +1,20 @@
 //! Direct disposable-PostgreSQL proof for T012's canonical private-owner lifecycle.
 
+#[path = "support/search.rs"]
+mod search_support;
 mod support;
 
 use std::{path::PathBuf, sync::Arc};
 
 use async_trait::async_trait;
+use search_support::visible_candidates;
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use weltgewebe_api::{
     auth::role::Role,
     middleware::auth::AuthContext,
     search::{
-        fetch_postgres_candidates, EmbeddingProvider, EmbeddingProviderError, GenerationSpec,
-        ProcessOutcome, ProjectionWorker, SearchFilters,
+        EmbeddingProvider, EmbeddingProviderError, GenerationSpec, ProcessOutcome,
+        ProjectionWorker, SearchFilters,
     },
     telemetry::{BuildInfo, Metrics},
 };
@@ -183,7 +186,7 @@ fn forged_owner_auth() -> AuthContext {
 }
 
 async fn owner_candidate_count(pool: &PgPool) -> usize {
-    fetch_postgres_candidates(
+    visible_candidates(
         pool,
         PRIVATE_TITLE,
         &SearchFilters::default(),
@@ -192,7 +195,6 @@ async fn owner_candidate_count(pool: &PgPool) -> usize {
     .await
     .expect("query private candidates")
     .expect("active generation")
-    .candidates
     .len()
 }
 
@@ -205,11 +207,10 @@ async fn candidate_count_as(pool: &PgPool, account: Option<&str>) -> usize {
         role: Role::Gast,
         expires_at: None,
     };
-    fetch_postgres_candidates(pool, PRIVATE_TITLE, &SearchFilters::default(), &auth)
+    visible_candidates(pool, PRIVATE_TITLE, &SearchFilters::default(), &auth)
         .await
         .expect("query circle-authorized private candidates")
         .expect("active search generation")
-        .candidates
         .len()
 }
 

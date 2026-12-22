@@ -45,7 +45,8 @@ impl<S: Send + Sync> FromRequestParts<S> for OptionalPeer {
 ///
 /// The route is reachable anonymously and every request reads candidate rows
 /// from PostgreSQL, so it is capped per client IP (`SEARCH_RL_IP_PER_MIN`,
-/// `SEARCH_RL_IP_PER_HOUR`) before any search work starts.
+/// `SEARCH_RL_IP_PER_HOUR`) before any search work starts. `stage=lexical`
+/// skips the query embedding and counts against its own budget.
 pub async fn search_nodes(
     State(state): State<ApiState>,
     Extension(auth): Extension<AuthContext>,
@@ -55,7 +56,7 @@ pub async fn search_nodes(
 ) -> Result<Response, SearchError> {
     if let Some(peer) = peer {
         let client_ip = client_ip_or_peer(peer, &headers, "search");
-        if let Err(error) = state.rate_limiter.check_search(client_ip) {
+        if let Err(error) = state.rate_limiter.check_search(client_ip, params.stage) {
             state
                 .metrics
                 .search_request_outcome(SearchRequestOutcome::RateLimited);

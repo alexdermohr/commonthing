@@ -7,8 +7,6 @@
 use std::{cmp::Ordering, collections::HashSet};
 use unicode_normalization::UnicodeNormalization;
 
-use crate::routes::nodes::Node;
-
 pub const DEFAULT_SEMANTIC_MINIMUM_COSINE: f64 = 0.55;
 pub const DEFAULT_SEMANTIC_MINIMUM_MARGIN: f64 = 0.015;
 pub const SEMANTIC_APPEND_LIMIT: usize = 1;
@@ -64,50 +62,51 @@ pub fn cosine_similarity(v1: &[f64], v2: &[f64]) -> f64 {
 }
 
 #[derive(Debug, Clone)]
-pub struct ScoredNode {
-    pub node: Node,
+pub struct RankedNode {
+    pub node_id: String,
     pub rank_class: u8,
     pub rank_score: f64,
     pub embedding: Option<Vec<f64>>,
 }
 
-fn semantic_candidate_order(a: (&ScoredNode, f64), b: (&ScoredNode, f64)) -> Ordering {
+fn semantic_candidate_order(a: (&RankedNode, f64), b: (&RankedNode, f64)) -> Ordering {
     b.1.partial_cmp(&a.1)
         .unwrap_or(Ordering::Equal)
-        .then_with(|| a.0.node.id.cmp(&b.0.node.id))
+        .then_with(|| a.0.node_id.cmp(&b.0.node_id))
 }
 
 /// Performs hybrid ranking and fusion.
 ///
 /// Pre-conditions:
 /// 1. `lexical_candidates` are already visible, authorized, filtered, and sorted lexically.
-/// 2. `all_eligible_candidates` contains all visible, authorized, filtered candidates.
+/// 2. `all_eligible_candidates` contains only visible, authorized, filtered candidates and
+///    includes the two closest to the query. The gate compares only those two.
 ///
 /// Post-conditions:
 /// - Hard lexical precedence is preserved: exact title/tag/prefix/FTS rank order is maintained.
 /// - At most ONE (1) additional semantic candidate is appended if query_vector is provided,
 ///   its cosine similarity >= `semantic_minimum_cosine`, and margin >= `semantic_minimum_margin`.
-/// - Stable tie-breaks: node.id ASC.
+/// - Stable tie-breaks: node_id ASC.
 pub fn rank_hybrid(
     query_vector: Option<&[f64]>,
-    lexical_candidates: Vec<ScoredNode>,
-    all_eligible_candidates: &[ScoredNode],
+    lexical_candidates: Vec<RankedNode>,
+    all_eligible_candidates: &[RankedNode],
     semantic_minimum_cosine: f64,
     semantic_minimum_margin: f64,
-) -> Vec<ScoredNode> {
+) -> Vec<RankedNode> {
     let mut result = lexical_candidates;
     let Some(q_vec) = query_vector else {
         return result;
     };
 
-    let lexical_ids: HashSet<String> = result.iter().map(|item| item.node.id.clone()).collect();
+    let lexical_ids: HashSet<String> = result.iter().map(|item| item.node_id.clone()).collect();
 
     // Track only the two candidates needed by the confidence gate.
-    let mut top: Option<(&ScoredNode, f64)> = None;
-    let mut runner_up: Option<(&ScoredNode, f64)> = None;
+    let mut top: Option<(&RankedNode, f64)> = None;
+    let mut runner_up: Option<(&RankedNode, f64)> = None;
 
     for candidate in all_eligible_candidates {
-        if lexical_ids.contains(&candidate.node.id) {
+        if lexical_ids.contains(&candidate.node_id) {
             continue;
         }
         if let Some(c_vec) = &candidate.embedding {
@@ -145,33 +144,9 @@ pub fn rank_hybrid(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::routes::nodes::Location;
-
-    fn test_node(id: &str, title: &str, tags: Vec<&str>) -> Node {
-        Node {
-            id: id.to_string(),
-            kind: "place".to_string(),
-            title: title.to_string(),
-            created_at: "2026-01-01T00:00:00Z".to_string(),
-            updated_at: "2026-01-01T00:00:00Z".to_string(),
-            has_authoritative_created_at: true,
-            event_time: None,
-            created_by_account_id: None,
-            search_visibility: Default::default(),
-            summary: Some("Test summary".to_string()),
-            info: Some("Test info".to_string()),
-            tags: tags.into_iter().map(String::from).collect(),
-            address: Some("Test str. 1".to_string()),
-            location: Some(Location {
-                lat: 52.5,
-                lon: 13.4,
-            }),
-        }
-    }
-
-    fn candidate(id: &str, embedding: Option<Vec<f64>>) -> ScoredNode {
-        ScoredNode {
-            node: test_node(id, id, vec![]),
+    fn candidate(id: &str, embedding: Option<Vec<f64>>) -> RankedNode {
+        RankedNode {
+            node_id: id.to_string(),
             rank_class: 99,
             rank_score: -1.0,
             embedding,
@@ -184,21 +159,21 @@ mod tests {
 
     fn rank_hybrid_reference(
         query_vector: Option<&[f64]>,
-        lexical_candidates: Vec<ScoredNode>,
-        all_eligible_candidates: &[ScoredNode],
+        lexical_candidates: Vec<RankedNode>,
+        all_eligible_candidates: &[RankedNode],
         semantic_minimum_cosine: f64,
         semantic_minimum_margin: f64,
-    ) -> Vec<ScoredNode> {
+    ) -> Vec<RankedNode> {
         let mut result = lexical_candidates;
         let Some(q_vec) = query_vector else {
             return result;
         };
 
-        let lexical_ids: HashSet<String> = result.iter().map(|item| item.node.id.clone()).collect();
-        let mut semantic_candidates: Vec<(ScoredNode, f64)> = Vec::new();
+        let lexical_ids: HashSet<String> = result.iter().map(|item| item.node_id.clone()).collect();
+        let mut semantic_candidates: Vec<(RankedNode, f64)> = Vec::new();
 
         for candidate in all_eligible_candidates {
-            if lexical_ids.contains(&candidate.node.id) {
+            if lexical_ids.contains(&candidate.node_id) {
                 continue;
             }
             if let Some(c_vec) = &candidate.embedding {
@@ -215,7 +190,7 @@ mod tests {
         semantic_candidates.sort_by(|a, b| {
             b.1.partial_cmp(&a.1)
                 .unwrap_or(Ordering::Equal)
-                .then_with(|| a.0.node.id.cmp(&b.0.node.id))
+                .then_with(|| a.0.node_id.cmp(&b.0.node_id))
         });
 
         if let Some((top_candidate, top_score)) = semantic_candidates.first() {
@@ -230,7 +205,7 @@ mod tests {
         result
     }
 
-    fn assert_rankings_equal(actual: &[ScoredNode], expected: &[ScoredNode], case: usize) {
+    fn assert_rankings_equal(actual: &[RankedNode], expected: &[RankedNode], case: usize) {
         assert_eq!(
             actual.len(),
             expected.len(),
@@ -238,7 +213,7 @@ mod tests {
         );
         for (position, (actual, expected)) in actual.iter().zip(expected).enumerate() {
             assert_eq!(
-                actual.node, expected.node,
+                actual.node_id, expected.node_id,
                 "node at position {position} in case {case}"
             );
             assert_eq!(
@@ -284,8 +259,8 @@ mod tests {
 
     #[test]
     fn hybrid_ranking_appends_at_most_one_semantic_candidate() {
-        let lexical = vec![ScoredNode {
-            node: test_node("node-lexical", "Fahrrad", vec![]),
+        let lexical = vec![RankedNode {
+            node_id: "node-lexical".to_string(),
             rank_class: 0,
             rank_score: 1.0,
             embedding: Some(vec![1.0, 0.0]),
@@ -293,14 +268,14 @@ mod tests {
 
         let eligible = vec![
             lexical[0].clone(),
-            ScoredNode {
-                node: test_node("node-sem-1", "Radhilfe", vec![]),
+            RankedNode {
+                node_id: "node-sem-1".to_string(),
                 rank_class: 99,
                 rank_score: 0.0,
                 embedding: Some(vec![0.9, 0.1]),
             },
-            ScoredNode {
-                node: test_node("node-sem-2", "Zweirad", vec![]),
+            RankedNode {
+                node_id: "node-sem-2".to_string(),
                 rank_class: 99,
                 rank_score: 0.0,
                 embedding: Some(vec![0.8, 0.2]),
@@ -312,8 +287,8 @@ mod tests {
 
         // Lexical candidate plus AT MOST ONE semantic candidate = 2 candidates total
         assert_eq!(ranked.len(), 2);
-        assert_eq!(ranked[0].node.id, "node-lexical");
-        assert_eq!(ranked[1].node.id, "node-sem-1");
+        assert_eq!(ranked[0].node_id, "node-lexical");
+        assert_eq!(ranked[1].node_id, "node-sem-1");
     }
 
     #[test]
@@ -326,7 +301,7 @@ mod tests {
 
         let accepted = rank_hybrid(Some(&[1.0, 0.0]), vec![], &eligible, 0.55, 0.0);
         assert_eq!(accepted.len(), 1);
-        assert_eq!(accepted[0].node.id, "node-a");
+        assert_eq!(accepted[0].node_id, "node-a");
 
         let rejected = rank_hybrid(Some(&[1.0, 0.0]), vec![], &eligible, 0.55, 0.015);
         assert!(rejected.is_empty());
@@ -340,7 +315,7 @@ mod tests {
 
         let accepted = rank_hybrid(Some(&[1.0, 0.0]), vec![], &eligible, threshold, 0.015);
         assert_eq!(accepted.len(), 1);
-        assert_eq!(accepted[0].node.id, "boundary");
+        assert_eq!(accepted[0].node_id, "boundary");
 
         let rejected = rank_hybrid(
             Some(&[1.0, 0.0]),
@@ -365,7 +340,7 @@ mod tests {
 
         let accepted = rank_hybrid(Some(&[1.0, 0.0]), vec![], &eligible, 0.55, margin);
         assert_eq!(accepted.len(), 1);
-        assert_eq!(accepted[0].node.id, "top");
+        assert_eq!(accepted[0].node_id, "top");
 
         let rejected = rank_hybrid(
             Some(&[1.0, 0.0]),
@@ -387,7 +362,7 @@ mod tests {
         let ranked = rank_hybrid(Some(&[1.0, 0.0]), vec![], &eligible, 0.55, 0.5);
 
         assert_eq!(ranked.len(), 1);
-        assert_eq!(ranked[0].node.id, "top");
+        assert_eq!(ranked[0].node_id, "top");
     }
 
     #[test]
@@ -409,13 +384,13 @@ mod tests {
         let ranked = rank_hybrid(Some(&[1.0, 0.0]), lexical.clone(), &eligible, 0.55, 0.1);
 
         assert_eq!(ranked.len(), lexical.len() + SEMANTIC_APPEND_LIMIT);
-        assert_eq!(ranked[0].node, lexical[0].node);
+        assert_eq!(ranked[0].node_id, lexical[0].node_id);
         assert_eq!(ranked[0].rank_class, lexical[0].rank_class);
         assert_eq!(ranked[0].rank_score, lexical[0].rank_score);
-        assert_eq!(ranked[1].node, lexical[1].node);
+        assert_eq!(ranked[1].node_id, lexical[1].node_id);
         assert_eq!(ranked[1].rank_class, lexical[1].rank_class);
         assert_eq!(ranked[1].rank_score, lexical[1].rank_score);
-        assert_eq!(ranked[2].node.id, "semantic-top");
+        assert_eq!(ranked[2].node_id, "semantic-top");
         assert_eq!(ranked[2].rank_class, 6);
     }
 

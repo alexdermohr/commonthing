@@ -15,7 +15,7 @@
     type MapDomainChanged,
     type RelatedMapSelection,
   } from "$lib/components/map/mapRouteEvents";
-  import type { NodeSearchStatus } from "$lib/api/search";
+  import type { NodeSearchResponse, NodeSearchStatus } from "$lib/api/search";
   import {
     summarizeMapResourceStatus,
     type MapEdge,
@@ -186,27 +186,36 @@
       const controller = new AbortController();
       nodeSearchAbortController = controller;
       try {
-        const { nodeToMapEntity, searchNodes } =
+        const { nodeToMapEntity, searchNodesStaged } =
           await import("$lib/api/search");
-        const response = await searchNodes(normalizedQuery, {
-          kinds,
-          tags,
-          signal: controller.signal,
-        });
-        if (controller.signal.aborted || sequence !== nodeSearchSequence)
-          return;
-        nodeSearchItems = response.items
-          .map(nodeToMapEntity)
-          .filter((item) => item !== null);
-        nodeSearchStatus = "ready";
-        nodeSearchMode = response.mode;
-        nodeSearchFallbackReason = response.fallback_reason ?? null;
+        const show = (
+          response: NodeSearchResponse,
+          status: NodeSearchStatus,
+        ) => {
+          if (controller.signal.aborted || sequence !== nodeSearchSequence)
+            return;
+          nodeSearchItems = response.items
+            .map(nodeToMapEntity)
+            .filter((item) => item !== null);
+          nodeSearchStatus = status;
+          nodeSearchMode = response.mode;
+          nodeSearchFallbackReason = response.fallback_reason ?? null;
+        };
+        const response = await searchNodesStaged(
+          normalizedQuery,
+          { kinds, tags, signal: controller.signal },
+          (lexical) => show(lexical, "refining"),
+        );
+        show(response, "ready");
       } catch (error) {
         if (controller.signal.aborted || sequence !== nodeSearchSequence)
           return;
         const { searchErrorStatus } = await import("$lib/api/search");
         if (controller.signal.aborted || sequence !== nodeSearchSequence)
           return;
+        // A refusal after the lexical stage, such as a lost session, must not
+        // leave that stage's possibly private results on screen.
+        nodeSearchItems = [];
         nodeSearchStatus = searchErrorStatus(error);
       } finally {
         if (nodeSearchAbortController === controller)

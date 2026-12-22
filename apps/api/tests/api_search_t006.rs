@@ -3,29 +3,11 @@
 //! PostgreSQL authorization/retrieval is proven in db_semantic_search_projection_worker.rs.
 //! These tests deliberately avoid creating a second in-memory search truth.
 
-use weltgewebe_api::{
-    routes::nodes::{Location, Node},
-    search::{rank_hybrid, ScoredNode},
-};
+use weltgewebe_api::search::{rank_hybrid, RankedNode};
 
-fn candidate(id: &str, rank_class: u8, rank_score: f64, embedding: [f64; 2]) -> ScoredNode {
-    ScoredNode {
-        node: Node {
-            id: id.to_string(),
-            kind: "place".to_string(),
-            title: id.to_string(),
-            created_at: "2026-07-22T00:00:00Z".to_string(),
-            updated_at: "2026-07-22T00:00:00Z".to_string(),
-            has_authoritative_created_at: true,
-            event_time: None,
-            created_by_account_id: None,
-            search_visibility: Default::default(),
-            summary: None,
-            info: None,
-            tags: vec![],
-            address: None,
-            location: Some(Location { lat: 0.0, lon: 0.0 }),
-        },
+fn candidate(id: &str, rank_class: u8, rank_score: f64, embedding: [f64; 2]) -> RankedNode {
+    RankedNode {
+        node_id: id.to_string(),
         rank_class,
         rank_score,
         embedding: Some(embedding.to_vec()),
@@ -44,7 +26,7 @@ fn semantic_append_preserves_authoritative_postgres_lexical_order() {
     let ranked = rank_hybrid(Some(&[1.0, 0.0]), lexical, &candidates, 0.8, 0.05);
     let ids = ranked
         .iter()
-        .map(|candidate| candidate.node.id.as_str())
+        .map(|candidate| candidate.node_id.as_str())
         .collect::<Vec<_>>();
 
     assert_eq!(ids, vec!["lexical-first", "lexical-second", "semantic"]);
@@ -60,9 +42,9 @@ fn semantic_append_is_bounded_to_one_candidate() {
     let ranked = rank_hybrid(Some(&[1.0, 0.0]), lexical, &candidates, 0.8, 0.0);
 
     assert_eq!(ranked.len(), 2);
-    assert_eq!(ranked[0].node.id, "lexical");
+    assert_eq!(ranked[0].node_id, "lexical");
     assert!(matches!(
-        ranked[1].node.id.as_str(),
+        ranked[1].node_id.as_str(),
         "semantic-a" | "semantic-b"
     ));
 }

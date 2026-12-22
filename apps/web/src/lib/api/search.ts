@@ -3,10 +3,13 @@ import { knottingTagDisplayLabel } from "../knottingTopics";
 import type { MapEntityNode, Node } from "$lib/map/types";
 
 export const MAX_SEARCH_QUERY_CHARS = 512;
+const DEFAULT_SEARCH_LIMIT = 10;
 
 export type NodeSearchStatus =
   | "idle"
   | "loading"
+  // Lexical results are shown; the semantic addition is still on its way.
+  | "refining"
   | "ready"
   | "invalid"
   | "rate_limited"
@@ -25,6 +28,8 @@ export interface SearchNodesOptions {
   kinds?: string[];
   tags?: string[];
   limit?: number;
+  /** `lexical` answers without waiting for the query embedding. */
+  stage?: "lexical";
   signal?: AbortSignal;
   fetcher?: typeof fetch;
   apiBase?: string;
@@ -105,8 +110,9 @@ export async function searchNodes(
 
   const params = new URLSearchParams({
     q: normalizedQuery,
-    limit: String(options.limit ?? 10),
+    limit: String(options.limit ?? DEFAULT_SEARCH_LIMIT),
   });
+  if (options.stage) params.set("stage", options.stage);
   const kinds = Array.from(
     new Set((options.kinds ?? []).map((kind) => kind.trim()).filter(Boolean)),
   ).sort();
@@ -128,6 +134,40 @@ export async function searchNodes(
     throw new SearchApiError(response.status, retryAfterSeconds(response));
   }
   return (await response.json()) as NodeSearchResponse;
+}
+
+/**
+ * Reports lexical results through `onLexical` as soon as they exist, then
+ * resolves with the complete ones.
+ *
+ * The stages run one after the other on purpose. Semantic results are only
+ * appended behind lexical ones, so a full lexical page is final and the server
+ * is spared the embedding, as it is for every query replaced while typing.
+ */
+export async function searchNodesStaged(
+  query: string,
+  options: Omit<SearchNodesOptions, "stage">,
+  onLexical: (response: NodeSearchResponse) => void,
+): Promise<NodeSearchResponse> {
+  const lexical = await searchNodes(query, { ...options, stage: "lexical" });
+  // A server without stages ignores the parameter and answers completely.
+  if (lexical.mode !== "lexical") return lexical;
+  if (lexical.items.length >= (options.limit ?? DEFAULT_SEARCH_LIMIT))
+    return lexical;
+  if (options.signal?.aborted) return lexical;
+  onLexical(lexical);
+  try {
+    return await searchNodes(query, options);
+  } catch (error) {
+    // An overloaded or unreachable semantic stage must not take away valid
+    // results. Any other refusal, such as a lost session, still counts.
+    const degraded =
+      error instanceof SearchApiError
+        ? error.status === 429 || error.status >= 500
+        : !options.signal?.aborted;
+    if (!degraded) throw error;
+    return { ...lexical, mode: "lexical_fallback" };
+  }
 }
 
 export interface SimilarNodeSource {

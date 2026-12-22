@@ -7,6 +7,7 @@ import {
   searchErrorMessage,
   searchErrorStatus,
   searchNodes,
+  searchNodesStaged,
 } from "./search";
 import type { Node } from "$lib/map/types";
 
@@ -174,5 +175,91 @@ describe("buildSimilarNodeQuery", () => {
     expect(buildSimilarNodeQuery({ title: "x".repeat(600) })).toHaveLength(
       MAX_SEARCH_QUERY_CHARS,
     );
+  });
+});
+
+describe("searchNodesStaged", () => {
+  const nodes = (count: number): Node[] =>
+    Array.from({ length: count }, (_, index) => ({
+      ...NODE,
+      id: `node-${index}`,
+    }));
+  const answer = (mode: string, items: Node[]) =>
+    new Response(
+      JSON.stringify({ items, mode, generation_id: "g", offset: 0 }),
+    );
+  const stageOf = (call: Parameters<typeof fetch>) =>
+    new URL(String(call[0]), "https://example.test").searchParams.get("stage");
+
+  it("reports lexical results first and resolves with the hybrid ones", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(answer("lexical", nodes(2)))
+      .mockResolvedValueOnce(answer("hybrid", nodes(3)));
+    const onLexical = vi.fn();
+
+    const result = await searchNodesStaged("Rad", { fetcher }, onLexical);
+
+    expect(fetcher.mock.calls.map(stageOf)).toEqual(["lexical", null]);
+    expect(onLexical).toHaveBeenCalledOnce();
+    expect(onLexical.mock.calls[0][0].items).toHaveLength(2);
+    expect(result).toMatchObject({ mode: "hybrid", items: nodes(3) });
+  });
+
+  it("skips the semantic stage once lexical results fill the page", async () => {
+    const fetcher = vi.fn<typeof fetch>(async () =>
+      answer("lexical", nodes(10)),
+    );
+    const onLexical = vi.fn();
+    const result = await searchNodesStaged("Rad", { fetcher }, onLexical);
+    expect(result.items).toHaveLength(10);
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(onLexical).not.toHaveBeenCalled();
+  });
+
+  it("accepts the complete answer of a server without stages", async () => {
+    const fetcher = vi.fn<typeof fetch>(async () => answer("hybrid", nodes(1)));
+    const result = await searchNodesStaged("Rad", { fetcher }, vi.fn());
+    expect(result.mode).toBe("hybrid");
+    expect(fetcher).toHaveBeenCalledOnce();
+  });
+
+  it.each([429, 503])(
+    "keeps lexical results when the semantic stage answers %d",
+    async (status) => {
+      const fetcher = vi
+        .fn<typeof fetch>()
+        .mockResolvedValueOnce(answer("lexical", nodes(1)))
+        .mockResolvedValueOnce(new Response("", { status }));
+      await expect(
+        searchNodesStaged("Rad", { fetcher }, vi.fn()),
+      ).resolves.toMatchObject({ mode: "lexical_fallback", items: nodes(1) });
+    },
+  );
+
+  it("does not keep results when the session was lost between stages", async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(answer("lexical", nodes(1)))
+      .mockResolvedValueOnce(new Response("", { status: 401 }));
+    await expect(
+      searchNodesStaged("Rad", { fetcher }, vi.fn()),
+    ).rejects.toMatchObject({ status: 401 });
+  });
+
+  it("does not start the semantic stage for an aborted search", async () => {
+    const controller = new AbortController();
+    const fetcher = vi.fn<typeof fetch>(async () => {
+      controller.abort();
+      return answer("lexical", nodes(1));
+    });
+    const onLexical = vi.fn();
+    await searchNodesStaged(
+      "Rad",
+      { fetcher, signal: controller.signal },
+      onLexical,
+    );
+    expect(fetcher).toHaveBeenCalledOnce();
+    expect(onLexical).not.toHaveBeenCalled();
   });
 });
