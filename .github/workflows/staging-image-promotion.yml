@@ -18,10 +18,10 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  API_CANONICAL: ghcr.io/heimgewebe/commonthing-api
-  WEB_CANONICAL: ghcr.io/heimgewebe/commonthing-web
-  API_LEGACY: ghcr.io/heimgewebe/weltgewebe-api
-  WEB_LEGACY: ghcr.io/heimgewebe/weltgewebe-web
+  API_CANONICAL: ghcr.io/alexdermohr/commonthing-api
+  WEB_CANONICAL: ghcr.io/alexdermohr/commonthing-web
+  API_LEGACY: ghcr.io/alexdermohr/weltgewebe-api
+  WEB_LEGACY: ghcr.io/alexdermohr/weltgewebe-web
   BUILDX_VERSION: v0.36.1
   BUILDKIT_IMAGE: moby/buildkit@sha256:28a898719c18a33f4e8000685287fa36fd0dd9560c6440227d3a732d79bb41d8
 

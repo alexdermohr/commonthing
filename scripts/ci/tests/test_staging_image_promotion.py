@@ -259,8 +259,8 @@ class StagingImagePromotionWorkflowTests(unittest.TestCase):
         self.assertEqual(
             contract["required_images"],
             [
-                "ghcr.io/heimgewebe/commonthing-api",
-                "ghcr.io/heimgewebe/commonthing-web",
+                "ghcr.io/alexdermohr/commonthing-api",
+                "ghcr.io/alexdermohr/commonthing-web",
             ],
         )
 

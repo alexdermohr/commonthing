@@ -8,9 +8,9 @@ patches:
   - path: config-map-patch.yaml
   - path: deployment-patch.yaml
 images:
-  - name: ghcr.io/heimgewebe/weltgewebe-api
+  - name: ghcr.io/alexdermohr/weltgewebe-api
     newName: weltgewebe-api
     newTag: local
-  - name: ghcr.io/heimgewebe/weltgewebe-web
+  - name: ghcr.io/alexdermohr/weltgewebe-web
     newName: weltgewebe-web
     newTag: local

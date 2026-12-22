@@ -6,6 +6,6 @@ resources:
   - namespace.yaml
   - job.yaml
 images:
-  - name: ghcr.io/heimgewebe/weltgewebe-api
+  - name: ghcr.io/alexdermohr/weltgewebe-api
     newName: weltgewebe-api
     newTag: local

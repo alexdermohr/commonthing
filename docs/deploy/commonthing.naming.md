@@ -44,7 +44,8 @@ Namen Weltgewebe eingeführt.
 | API-Binary | `commonthing-api` | `weltgewebe-api` nur als Migrationskompatibilität |
 | Env-Präfix | `COMMONTHING_*` | `WELTGEWEBE_*` nur als gemessener Legacy-Fallback |
 | Build-Header | `X-CommonThing-*` | `X-Weltgewebe-*` nur als Übergangsheader |
-| Repository | `heimgewebe/commonthing` | `heimgewebe/weltgewebe` nur als GitHub-Redirect und historische Referenz |
+| Repository | `alexdermohr/commonthing` | `heimgewebe/commonthing` und `heimgewebe/weltgewebe` nur als GitHub-Redirect und historische Referenz |
+| Container-Images | `ghcr.io/alexdermohr/commonthing-*` | `ghcr.io/heimgewebe/*` nur für vor dem Umzug veröffentlichte Images und den OCI-Proof-Mirror (siehe 5) |
 | Betriebsnamen | `commonthing-*` | `weltgewebe-*` bis zur jeweiligen Unit-/Pfad-Migration |
 | interne Domains | `*.commonthing.home.arpa` als reservierter Namespace; derzeit kein aktiver Service-Layer | `*.weltgewebe.home.arpa` nur historisch/Legacy, ohne aktive Produkt-DNS-Zuordnung |
 | Schema-`$id` | noch nicht festgelegt; wird mit der ersten neuen Contract-Version bestimmt | `https://weltgewebe.org/...` und `https://weltgewebe.net/contracts/...` bleiben für bestehende Contract-Versionen stabil |
@@ -155,7 +156,23 @@ separat über DNS-, TLS-, Deployment- und Runtime-Readback zu belegen.
 Betriebsidentitäten sind ausdrücklich **Übergangsverträge**, nicht der gewünschte
 Endzustand.
 
-Seit dem kontrollierten Repository-Rename am 1. September 2026 ist `heimgewebe/commonthing` die kanonische GitHub-Repository-Identität. `heimgewebe/weltgewebe` bleibt ausschließlich als GitHub-Redirect und historische Referenz erhalten; der alte Slug darf nicht für ein neues Repository wiederverwendet werden.
+Der kontrollierte Repository-Rename am 1. September 2026 führte von
+`heimgewebe/weltgewebe` zu `heimgewebe/commonthing`. Seit dem am 22. Dezember 2026
+gemeldeten Umzug zum Konto `alexdermohr` ist `alexdermohr/commonthing` die kanonische
+GitHub-Repository-Identität. Beide früheren Slugs bleiben ausschließlich als
+GitHub-Redirect und historische Referenz erhalten; sie dürfen nicht für ein neues
+Repository wiederverwendet werden.
+
+GHCR-Pakete ziehen mit einem Repository nicht um. Neue API- und Web-Images werden
+deshalb unter `ghcr.io/alexdermohr` veröffentlicht; ihre Existenz ist erst nach
+einem erfolgreichen Lauf von `staging-image-promotion.yml` belegt. Zwei Stellen
+nennen bewusst weiter den alten Eigentümer:
+
+- Der private OCI-Proof-Mirror `ghcr.io/heimgewebe/weltgewebe-proof-oci` samt Seed,
+  Lock und Prüfcode. Das Lock ist Publikationsevidenz und wird nur durch einen
+  Publisher-Lauf neu erzeugt, nicht von Hand umgeschrieben.
+- `architecture/semantic-search.md`, weil der Dateihash im Beleg
+  `contracts/search/examples/hybrid-ranking-core.heim-pc.json` gebunden ist.
 
 Der DNS-Schritt vom 20. September 2026 hatte `commonthing.home.arpa`,
 `api.commonthing.home.arpa` sowie die beiden Legacy-Namen
