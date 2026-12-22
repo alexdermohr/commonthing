@@ -132,3 +132,35 @@ test("a proposal API failure is not presented as an empty list", async ({
     page.getByText("Für diese Ansicht liegen keine Anträge vor."),
   ).toHaveCount(0);
 });
+
+test("refreshing proposals stays beside the heading, not among the filters", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockApiResponses(page, { auth: { authenticated: false } });
+  await page.route("**/api/proposals**", async (route: Route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: "[]",
+    });
+  });
+
+  await page.goto("/antraege");
+
+  const heading = page.locator("#proposal-list-heading");
+  const refresh = page.getByRole("button", { name: "Aktualisieren" });
+  const filters = page.getByRole("navigation", {
+    name: "Governance-Ereignisse filtern",
+  });
+  await expect(refresh).toBeEnabled();
+  const headingBox = (await heading.boundingBox())!;
+  const refreshBox = (await refresh.boundingBox())!;
+  const filtersBox = (await filters.boundingBox())!;
+
+  // Same row as the heading, to its right, and fully above the filter chips.
+  expect(refreshBox.x).toBeGreaterThan(headingBox.x + headingBox.width);
+  expect(refreshBox.y).toBeLessThan(headingBox.y + headingBox.height);
+  expect(refreshBox.y + refreshBox.height).toBeLessThanOrEqual(filtersBox.y);
+  expect(refreshBox.x + refreshBox.width).toBeLessThanOrEqual(390);
+});
