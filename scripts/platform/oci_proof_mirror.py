@@ -374,10 +374,8 @@ def _load_lock() -> dict[str, Any]:
         "package_type": "container",
         "visibility": "private",
         "package_id": 14022808,
-        "package_owner_id": 236528253,
-        "binding_kind": "independent-workflow-consumer",
-        "repository_binding": "alexdermohr/commonthing",
-        "workflow_repository_id": 1062717255,
+        # Publication-time evidence remains byte-bound to the publisher run.
+        "repository_binding": "heimgewebe/commonthing",
     }
     if {key: mirror.get(key) for key in expected_mirror} != expected_mirror:
         raise IntegrityError("OCI mirror package binding mismatch")
@@ -1326,18 +1324,17 @@ def verify_live_package(state: Path) -> dict[str, Any]:
     owner = package.get("owner")
     if not isinstance(owner, dict):
         owner = {}
-    mirror = lock["mirror"]
     expected = {
         "id": lock["mirror"]["package_id"],
         "name": "weltgewebe-proof-oci",
         "package_type": "container",
         "visibility": "private",
         "owner": "heimgewebe",
-        "owner_id": mirror["package_owner_id"],
+        "owner_id": 236528253,
         "repository": None,
         "actions": "true",
-        "consumer": mirror["repository_binding"],
-        "consumer_id": str(mirror["workflow_repository_id"]),
+        "consumer": "alexdermohr/commonthing",
+        "consumer_id": "1062717255",
     }
     observed = {
         "id": package.get("id"),

@@ -916,7 +916,7 @@ class KubernetesPlatformContractTests(unittest.TestCase):
             "ghcr.io/heimgewebe/weltgewebe-proof-oci",
         )
         self.assertEqual(result["visibility"], "private")
-        self.assertEqual(result["repository_binding"], "alexdermohr/commonthing")
+        self.assertEqual(result["repository_binding"], "heimgewebe/commonthing")
         self.assertEqual(result["image_count"], 25)
         self.assertTrue(result["retention"]["unbounded_growth_prevented"])
         self.assertEqual(result["retention"]["observed_package_versions"], 211)

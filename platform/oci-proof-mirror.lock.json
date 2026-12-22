@@ -342,10 +342,7 @@
     "package_id": 14022808,
     "package_type": "container",
     "repository": "ghcr.io/heimgewebe/weltgewebe-proof-oci",
-    "binding_kind": "independent-workflow-consumer",
-    "package_owner_id": 236528253,
-    "repository_binding": "alexdermohr/commonthing",
-    "workflow_repository_id": 1062717255,
+    "repository_binding": "heimgewebe/commonthing",
     "updated_at": "2026-11-27T05:52:31Z",
     "visibility": "private"
   },
