@@ -186,11 +186,11 @@ def _assert_oci_proof_mirror() -> None:
         raise ContractError(f"OCI proof mirror contract failed: {error}") from error
     expected = {
         "status": "pass",
-        "owner": "heimgewebe/weltgewebe",
-        "source_kind": "private-ghcr-digest-mirror",
-        "mirror_repository": "ghcr.io/heimgewebe/weltgewebe-proof-oci",
-        "visibility": "private",
-        "repository_binding": "heimgewebe/commonthing",
+        "owner": "alexdermohr/commonthing",
+        "source_kind": "public-ghcr-digest-mirror",
+        "mirror_repository": "ghcr.io/alexdermohr/commonthing-proof-oci",
+        "visibility": "public",
+        "repository_binding": "alexdermohr/commonthing",
         "image_count": 25,
     }
     observed = {key: result.get(key) for key in expected}

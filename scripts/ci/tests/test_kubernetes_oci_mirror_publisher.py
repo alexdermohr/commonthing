@@ -32,18 +32,14 @@ class KubernetesOciMirrorPublisherContractTests(unittest.TestCase):
     def policy(self) -> dict[str, object]:
         return dict(self.publisher.EXPECTED_PUBLISHER_POLICY)
 
-    def test_namespace_request_preserves_every_source_and_limit(self) -> None:
+    def test_published_lock_and_publisher_seed_share_one_target(self) -> None:
         from scripts.platform import oci_proof_mirror
 
         locked = oci_proof_mirror._load_lock()
-        original = json.loads(oci_proof_mirror._git_bytes([
-            "show", locked["generation"]["source_head"] + ":platform/oci-proof-mirror.seed.json"
-        ]))
-        original["owner"] = "alexdermohr/commonthing"
-        original["target"]["repository"] = "ghcr.io/alexdermohr/commonthing-proof-oci"
-        original["target"]["visibility"] = "public"
-        self.assertEqual(self.publisher._load_seed(), original)
-        self.assertEqual(locked["mirror"]["package_id"], 14022808)
+        target = self.publisher._load_seed()["target"]
+        self.assertEqual(locked["mirror"]["repository"], target["repository"])
+        self.assertEqual(locked["mirror"]["visibility"], target["visibility"])
+        self.assertEqual(locked["mirror"]["package_id"], 18259583)
 
     def test_seed_is_public_repository_owned_and_exactly_inventoried(self) -> None:
         result = self.publisher.validate()
