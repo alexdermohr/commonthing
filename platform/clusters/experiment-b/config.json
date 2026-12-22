@@ -46,7 +46,7 @@
   },
   "flux": {
     "version": "2.9.2",
-    "source_url": "https://github.com/heimgewebe/commonthing",
+    "source_url": "https://github.com/alexdermohr/commonthing",
     "source_name": "commonthing-experiment-b"
   },
   "external_secrets": {

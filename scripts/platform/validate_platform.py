@@ -376,7 +376,7 @@ def _assert_migration_job() -> None:
 def _assert_flux_chain() -> None:
     cluster = PLATFORM / "clusters/local"
     source = next(_documents(cluster / "source.yaml"))
-    if source.get("kind") != "GitRepository" or source["spec"].get("url") != "https://github.com/heimgewebe/commonthing":
+    if source.get("kind") != "GitRepository" or source["spec"].get("url") != "https://github.com/alexdermohr/commonthing":
         raise ContractError("local Flux source is not the canonical repository")
     expected = {
         "local-data.yaml": [],

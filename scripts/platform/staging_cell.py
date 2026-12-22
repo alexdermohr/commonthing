@@ -75,7 +75,7 @@ APP_DEPLOYMENTS = {
     "api": (APP_NAMESPACE, "commonthing-api"),
     "web": (APP_NAMESPACE, "commonthing-web"),
 }
-PUBLIC_REPOSITORY = "https://github.com/heimgewebe/commonthing"
+PUBLIC_REPOSITORY = "https://github.com/alexdermohr/commonthing"
 SECRET_SOURCE_ANNOTATION = "commonthing.net/external-secret-source-sha256"
 REGISTRY_SOURCE_ANNOTATION = "commonthing.net/registry-secret-source-sha256"
 DATA_KUSTOMIZATION_TIMEOUT = "8m"
@@ -2450,7 +2450,7 @@ def load_promotion_receipt(root: Path, commit: str) -> dict[str, Any]:
         "status": "pass",
         "scope": "staging-only",
         "source_commit": commit,
-        "repository": "heimgewebe/commonthing",
+        "repository": "alexdermohr/commonthing",
         "image_identity": "digest-authoritative",
         "production_activation": False,
     }
