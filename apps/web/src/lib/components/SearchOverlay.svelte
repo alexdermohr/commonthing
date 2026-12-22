@@ -74,8 +74,15 @@
   });
   $effect.pre(() => {
     if (filteredResults !== previousResults) {
+      // Later results must not drop a keyboard selection made meanwhile.
+      const active = previousResults?.[activeIndex];
+      const index = active
+        ? filteredResults.findIndex(
+            (item) => item.id === active.id && item.type === active.type,
+          )
+        : -1;
+      activeIndex = showAll || index < 6 ? index : -1;
       previousResults = filteredResults;
-      activeIndex = -1;
       if (filteredResults.length <= 6) showAll = false;
     }
   });
@@ -200,7 +207,7 @@
     role="dialog"
     aria-label="Finden"
     aria-modal="false"
-    aria-busy={searchStatus === "loading"}
+    aria-busy={searchStatus === "loading" || searchStatus === "refining"}
   >
     <div class="search-box">
       <svg
@@ -251,6 +258,10 @@
     {#if hasQuery && searchStatus === "loading"}
       <div class="search-status" role="status" aria-live="polite">
         Suche läuft …
+      </div>
+    {:else if hasQuery && searchStatus === "refining"}
+      <div class="search-status" role="status" aria-live="polite">
+        Sinnverwandte Treffer werden gesucht …
       </div>
     {/if}
     {#if hasQuery && ["invalid", "rate_limited", "unavailable", "error"].includes(searchStatus)}

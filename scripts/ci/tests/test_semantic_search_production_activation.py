@@ -249,7 +249,11 @@ def test_projection_privacy_contract_is_generation_bound() -> None:
     assert "n.search_visibility = 'public'" in repository
     assert "n.search_visibility = 'private'" in repository
     assert "n.payload::text AS payload," in repository
-    assert "scored.search_visibility" in repository
+    # The node load re-checks authorization and returns the canonical visibility,
+    # never a value copied into the ranking.
+    node_load = repository.split("const AUTHORIZED_NODES_SQL", 1)[1].split(";", 1)[0]
+    assert "authorized_projections!(" in node_load
+    assert "n.search_visibility" in node_load
     assert "InvalidVisibility" in repository
     assert "unwrap_or_default()" not in repository.split("search_visibility_raw", 1)[1]
     assert "n.payload ->> 'search_visibility'" not in repository

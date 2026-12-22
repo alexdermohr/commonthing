@@ -7,13 +7,14 @@ use std::{
 
 use async_trait::async_trait;
 use sha2::{Digest, Sha256};
-use tokio::sync::Semaphore;
+use tokio::sync::{Semaphore, SemaphorePermit};
 
 use axum::{
     http::{header, HeaderValue, StatusCode},
     response::{IntoResponse, Response},
 };
 use serde::{Deserialize, Serialize};
+use sqlx::PgPool;
 
 use crate::{
     config::DomainReadSource,
@@ -24,20 +25,20 @@ use crate::{
     routes::nodes::Node,
     search::{
         ranking::{
-            rank_hybrid, SearchQuery, DEFAULT_SEMANTIC_MINIMUM_COSINE,
+            rank_hybrid, RankedNode, SearchQuery, DEFAULT_SEMANTIC_MINIMUM_COSINE,
             DEFAULT_SEMANTIC_MINIMUM_MARGIN,
         },
         repository::{
-            fetch_active_search_generation, fetch_postgres_candidates_for_generation,
-            fetch_postgres_lexical_top_for_generation, ActiveSearchGeneration, SearchFilters,
-            SearchRepositoryError,
+            fetch_active_search_generation, fetch_authorized_nodes, fetch_semantic_shortlist,
+            rank_lexical_candidates, ActiveSearchGeneration, SearchFilters, SearchRepositoryError,
+            MAX_AUTHORIZED_CANDIDATES,
         },
         worker::{
             EmbeddingProvider, EmbeddingProviderError, GenerationSpec, OllamaEmbeddingProvider,
             DOCUMENT_REVISION, NORMALIZATION_REVISION, RANKING_REVISION,
         },
     },
-    state::ApiState,
+    state::{postgres_domain_connection_budget, ApiState},
     telemetry::SearchRequestOutcome,
 };
 
@@ -83,6 +84,33 @@ const MAX_IN_FLIGHT_QUERY_EMBEDDINGS: usize = 2;
 // per-I/O deadlines do not bound the total embedding cost or tail latency.
 // Expiry remains a lexical fallback; no DB connection or privacy lock is held.
 const QUERY_EMBEDDING_TIMEOUT: Duration = Duration::from_secs(8);
+
+/// Rankings in flight per API process. Ranking scans the whole authorized
+/// corpus and occupies one pooled connection while it runs, so its share of the
+/// small pool is capped; fenced reads and domain writes keep the rest.
+const MAX_IN_FLIGHT_RANKINGS: usize = 2;
+const RANKING_ADMISSION_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// Holds a ranking slot plus its unit of the shared connection budget.
+struct RankingAdmission {
+    _slot: SemaphorePermit<'static>,
+    _connection: SemaphorePermit<'static>,
+}
+
+async fn acquire_ranking_admission() -> Result<RankingAdmission, SearchError> {
+    static RANKINGS: Semaphore = Semaphore::const_new(MAX_IN_FLIGHT_RANKINGS);
+    tokio::time::timeout(RANKING_ADMISSION_TIMEOUT, async {
+        let slot = RANKINGS.acquire().await?;
+        let connection = postgres_domain_connection_budget().acquire().await?;
+        Ok::<_, tokio::sync::AcquireError>(RankingAdmission {
+            _slot: slot,
+            _connection: connection,
+        })
+    })
+    .await
+    .map_err(|_| SearchError::Unavailable)?
+    .map_err(|_| SearchError::Unavailable)
+}
 
 fn runtime_query_embedding_permits() -> Arc<Semaphore> {
     static PERMITS: OnceLock<Arc<Semaphore>> = OnceLock::new();
@@ -169,14 +197,24 @@ pub struct SearchQueryParams {
     pub limit: Option<usize>,
     /// Reserved for a future measured pagination contract; T006 v1 accepts only 0.
     pub offset: Option<usize>,
+    /// `lexical` answers from PostgreSQL alone, without waiting for the query
+    /// embedding. Omitted, the search is hybrid.
+    pub stage: Option<SearchStage>,
 }
 
-/// Bounded search result mode. The serialized HTTP/JSON wire format keeps the
-/// pre-existing snake_case strings, so this does not change the wire contract.
+#[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SearchStage {
+    Lexical,
+}
+
+/// Bounded search result mode. `Lexical` only answers an explicit
+/// `stage=lexical` request; it is complete for that stage, not a degradation.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum SearchMode {
     Hybrid,
+    Lexical,
     LexicalFallback,
 }
 
@@ -184,6 +222,7 @@ impl From<SearchMode> for SearchRequestOutcome {
     fn from(mode: SearchMode) -> Self {
         match mode {
             SearchMode::Hybrid => Self::Hybrid,
+            SearchMode::Lexical => Self::Lexical,
             SearchMode::LexicalFallback => Self::LexicalFallback,
         }
     }
@@ -213,6 +252,12 @@ pub enum SearchError {
     Internal,
     #[error("search rate limit exceeded")]
     RateLimited { retry_after_secs: u64 },
+}
+
+impl From<SearchRepositoryError> for SearchError {
+    fn from(_: SearchRepositoryError) -> Self {
+        Self::Internal
+    }
 }
 
 impl IntoResponse for SearchError {
@@ -408,8 +453,7 @@ async fn execute_search_inner<'a>(
     };
 
     // Resolve and validate the tiny generation contract before asking the local
-    // provider whether semantic vectors are needed. This keeps lexical fallback
-    // from transferring megabytes of embeddings that it never reads.
+    // provider for a query embedding of that generation.
     let generation_started = Instant::now();
     let generation_result = fetch_active_search_generation(pool).await;
     let generation_elapsed = generation_started.elapsed();
@@ -435,32 +479,62 @@ async fn execute_search_inner<'a>(
         return Err(error);
     }
 
-    let provider = match provider_override {
-        Some(provider) => provider,
-        None => match runtime_provider(&generation) {
-            Ok(provider) => provider,
-            Err(error) => {
-                state
-                    .metrics
-                    .observe_search_repository_duration(generation_elapsed);
-                return Err(error);
-            }
-        },
+    // `None` means the caller asked for the lexical stage only.
+    let provider_result = if params.stage == Some(SearchStage::Lexical) {
+        None
+    } else {
+        let provider = match provider_override {
+            Some(provider) => provider,
+            None => match runtime_provider(&generation) {
+                Ok(provider) => provider,
+                Err(error) => {
+                    state
+                        .metrics
+                        .observe_search_repository_duration(generation_elapsed);
+                    return Err(error);
+                }
+            },
+        };
+        let provider_started = Instant::now();
+        let result = provider
+            .embed(&query.embedding_text(), generation.dimension as usize)
+            .await;
+        state
+            .metrics
+            .observe_search_provider_duration(provider_started.elapsed());
+        Some(result)
     };
 
-    let query_embedding_text = query.embedding_text();
-    let provider_started = Instant::now();
-    let provider_result = provider
-        .embed(&query_embedding_text, generation.dimension as usize)
-        .await;
-    state
-        .metrics
-        .observe_search_provider_duration(provider_started.elapsed());
+    // Rank before taking the privacy fence. The fence blocks domain writes, and
+    // ranking time grows with the corpus. Ranking applies the authorization
+    // rule itself and yields node ids only.
+    let admission = acquire_ranking_admission().await?;
+    let ranking_started = Instant::now();
+    let ranking = rank_candidates(
+        pool,
+        &generation,
+        &query,
+        &filters,
+        auth,
+        provider_result,
+        limit,
+    )
+    .await;
+    let ranking_elapsed = ranking_started.elapsed();
+    drop(admission);
+    let ranking = match ranking {
+        Ok(ranking) => ranking,
+        Err(error) => {
+            state
+                .metrics
+                .observe_search_repository_duration(generation_elapsed + ranking_elapsed);
+            return Err(error);
+        }
+    };
 
-    // Never reserve pooled connections or hold the global visibility row
-    // lock during provider I/O. It may take multiple 10-second HTTP attempts.
-    // Re-check both the domain generation and AuthContext under the fence
-    // before selecting candidates, then hold through JSON serialization.
+    // Re-check the domain generation and AuthContext under the fence, load the
+    // ranked rows through the same authorization rule, then hold the fence
+    // through JSON serialization.
     let privacy_fence = if fence_for_http {
         match acquire_search_privacy_fence(state, Some(auth.clone())).await {
             Ok(Some(fence)) => Some(fence),
@@ -474,112 +548,93 @@ async fn execute_search_inner<'a>(
         None
     };
 
-    let candidate_started = Instant::now();
-    let candidate_result = fetch_postgres_candidates_for_generation(
-        pool,
-        &generation,
-        &query.raw,
-        &filters,
-        auth,
-        provider_result.is_ok(),
-        Some(limit),
-    )
-    .await;
+    let load_started = Instant::now();
+    let items = fetch_authorized_nodes(pool, &generation, &ranking.ranked, &filters, auth).await;
+    state.metrics.observe_search_repository_duration(
+        generation_elapsed + ranking_elapsed + load_started.elapsed(),
+    );
+    let items = items?;
     state
         .metrics
-        .observe_search_repository_duration(generation_elapsed + candidate_started.elapsed());
-    let mut candidate_set_overflowed = false;
-    let candidate_set = match candidate_result {
-        Ok(candidate_set) => candidate_set,
-        Err(SearchRepositoryError::CandidateSetTooLarge) => {
-            state.metrics.search_candidate_set_overflow();
-            // A provider contract violation stays an error, overflow or not.
-            if matches!(&provider_result, Err(error) if !matches!(error, EmbeddingProviderError::Unavailable))
-            {
-                if let Err(error) = provider_result {
-                    return Err(SearchError::ProviderContractError(error));
-                }
-            }
-            // Too many authorized candidates to transfer with vectors. Answer
-            // with the database's lexical top-10 instead of failing the whole
-            // search; the same authorization and privacy fence apply.
-            candidate_set_overflowed = true;
-            match fetch_postgres_lexical_top_for_generation(
-                pool,
-                &generation,
-                &query.raw,
-                &filters,
-                auth,
-            )
-            .await
-            {
-                Ok(candidate_set) => candidate_set,
-                Err(SearchRepositoryError::CandidateSetTooLarge) => {
-                    return Err(SearchError::Unavailable);
-                }
-                Err(_) => return Err(SearchError::Internal),
-            }
-        }
-        Err(SearchRepositoryError::Database(_))
-        | Err(SearchRepositoryError::Json(_))
-        | Err(SearchRepositoryError::InvalidVisibility(_)) => {
-            return Err(SearchError::Internal);
-        }
-    };
-
-    let lexical_ranked = candidate_set
-        .candidates
-        .iter()
-        .filter(|candidate| candidate.rank_class != u8::MAX)
-        .cloned()
-        .collect::<Vec<_>>();
-
-    state
-        .metrics
-        .observe_search_candidate_counts(candidate_set.candidates.len(), lexical_ranked.len());
-
-    let (ranked, mode, fallback_reason) = match provider_result {
-        _ if candidate_set_overflowed => (
-            lexical_ranked,
-            SearchMode::LexicalFallback,
-            Some("candidate_set_overflow".to_string()),
-        ),
-        Ok(query_vector) => (
-            rank_hybrid(
-                Some(&query_vector),
-                lexical_ranked,
-                &candidate_set.candidates,
-                DEFAULT_SEMANTIC_MINIMUM_COSINE,
-                DEFAULT_SEMANTIC_MINIMUM_MARGIN,
-            ),
-            SearchMode::Hybrid,
-            None,
-        ),
-        Err(EmbeddingProviderError::Unavailable) => (
-            lexical_ranked,
-            SearchMode::LexicalFallback,
-            Some("provider_unavailable".to_string()),
-        ),
-        Err(error) => return Err(SearchError::ProviderContractError(error)),
-    };
-
-    let items = ranked
-        .into_iter()
-        .skip(offset)
-        .take(limit)
-        .map(|candidate| candidate.node)
-        .collect();
+        .observe_search_candidate_counts(ranking.candidate_count, ranking.lexical_count);
 
     Ok((
         SearchResponse {
             items,
-            mode,
-            fallback_reason,
-            generation_id: candidate_set.generation.generation_id,
+            mode: ranking.mode,
+            fallback_reason: ranking.fallback_reason,
+            generation_id: generation.generation_id,
             offset,
         },
         privacy_fence,
     ))
+}
+
+struct Ranking {
+    ranked: Vec<RankedNode>,
+    /// Lexical hits plus the semantic shortlist.
+    candidate_count: usize,
+    lexical_count: usize,
+    mode: SearchMode,
+    fallback_reason: Option<String>,
+}
+
+async fn rank_candidates(
+    pool: &PgPool,
+    generation: &ActiveSearchGeneration,
+    query: &SearchQuery,
+    filters: &SearchFilters,
+    auth: &AuthContext,
+    provider_result: Option<Result<Vec<f64>, EmbeddingProviderError>>,
+    limit: usize,
+) -> Result<Ranking, SearchError> {
+    let (query_vector, mode, fallback_reason) = match provider_result {
+        None => (None, SearchMode::Lexical, None),
+        Some(Ok(query_vector)) => (Some(query_vector), SearchMode::Hybrid, None),
+        Some(Err(EmbeddingProviderError::Unavailable)) => (
+            None,
+            SearchMode::LexicalFallback,
+            Some("provider_unavailable".to_string()),
+        ),
+        Some(Err(error)) => return Err(SearchError::ProviderContractError(error)),
+    };
+
+    let lexical = rank_lexical_candidates(pool, generation, &query.raw, filters, auth).await?;
+    let lexical_count = lexical.len();
+
+    // A semantic hit is only ever appended behind the lexical ones, so it is
+    // invisible once those fill the requested window.
+    let shortlist = match &query_vector {
+        Some(query_vector) if lexical_count < limit => {
+            fetch_semantic_shortlist(
+                pool,
+                generation,
+                query_vector,
+                &lexical,
+                filters,
+                auth,
+                MAX_AUTHORIZED_CANDIDATES - lexical_count,
+            )
+            .await?
+        }
+        _ => Vec::new(),
+    };
+
+    let mut ranked = rank_hybrid(
+        query_vector.as_deref(),
+        lexical,
+        &shortlist,
+        DEFAULT_SEMANTIC_MINIMUM_COSINE,
+        DEFAULT_SEMANTIC_MINIMUM_MARGIN,
+    );
+    ranked.truncate(limit);
+    Ok(Ranking {
+        ranked,
+        candidate_count: lexical_count + shortlist.len(),
+        lexical_count,
+        mode,
+        fallback_reason,
+    })
 }
 
 #[cfg(test)]
@@ -988,6 +1043,5 @@ mod tests {
             "the early unavailable path must return before an embedding provider is ever called"
         );
         assert!(rendered.contains("search_authorized_candidates_count 0"));
-        assert!(rendered.contains("search_candidate_set_overflow_total 0"));
     }
 }

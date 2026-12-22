@@ -99,7 +99,8 @@ By default, dev-login is restricted to requests originating from **localhost**.
   `GET /nodes/search`, separate from the login limits. Unset or `0` disables a window. Counted in memory per API
   process (never in PostgreSQL, so a flood does not become one counter write per request). Exceeded requests get
   `429 search_rate_limited` with `Retry-After`. Like the `AUTH_RL_IP_*` limits, they require `AUTH_TRUSTED_PROXIES`.
-  The VPS and prod overrides set `120` / `1200`.
+  The VPS and prod overrides set `120` / `1200`. `stage=lexical` requests count against a second budget of the same
+  size, because the web app sends that stage first and the hybrid search after it.
 
 ## Observability
 

@@ -2,6 +2,8 @@
 //!
 //! Run with `T005_DATABASE_URL`; it never starts the API or exposes search.
 
+#[path = "support/search.rs"]
+mod search_support;
 mod support;
 
 use std::{
@@ -13,6 +15,7 @@ use std::{
 };
 
 use async_trait::async_trait;
+use search_support::visible_candidates;
 use sqlx::{postgres::PgPoolOptions, PgPool};
 use tokio::{
     sync::{Barrier, Notify},
@@ -26,11 +29,10 @@ use weltgewebe_api::{
     },
     middleware::auth::AuthContext,
     search::{
-        execute_search, fetch_postgres_candidates, fetch_postgres_candidates_for_generation,
-        EmbeddingProvider, EmbeddingProviderError, GenerationSpec, OllamaEmbeddingProvider,
-        ProcessOutcome, ProjectionWorker, SearchError, SearchFilters, SearchMode,
-        SearchQueryParams, SearchRepositoryError, DOCUMENT_REVISION, MAX_AUTHORIZED_CANDIDATES,
-        NORMALIZATION_REVISION, RANKING_REVISION,
+        execute_search, fetch_active_search_generation, rank_lexical_candidates, EmbeddingProvider,
+        EmbeddingProviderError, GenerationSpec, OllamaEmbeddingProvider, ProcessOutcome,
+        ProjectionWorker, SearchError, SearchFilters, SearchMode, SearchQueryParams, SearchStage,
+        DOCUMENT_REVISION, MAX_AUTHORIZED_CANDIDATES, NORMALIZATION_REVISION, RANKING_REVISION,
     },
     state::ApiState,
     telemetry::{BuildInfo, Metrics},
@@ -109,6 +111,24 @@ fn search_requests_total_for_outcome(metrics: &Metrics, outcome: &str) -> u64 {
                 .unwrap_or_else(|_| panic!("non-numeric search_requests_total value: {value:?}"))
         })
         .unwrap_or(0)
+}
+
+/// Sums of all candidates and of the lexical ones; the difference is the number
+/// of embeddings the searches so far read from PostgreSQL.
+fn candidate_metric_sums(metrics: &Metrics) -> (f64, f64) {
+    let rendered =
+        String::from_utf8(metrics.render().expect("render metrics")).expect("utf8 metrics");
+    let sum = |name: &str| {
+        rendered
+            .lines()
+            .find_map(|line| line.strip_prefix(name))
+            .and_then(|value| value.trim().parse::<f64>().ok())
+            .unwrap_or_else(|| panic!("missing metric {name}"))
+    };
+    (
+        sum("search_authorized_candidates_sum "),
+        sum("search_lexical_candidates_sum "),
+    )
 }
 
 struct FakeProvider {
@@ -2336,13 +2356,12 @@ async fn t006_search_api_against_postgres_projections() {
     };
 
     let bounded_candidates =
-        fetch_postgres_candidates(&pool, "Fahrrad", &SearchFilters::default(), &anonymous)
+        visible_candidates(&pool, "Fahrrad", &SearchFilters::default(), &anonymous)
             .await
             .expect("fetch T006 bounded candidates")
             .expect("active T006 generation");
     assert_eq!(
         bounded_candidates
-            .candidates
             .iter()
             .filter(|candidate| candidate.rank_class != u8::MAX)
             .count(),
@@ -2352,7 +2371,6 @@ async fn t006_search_api_against_postgres_projections() {
 
     assert!(
         bounded_candidates
-            .candidates
             .iter()
             .any(|candidate| candidate.embedding.is_some()),
         "the compatibility repository path must still expose semantic vectors"
@@ -2362,17 +2380,16 @@ async fn t006_search_api_against_postgres_projections() {
     // nor `_` may turn every title into a prefix match.
     for wildcard_query in ["%", "_"] {
         let wildcard_candidates =
-            fetch_postgres_candidates(&pool, wildcard_query, &SearchFilters::default(), &anonymous)
+            visible_candidates(&pool, wildcard_query, &SearchFilters::default(), &anonymous)
                 .await
                 .expect("fetch wildcard candidates")
                 .expect("active T006 generation");
         assert!(
-            !wildcard_candidates.candidates.is_empty(),
+            !wildcard_candidates.is_empty(),
             "authorized candidates still load for {wildcard_query:?}"
         );
         assert!(
             wildcard_candidates
-                .candidates
                 .iter()
                 .all(|candidate| candidate.rank_class == u8::MAX),
             "query {wildcard_query:?} must not rank titles as literal prefix matches"
@@ -2389,12 +2406,11 @@ async fn t006_search_api_against_postgres_projections() {
         ("PrefixMix%_\\", "t006-literal-mixed"),
     ] {
         let candidates =
-            fetch_postgres_candidates(&pool, literal_prefix, &SearchFilters::default(), &anonymous)
+            visible_candidates(&pool, literal_prefix, &SearchFilters::default(), &anonymous)
                 .await
                 .expect("fetch literal title-prefix candidates")
                 .expect("active T006 generation");
         let prefix_ids = candidates
-            .candidates
             .iter()
             .filter(|candidate| candidate.rank_class == 2)
             .map(|candidate| candidate.node.id.as_str())
@@ -2407,13 +2423,11 @@ async fn t006_search_api_against_postgres_projections() {
     }
 
     // Ordinary prefixes still match both titles, without changing rank class.
-    let ordinary =
-        fetch_postgres_candidates(&pool, "PrefixPct", &SearchFilters::default(), &anonymous)
-            .await
-            .expect("fetch ordinary title-prefix candidates")
-            .expect("active T006 generation");
+    let ordinary = visible_candidates(&pool, "PrefixPct", &SearchFilters::default(), &anonymous)
+        .await
+        .expect("fetch ordinary title-prefix candidates")
+        .expect("active T006 generation");
     let mut ordinary_ids = ordinary
-        .candidates
         .iter()
         .filter(|candidate| candidate.rank_class == 2)
         .map(|candidate| candidate.node.id.as_str())
@@ -2424,117 +2438,37 @@ async fn t006_search_api_against_postgres_projections() {
         vec!["t006-literal-percent", "t006-literal-percent-decoy"]
     );
 
-    let saturated_window = fetch_postgres_candidates_for_generation(
-        &pool,
-        &bounded_candidates.generation,
-        "Fahrrad",
-        &SearchFilters::default(),
-        &anonymous,
-        true,
-        Some(5),
-    )
-    .await
-    .expect("fetch saturated visible-window candidates");
-    assert_eq!(
-        saturated_window
-            .candidates
-            .iter()
-            .filter(|candidate| candidate.rank_class != u8::MAX)
-            .count(),
-        10,
-        "saturated-window optimization must preserve the authoritative lexical prefix"
-    );
-    assert!(
-        saturated_window
-            .candidates
-            .iter()
-            .all(|candidate| candidate.embedding.is_none()),
-        "semantic vectors must stay in PostgreSQL when lexical results already fill limit=5"
-    );
+    // Vectors stay in PostgreSQL once the lexical prefix fills the requested
+    // window, and are only read while a semantic hit could still become visible.
+    // Ten lexical hits exist, so limit 5 and limit 10 are both full.
+    for (query, limit, expect_vectors) in [
+        ("Fahrrad", 5, false),
+        ("Fahrrad", 10, false),
+        ("voellig fremder begriff", 5, true),
+    ] {
+        let (sum_before, lexical_before) = candidate_metric_sums(&state.metrics);
+        execute_search(
+            &state,
+            &anonymous,
+            SearchQueryParams {
+                q: Some(query.to_string()),
+                limit: Some(limit),
+                ..Default::default()
+            },
+            Some(available_provider()),
+        )
+        .await
+        .expect("search with a bounded window");
+        let (sum_after, lexical_after) = candidate_metric_sums(&state.metrics);
+        let vectors = (sum_after - sum_before) - (lexical_after - lexical_before);
+        assert_eq!(
+            vectors > 0.0,
+            expect_vectors,
+            "{query:?} with limit {limit} read {vectors} vectors"
+        );
+    }
 
-    let boundary_window = fetch_postgres_candidates_for_generation(
-        &pool,
-        &bounded_candidates.generation,
-        "Fahrrad",
-        &SearchFilters::default(),
-        &anonymous,
-        true,
-        Some(10),
-    )
-    .await
-    .expect("fetch exact-boundary visible-window candidates");
-    assert_eq!(
-        boundary_window
-            .candidates
-            .iter()
-            .filter(|candidate| candidate.rank_class != u8::MAX)
-            .count(),
-        10,
-        "boundary proof must use exactly ten lexical candidates"
-    );
-    assert!(
-        boundary_window
-            .candidates
-            .iter()
-            .all(|candidate| candidate.embedding.is_none()),
-        "semantic vectors must stay in PostgreSQL when lexical_count equals the visible limit"
-    );
-    let reference_order = bounded_candidates
-        .candidates
-        .iter()
-        .map(|candidate| {
-            (
-                candidate.node.id.as_str(),
-                candidate.rank_class,
-                candidate.rank_score.to_bits(),
-            )
-        })
-        .collect::<Vec<_>>();
-    let optimized_order = saturated_window
-        .candidates
-        .iter()
-        .map(|candidate| {
-            (
-                candidate.node.id.as_str(),
-                candidate.rank_class,
-                candidate.rank_score.to_bits(),
-            )
-        })
-        .collect::<Vec<_>>();
-    assert_eq!(
-        optimized_order, reference_order,
-        "suppressing invisible embeddings must not change candidate identity or lexical ordering"
-    );
-
-    let unsaturated_window = fetch_postgres_candidates_for_generation(
-        &pool,
-        &bounded_candidates.generation,
-        "voellig fremder begriff",
-        &SearchFilters::default(),
-        &anonymous,
-        true,
-        Some(5),
-    )
-    .await
-    .expect("fetch unsaturated visible-window candidates");
-    assert!(
-        unsaturated_window
-            .candidates
-            .iter()
-            .filter(|candidate| candidate.rank_class != u8::MAX)
-            .count()
-            < 5,
-        "unsaturated proof query must leave room for the semantic append"
-    );
-    assert!(
-        unsaturated_window
-            .candidates
-            .iter()
-            .any(|candidate| candidate.embedding.is_some()),
-        "semantic vectors must remain available while an append can still enter the visible window"
-    );
-
-    let parity_candidates = fetch_postgres_candidates(
+    let parity_candidates = visible_candidates(
         &pool,
         "Spezialbegriff",
         &SearchFilters::default(),
@@ -2544,12 +2478,10 @@ async fn t006_search_api_against_postgres_projections() {
     .expect("fetch T006 ranking-parity candidates")
     .expect("active T006 generation");
     let token_trigram = parity_candidates
-        .candidates
         .iter()
         .find(|candidate| candidate.node.id == "t005-ranking-token-trigram")
         .expect("token+trigram candidate");
     let pure_trigram = parity_candidates
-        .candidates
         .iter()
         .find(|candidate| candidate.node.id == "t005-ranking-pure-trigram")
         .expect("pure trigram candidate");
@@ -2557,11 +2489,9 @@ async fn t006_search_api_against_postgres_projections() {
     assert_eq!(pure_trigram.rank_class, 5);
     assert!(
         parity_candidates
-            .candidates
             .iter()
             .position(|candidate| candidate.node.id == token_trigram.node.id)
             < parity_candidates
-                .candidates
                 .iter()
                 .position(|candidate| candidate.node.id == pure_trigram.node.id),
         "T006 must preserve the verified T003 class ordering"
@@ -2678,7 +2608,7 @@ async fn t006_search_api_against_postgres_projections() {
         .iter()
         .any(|node| node.id == "t005-private-node"));
 
-    let private_owner_candidates = fetch_postgres_candidates(
+    let private_owner_candidates = visible_candidates(
         &pool,
         "Private Fahrrad Werkstatt",
         &SearchFilters::default(),
@@ -2688,7 +2618,6 @@ async fn t006_search_api_against_postgres_projections() {
     .expect("fetch owner private candidates")
     .expect("active generation for owner private candidates");
     let private_candidate = private_owner_candidates
-        .candidates
         .iter()
         .find(|candidate| candidate.node.id == "t005-private-node")
         .expect("private owner lexical candidate");
@@ -2895,82 +2824,82 @@ async fn t006_search_api_against_postgres_projections() {
         .await
         .expect("refresh restored public node");
 
-    // The verified T004 core rejects candidate sets above 1000. T006 mirrors
-    // that bound and fetches only one sentinel row beyond it, preventing an
-    // unbounded transfer of embedding arrays into the API process.
+    // At most MAX_AUTHORIZED_CANDIDATES vectors leave PostgreSQL per search, but
+    // more nodes than that stay semantically searchable: the signature scan
+    // picks which vectors are compared. The only close node sorts last by id, so
+    // it is found because it is close, not because it fits into the bound.
     sqlx::query(
         "INSERT INTO domain_nodes (id, kind, title, lat, lon, created_at, updated_at, payload) \
          SELECT 't006-overflow-' || lpad(value::text, 4, '0'), 'resource', 'Overflow ' || value::text, 0.0, 0.0, NOW(), NOW(), '{}'::jsonb \
            FROM generate_series(1, $1::integer) AS value",
     )
-    .bind((MAX_AUTHORIZED_CANDIDATES + 1) as i32)
+    .bind((MAX_AUTHORIZED_CANDIDATES + 50) as i32)
     .execute(&pool)
     .await
     .expect("insert T006 overflow domain nodes");
     sqlx::query(
         "INSERT INTO search_node_projections (generation_id, node_id, source_version, source_revision, content_sha256, title, tags, searchable_text, language, kind, status, visibility_scopes, semantic_state, embedding) \
-         SELECT $1, v.node_id, v.source_version, v.source_revision, repeat('a', 64), n.title, ARRAY[]::text[], n.title, 'de', n.kind, 'active', ARRAY['public'], 'ready', ARRAY[1.0,-1.0]::double precision[] \
+         SELECT $1, v.node_id, v.source_version, v.source_revision, repeat('a', 64), n.title, ARRAY[]::text[], n.title, 'de', n.kind, 'active', ARRAY['public'], 'ready', \
+                CASE WHEN n.id = $2 THEN ARRAY[1.0,1.0] ELSE ARRAY[1.0,-1.0] END::double precision[] \
            FROM search_node_versions v JOIN domain_nodes n ON n.id=v.node_id WHERE n.id LIKE 't006-overflow-%'",
     )
     .bind(&gen_id)
+    .bind(format!("t006-overflow-{:04}", MAX_AUTHORIZED_CANDIDATES + 50))
     .execute(&pool)
     .await
     .expect("insert T006 overflow projections");
-    let overflow = fetch_postgres_candidates(
-        &pool,
-        "kein lexikalischer treffer",
-        &SearchFilters {
-            kinds: vec!["resource".to_string()],
-            ..Default::default()
-        },
-        &anonymous,
-    )
-    .await;
-    assert!(matches!(
-        overflow,
-        Err(SearchRepositoryError::CandidateSetTooLarge)
-    ));
 
-    let overflow_api = execute_search(
+    let resources = |query: &str, stage| SearchQueryParams {
+        q: Some(query.to_string()),
+        kind: Some("resource".to_string()),
+        stage,
+        ..Default::default()
+    };
+    let (sum_before, _) = candidate_metric_sums(&state.metrics);
+    let large_semantic = execute_search(
         &state,
         &anonymous,
-        SearchQueryParams {
-            q: Some("kein lexikalischer treffer".to_string()),
-            kind: Some("resource".to_string()),
-            ..Default::default()
-        },
-        Some(unavailable_provider()),
-    )
-    .await;
-    // Overflow no longer fails the whole search: the API answers with the
-    // database's lexical top-10 and never transfers the oversized vector set.
-    let overflow_api = overflow_api.expect("overflow answers lexically");
-    assert_eq!(overflow_api.mode, SearchMode::LexicalFallback);
-    assert_eq!(
-        overflow_api.fallback_reason.as_deref(),
-        Some("candidate_set_overflow")
-    );
-    assert!(overflow_api.items.is_empty(), "no lexical match, no items");
-
-    let overflow_hit = execute_search(
-        &state,
-        &anonymous,
-        SearchQueryParams {
-            q: Some("Overflow 1000".to_string()),
-            kind: Some("resource".to_string()),
-            ..Default::default()
-        },
+        resources("kein lexikalischer treffer", None),
         Some(available_provider()),
     )
     .await
-    .expect("overflow with lexical hits answers lexically");
-    assert_eq!(overflow_hit.mode, SearchMode::LexicalFallback);
+    .expect("semantic search beyond the vector bound");
+    assert_eq!(large_semantic.mode, SearchMode::Hybrid);
+    assert_eq!(large_semantic.fallback_reason, None);
     assert_eq!(
-        overflow_hit.fallback_reason.as_deref(),
-        Some("candidate_set_overflow")
+        large_semantic
+            .items
+            .iter()
+            .map(|node| node.title.as_str())
+            .collect::<Vec<_>>(),
+        ["Overflow 1050"]
     );
-    assert!(!overflow_hit.items.is_empty() && overflow_hit.items.len() <= 10);
-    assert_eq!(overflow_hit.items[0].title, "Overflow 1000");
+    let (sum_after, _) = candidate_metric_sums(&state.metrics);
+    assert_eq!(
+        sum_after - sum_before,
+        MAX_AUTHORIZED_CANDIDATES as f64,
+        "the number of transferred vectors stays bounded"
+    );
+
+    // The lexical stage never consults the embedding provider: one that would
+    // fail the request goes unnoticed, and the outcome is counted separately.
+    let lexical_before = search_requests_total_for_outcome(&state.metrics, "lexical");
+    let lexical_stage = execute_search(
+        &state,
+        &anonymous,
+        resources("Overflow 1000", Some(SearchStage::Lexical)),
+        Some(Arc::new(PermanentFailureProvider)),
+    )
+    .await
+    .expect("lexical stage answers without embeddings");
+    assert_eq!(lexical_stage.mode, SearchMode::Lexical);
+    assert_eq!(lexical_stage.fallback_reason, None);
+    assert_eq!(lexical_stage.items.len(), 10);
+    assert_eq!(lexical_stage.items[0].title, "Overflow 1000");
+    assert_eq!(
+        search_requests_total_for_outcome(&state.metrics, "lexical") - lexical_before,
+        1
+    );
 
     // Generation identity tampering is not a degradable provider outage.
     sqlx::query(
@@ -3183,7 +3112,7 @@ async fn nongeographic_commons_is_projected_and_searchable() {
         role: Role::Gast,
         expires_at: None,
     };
-    let result = fetch_postgres_candidates(
+    let result = visible_candidates(
         &pool,
         "Digital Commons",
         &SearchFilters::default(),
@@ -3193,7 +3122,6 @@ async fn nongeographic_commons_is_projected_and_searchable() {
     .expect("search")
     .expect("active generation");
     let commons = result
-        .candidates
         .iter()
         .find(|item| item.node.id == "t006-digital")
         .expect("nongeographic result");
@@ -3207,7 +3135,7 @@ async fn nongeographic_commons_is_projected_and_searchable() {
         .execute(&pool)
         .await
         .unwrap();
-    let hidden = fetch_postgres_candidates(
+    let hidden = visible_candidates(
         &pool,
         "Digital Commons",
         &SearchFilters::default(),
@@ -3216,8 +3144,148 @@ async fn nongeographic_commons_is_projected_and_searchable() {
     .await
     .unwrap()
     .unwrap();
-    assert!(!hidden
-        .candidates
-        .iter()
-        .any(|item| item.node.id == "t006-digital"));
+    assert!(!hidden.iter().any(|item| item.node.id == "t006-digital"));
+}
+
+/// The staged ranking only skips work whose result cannot reach the top ten.
+/// Compare it with the unstaged reference query, which scores every row, over a
+/// corpus that produces all rank classes, ties and more than ten hits.
+#[tokio::test]
+#[ignore = "requires T005_DATABASE_URL pointing to direct disposable PostgreSQL"]
+async fn staged_lexical_ranking_equals_the_unstaged_reference() {
+    let pool = pool().await;
+    migrate(&pool).await;
+    reset_search_state(&pool).await;
+    sqlx::query(
+        "INSERT INTO domain_accounts (id,title,disabled) VALUES ('owner-a','Owner A',FALSE)",
+    )
+    .execute(&pool)
+    .await
+    .expect("insert owner");
+    sqlx::query(
+        "INSERT INTO search_index_generations (generation_id, provider, model_id, model_revision, runtime_identity, dimension, document_revision, normalization_revision, ranking_revision, state, activated_at) \
+         VALUES ('t006-reference', 'local:ollama', 'm', 'r', 'i', 2, $1, $2, $3, 'active', NOW())",
+    )
+    .bind(DOCUMENT_REVISION)
+    .bind(NORMALIZATION_REVISION)
+    .bind(RANKING_REVISION)
+    .execute(&pool)
+    .await
+    .expect("insert reference generation");
+
+    // Deterministic pseudo-random text from a small vocabulary. Every seventh
+    // node is private; tags are deliberately not repeated in the text.
+    sqlx::query(
+        "WITH vocabulary AS ( \
+             SELECT string_to_array('Fahrrad Fahrräder Lastenrad Werkstatt Fahrradwerkstatt Garten Gärten Umzug Helfen Hilfe Repair-Café Nähkurs Bohrmaschine leihen und die für mit Altona 100% a_b', ' ') AS words \
+         ), node AS ( \
+             SELECT value, 't006-reference-' || lpad(value::text, 4, '0') AS id, \
+                    (SELECT string_agg(words[1 + abs(hashtext(value || 't' || i)) % 20], ' ' ORDER BY i) FROM generate_series(1, 1 + value % 3) i) AS title, \
+                    (SELECT string_agg(words[1 + abs(hashtext(value || 'b' || i)) % 20], ' ' ORDER BY i) FROM generate_series(1, 1 + value % 9) i) AS body, \
+                    ARRAY[words[1 + abs(hashtext(value || 'g')) % 20]] AS tags \
+               FROM vocabulary, generate_series(1, 400) AS value \
+         ), inserted AS ( \
+             INSERT INTO domain_nodes (id, kind, title, lat, lon, created_at, updated_at, payload, search_visibility) \
+             SELECT id, CASE WHEN value % 2 = 0 THEN 'place' ELSE 'offer' END, title, 0.0, 0.0, NOW(), NOW(), \
+                    jsonb_build_object('summary', body, 'tags', to_jsonb(tags), 'created_by_account_id', 'owner-a'), \
+                    CASE WHEN value % 7 = 0 THEN 'private' ELSE 'public' END \
+               FROM node \
+         ) SELECT count(*) FROM node",
+    )
+    .execute(&pool)
+    .await
+    .expect("insert reference nodes");
+    sqlx::query(
+        "INSERT INTO search_node_projections (generation_id, node_id, source_version, source_revision, content_sha256, title, tags, searchable_text, language, kind, status, visibility_scopes, semantic_state, embedding) \
+         SELECT 't006-reference', n.id, v.source_version, v.source_revision, repeat('a', 64), n.title, \
+                ARRAY(SELECT jsonb_array_elements_text(n.payload -> 'tags')), n.title || E'\n' || (n.payload ->> 'summary'), 'de', n.kind, 'active', \
+                ARRAY['public'], 'ready', ARRAY[1.0, 1.0]::double precision[] \
+           FROM domain_nodes n JOIN search_node_versions v ON v.node_id = n.id WHERE n.id LIKE 't006-reference-%'",
+    )
+    .execute(&pool)
+    .await
+    .expect("insert reference projections");
+
+    let generation = fetch_active_search_generation(&pool)
+        .await
+        .expect("read generation")
+        .expect("active generation");
+    let viewer = |account: Option<&str>| AuthContext {
+        authenticated: account.is_some(),
+        account_id: account.map(str::to_owned),
+        device_id: None,
+        role: Role::Gast,
+        expires_at: None,
+    };
+    let all_filters = [
+        SearchFilters::default(),
+        SearchFilters {
+            kinds: vec!["offer".to_string()],
+            ..Default::default()
+        },
+        SearchFilters {
+            tags: vec!["Garten".to_string()],
+            ..Default::default()
+        },
+    ];
+    let mut seen_classes = std::collections::BTreeSet::new();
+    for query in [
+        "Fahrrad",
+        "fahrrad werkstatt",
+        "Fahrradd",
+        "Fahrr",
+        "Nähkurs Altona",
+        "Repair-Café",
+        "wer kann mir beim Umzug helfen",
+        "Lastenrad und Bohrmaschine leihen",
+        "die",
+        "100%",
+        "a_b",
+        "%",
+        "\\",
+        "x",
+        "'",
+        "völlig fremd",
+    ] {
+        for filters in &all_filters {
+            for auth in [viewer(None), viewer(Some("owner-a"))] {
+                let staged = rank_lexical_candidates(&pool, &generation, query, filters, &auth)
+                    .await
+                    .expect("staged ranking")
+                    .into_iter()
+                    .map(|hit| (hit.node_id, i32::from(hit.rank_class), hit.rank_score))
+                    .collect::<Vec<_>>();
+                let reference: Vec<(String, i32, f64)> = sqlx::query_as(&format!(
+                    "SELECT node_id, rank_class, rank_score::double precision FROM ({}) AS reference",
+                    include_str!("support/search_lexical_reference.sql")
+                ))
+                .bind(&generation.generation_id)
+                .bind(query)
+                .bind(auth.account_id.as_deref())
+                .bind(auth.authenticated)
+                .bind(&filters.kinds)
+                .bind(&filters.tags)
+                .bind(&filters.languages)
+                .bind(generation.dimension)
+                .bind(10_i64)
+                .bind(false)
+                .bind(None::<i64>)
+                .bind(true)
+                .fetch_all(&pool)
+                .await
+                .expect("reference ranking");
+                seen_classes.extend(staged.iter().map(|hit| hit.1));
+                assert_eq!(
+                    staged, reference,
+                    "query {query:?}, filters {filters:?}, signed in: {}",
+                    auth.authenticated
+                );
+            }
+        }
+    }
+    assert_eq!(
+        seen_classes.into_iter().collect::<Vec<_>>(),
+        [0, 1, 2, 3, 4, 5],
+        "the corpus must exercise every lexical rank class"
+    );
 }

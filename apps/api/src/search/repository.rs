@@ -3,16 +3,28 @@
 //! Authorization is derived from the canonical domain row and request auth context
 //! before any lexical or semantic candidate can enter the result set. The search
 //! projection is treated as regenerable data, never as an authorization source.
+//!
+//! Retrieval is split so that its cost does not decide how long domain writes
+//! wait: ranking returns node ids only and may take as long as the corpus
+//! requires; `fetch_authorized_nodes` then re-authorizes and loads the few
+//! ranked rows, and is the only part that needs the search privacy fence.
+use std::collections::HashMap;
+
 use chrono::{DateTime, Utc};
 use serde_json::Value;
 use sqlx::{PgPool, Row};
 
+/// Upper bound on embeddings that leave PostgreSQL for one search. It bounds
+/// the semantic shortlist, not the number of searchable nodes: up to this many
+/// authorized nodes the semantic ranking is exact, beyond it the signature
+/// scan selects which vectors are compared exactly.
 pub const MAX_AUTHORIZED_CANDIDATES: usize = 1000;
+
+/// Size of the authoritative lexical prefix (T003).
+pub const LEXICAL_RESULT_LIMIT: usize = 10;
 
 #[derive(Debug, thiserror::Error)]
 pub enum SearchRepositoryError {
-    #[error("authorized search candidate set exceeds T004 maximum")]
-    CandidateSetTooLarge,
     #[error(transparent)]
     Database(#[from] sqlx::Error),
     #[error(transparent)]
@@ -24,7 +36,7 @@ pub enum SearchRepositoryError {
 use crate::{
     middleware::auth::AuthContext,
     routes::nodes::{normalize_account_id, Location, Node, SearchVisibility},
-    search::ranking::ScoredNode,
+    search::ranking::RankedNode,
 };
 
 #[derive(Debug, Clone, Default)]
@@ -45,15 +57,6 @@ pub struct ActiveSearchGeneration {
     pub document_revision: String,
     pub normalization_revision: String,
     pub ranking_revision: String,
-}
-
-#[derive(Debug, Clone)]
-pub struct SearchCandidateSet {
-    pub generation: ActiveSearchGeneration,
-    /// PostgreSQL order is authoritative: lexical matches first in T003 order,
-    /// followed by non-lexical authorized candidates in node-id order for the
-    /// bounded semantic append decision.
-    pub candidates: Vec<ScoredNode>,
 }
 
 /// Fetches exactly one active search generation. Candidate retrieval is kept
@@ -88,115 +91,16 @@ pub async fn fetch_active_search_generation(
     Ok(Some(generation))
 }
 
-/// Backwards-compatible repository entry point used by integration tests and
-/// callers that require the complete semantic candidate set.
-pub async fn fetch_postgres_candidates(
-    pool: &PgPool,
-    query: &str,
-    filters: &SearchFilters,
-    auth: &AuthContext,
-) -> Result<Option<SearchCandidateSet>, SearchRepositoryError> {
-    let Some(generation) = fetch_active_search_generation(pool).await? else {
-        return Ok(None);
-    };
-    Ok(Some(
-        fetch_postgres_candidates_for_generation(
-            pool,
-            &generation,
-            query,
-            filters,
-            auth,
-            true,
-            None,
-        )
-        .await?,
-    ))
-}
-
-/// Fetches candidates authorized by the current canonical domain state for the
-/// exact active generation already selected by the caller. Unknown or legacy
-/// visibility values fail closed. Stale projections are excluded by exact source
-/// version/revision equality. Embeddings stay server-side when semantic ranking
-/// is unavailable or when the authoritative lexical prefix already fills the
-/// caller's visible result window. A missing semantic result limit preserves the
-/// complete-vector compatibility path used by integration/reference callers.
-pub async fn fetch_postgres_candidates_for_generation(
-    pool: &PgPool,
-    generation: &ActiveSearchGeneration,
-    query: &str,
-    filters: &SearchFilters,
-    auth: &AuthContext,
-    include_embeddings: bool,
-    semantic_result_limit: Option<usize>,
-) -> Result<SearchCandidateSet, SearchRepositoryError> {
-    fetch_candidates(
-        pool,
-        generation,
-        query,
-        filters,
-        auth,
-        include_embeddings,
-        semantic_result_limit,
-        false,
-    )
-    .await
-}
-
-/// Returns only the authoritative lexical top-10 of the same authorized
-/// candidate set, never with embeddings. Used when the full candidate set
-/// exceeds `MAX_AUTHORIZED_CANDIDATES`: the database still ranks every
-/// authorized row, but at most ten rows leave it, so the transfer bound holds.
-pub async fn fetch_postgres_lexical_top_for_generation(
-    pool: &PgPool,
-    generation: &ActiveSearchGeneration,
-    query: &str,
-    filters: &SearchFilters,
-    auth: &AuthContext,
-) -> Result<SearchCandidateSet, SearchRepositoryError> {
-    fetch_candidates(pool, generation, query, filters, auth, false, None, true).await
-}
-
-#[allow(clippy::too_many_arguments)]
-async fn fetch_candidates(
-    pool: &PgPool,
-    generation: &ActiveSearchGeneration,
-    query: &str,
-    filters: &SearchFilters,
-    auth: &AuthContext,
-    include_embeddings: bool,
-    semantic_result_limit: Option<usize>,
-    lexical_only: bool,
-) -> Result<SearchCandidateSet, SearchRepositoryError> {
-    let account_id = auth
-        .account_id
-        .as_deref()
-        .filter(|_| auth.authenticated)
-        .map(str::to_owned);
-
-    let rows = sqlx::query(
+/// The single authorization rule for search, shared verbatim by ranking and by
+/// the final row load. Unknown or legacy visibility values fail closed, and
+/// stale projections are excluded by exact source version/revision equality.
+///
+/// Parameters: $1 generation, $2 dimension, $3 account id, $4 authenticated,
+/// $5 kinds, $6 tags, $7 languages. The signature has one bit per embedding
+/// component, so its length proves the dimension without reading the vector.
+macro_rules! authorized_projections {
+    () => {
         r#"
-        WITH query_terms AS (
-            SELECT DISTINCT lower(debug.token) AS simple_term, lexeme AS german_term
-              FROM ts_debug('german'::regconfig, coalesce($2, '')) AS debug
-              CROSS JOIN LATERAL unnest(debug.lexemes) AS lexeme
-             WHERE debug.alias IN (
-                 'asciiword', 'word', 'numword', 'hword', 'hword_part',
-                 'hword_asciipart', 'hword_numpart'
-             )
-               AND length(debug.token) >= 2
-        ), query_stats AS (
-            SELECT count(*)::INTEGER AS term_count FROM query_terms
-        ), query_prefix AS (
-            -- LIKE treats %, _ and the escape character as pattern syntax.
-            -- Escape them so the raw query only ever matches as a literal prefix.
-            SELECT replace(replace(replace(lower(btrim($2)),
-                       '\', '\\'), '%', '\%'), '_', '\_') || '%' AS pattern
-        ), authorized AS (
-            SELECT p.node_id, p.title, p.tags, p.searchable_text, p.language, p.kind,
-                   CASE WHEN $10::boolean THEN p.embedding ELSE NULL::DOUBLE PRECISION[] END AS embedding,
-                   p.search_vector, p.search_vector_simple,
-                   n.created_at, n.updated_at, n.lat, n.lon, n.payload::text AS payload,
-                   n.search_visibility
               FROM search_node_projections p
               JOIN search_node_versions v
                 ON v.node_id = p.node_id
@@ -212,7 +116,7 @@ async fn fetch_candidates(
                      AND p.status = 'active'
                      AND p.semantic_state = 'ready'
                      AND p.visibility_scopes = ARRAY['public']::TEXT[]
-                     AND cardinality(p.embedding) = $8)
+                     AND length(p.embedding_signature) = $2)
                     OR
                     (n.search_visibility = 'private'
                      AND $4::boolean
@@ -228,106 +132,272 @@ async fn fetch_candidates(
                AND (cardinality($5::text[]) = 0 OR p.kind = ANY($5::text[]))
                AND (cardinality($6::text[]) = 0 OR p.tags && $6::text[])
                AND (cardinality($7::text[]) = 0 OR p.language = ANY($7::text[]))
-        ), scored AS (
-            SELECT authorized.*,
-                   CASE
-                     WHEN lower(btrim(authorized.title)) = lower(btrim($2)) THEN 0
-                     WHEN EXISTS (
-                         SELECT 1 FROM unnest(authorized.tags) AS tag
-                          WHERE lower(btrim(tag)) = lower(btrim($2))
-                     ) THEN 1
-                     WHEN lower(authorized.title) LIKE query_prefix.pattern ESCAPE '\' THEN 2
-                     WHEN trigram.score >= 0.30
-                          AND lexical.matched_terms >= least(2, greatest(query_stats.term_count, 1)) THEN 3
-                     WHEN lexical.matched_terms >= CASE WHEN query_stats.term_count <= 2 THEN 1 ELSE 2 END THEN 4
-                     WHEN trigram.score >= 0.30 THEN 5
-                     ELSE NULL
-                   END AS rank_class,
-                   CASE
-                     WHEN lower(btrim(authorized.title)) = lower(btrim($2)) THEN 1.0
-                     WHEN EXISTS (
-                         SELECT 1 FROM unnest(authorized.tags) AS tag
-                          WHERE lower(btrim(tag)) = lower(btrim($2))
-                     ) THEN 1.0
-                     WHEN lower(authorized.title) LIKE query_prefix.pattern ESCAPE '\' THEN
-                          length(btrim($2))::DOUBLE PRECISION / greatest(length(authorized.title), 1)
-                     WHEN lexical.matched_terms > 0 THEN
-                          lexical.matched_terms::DOUBLE PRECISION / greatest(query_stats.term_count, 1)
-                          + lexical.score / greatest(query_stats.term_count, 1)
-                          + trigram.score / 10.0
-                     ELSE trigram.score
-                   END AS rank_score
-              FROM authorized
-              CROSS JOIN query_stats
-              CROSS JOIN query_prefix
-              CROSS JOIN LATERAL (
-                  SELECT greatest(
-                      similarity(authorized.title, $2),
-                      word_similarity($2, authorized.title),
-                      word_similarity($2, authorized.searchable_text),
-                      coalesce((
-                          SELECT max(greatest(similarity(tag, $2), word_similarity($2, tag)))
-                            FROM unnest(authorized.tags) AS tag
-                      ), 0)
-                  )::DOUBLE PRECISION AS score
-              ) AS trigram
+"#
+    };
+}
+
+/// Highest trigram similarity of the query ($8) to title, text or any tag.
+macro_rules! trigram_score {
+    () => {
+        r#"greatest(
+                       similarity(candidate.title, $8),
+                       word_similarity($8, candidate.title),
+                       word_similarity($8, candidate.searchable_text),
+                       coalesce((
+                           SELECT max(greatest(similarity(tag, $8), word_similarity($8, tag)))
+                             FROM unnest(candidate.tags) AS tag
+                       ), 0)
+                   )::DOUBLE PRECISION"#
+    };
+}
+
+/// Ranks every authorized row, but computes the expensive trigram similarity
+/// only where it can matter:
+///
+/// - `matched` finds rows with a title, tag, prefix or full-text match. Only
+///   these can reach rank classes 0 to 4.
+/// - `typo` scans the remaining rows for class 5 (trigram only). Class 5 sorts
+///   behind every other class, so the scan is skipped once ten better hits
+///   exist. That cannot change the top ten.
+const LEXICAL_RANKING_SQL: &str = concat!(
+    r#"
+        WITH query_terms AS MATERIALIZED (
+            SELECT DISTINCT lower(debug.token) AS simple_term, lexeme AS german_term
+              FROM ts_debug('german'::regconfig, coalesce($8, '')) AS debug
+              CROSS JOIN LATERAL unnest(debug.lexemes) AS lexeme
+             WHERE debug.alias IN (
+                 'asciiword', 'word', 'numword', 'hword', 'hword_part',
+                 'hword_asciipart', 'hword_numpart'
+             )
+               AND length(debug.token) >= 2
+        ), query AS MATERIALIZED (
+            SELECT count(*)::INTEGER AS term_count,
+                   string_agg('(' || nullif(plainto_tsquery('simple'::regconfig, simple_term)::text, '') || ')',
+                              ' | ')::tsquery AS any_simple_term,
+                   string_agg('(' || nullif(plainto_tsquery('german'::regconfig, german_term)::text, '') || ')',
+                              ' | ')::tsquery AS any_german_term,
+                   lower(btrim($8)) AS needle,
+                   -- LIKE treats %, _ and the escape character as pattern syntax.
+                   -- Escape them so the raw query only ever matches as a literal prefix.
+                   replace(replace(replace(lower(btrim($8)),
+                       '\', '\\'), '%', '\%'), '_', '\_') || '%' AS prefix_pattern
+              FROM query_terms
+        ), matched AS MATERIALIZED (
+            SELECT p.node_id, p.title, p.tags, p.searchable_text,
+                   p.search_vector, p.search_vector_simple"#,
+    authorized_projections!(),
+    r#"
+               AND (p.search_vector_simple @@ (SELECT any_simple_term FROM query)
+                    OR p.search_vector @@ (SELECT any_german_term FROM query)
+                    OR lower(btrim(p.title)) = (SELECT needle FROM query)
+                    OR lower(p.title) LIKE (SELECT prefix_pattern FROM query) ESCAPE '\'
+                    OR EXISTS (
+                        SELECT 1 FROM unnest(p.tags) AS tag
+                         WHERE lower(btrim(tag)) = (SELECT needle FROM query)
+                    ))
+        ), measured AS MATERIALIZED (
+            -- Materialized so each similarity is computed once per row instead
+            -- of once per reference in the CASE expressions below.
+            SELECT candidate.node_id, candidate.title,
+                   lexical.matched_terms, lexical.score AS lexical_score,
+                   EXISTS (
+                       SELECT 1 FROM unnest(candidate.tags) AS tag
+                        WHERE lower(btrim(tag)) = (SELECT needle FROM query)
+                   ) AS tag_matches,
+                   "#,
+    trigram_score!(),
+    r#" AS trigram_score
+              FROM matched AS candidate
               CROSS JOIN LATERAL (
                   SELECT count(*) FILTER (
-                             WHERE authorized.search_vector_simple @@ plainto_tsquery('simple'::regconfig, simple_term)
-                                OR authorized.search_vector @@ plainto_tsquery('german'::regconfig, german_term)
+                             WHERE candidate.search_vector_simple @@ plainto_tsquery('simple'::regconfig, simple_term)
+                                OR candidate.search_vector @@ plainto_tsquery('german'::regconfig, german_term)
                          )::INTEGER AS matched_terms,
                          coalesce(sum(greatest(
-                             ts_rank_cd(authorized.search_vector_simple, plainto_tsquery('simple'::regconfig, simple_term), 32),
-                             ts_rank_cd(authorized.search_vector, plainto_tsquery('german'::regconfig, german_term), 32)
+                             ts_rank_cd(candidate.search_vector_simple, plainto_tsquery('simple'::regconfig, simple_term), 32),
+                             ts_rank_cd(candidate.search_vector, plainto_tsquery('german'::regconfig, german_term), 32)
                          )), 0)::DOUBLE PRECISION AS score
                     FROM query_terms
               ) AS lexical
-        ), lexical_top AS (
-            SELECT node_id, rank_class, rank_score
-              FROM scored
-             WHERE rank_class IS NOT NULL
-             ORDER BY rank_class ASC, rank_score DESC, node_id ASC
-             LIMIT 10
+        ), classified AS MATERIALIZED (
+            SELECT measured.node_id,
+                   CASE
+                     WHEN lower(btrim(title)) = needle THEN 0
+                     WHEN tag_matches THEN 1
+                     WHEN lower(title) LIKE prefix_pattern ESCAPE '\' THEN 2
+                     WHEN trigram_score >= 0.30
+                          AND matched_terms >= least(2, greatest(term_count, 1)) THEN 3
+                     WHEN matched_terms >= CASE WHEN term_count <= 2 THEN 1 ELSE 2 END THEN 4
+                     WHEN trigram_score >= 0.30 THEN 5
+                     ELSE NULL
+                   END AS rank_class,
+                   CASE
+                     WHEN lower(btrim(title)) = needle OR tag_matches THEN 1.0
+                     WHEN lower(title) LIKE prefix_pattern ESCAPE '\' THEN
+                          length(btrim($8))::DOUBLE PRECISION / greatest(length(title), 1)
+                     WHEN matched_terms > 0 THEN
+                          matched_terms::DOUBLE PRECISION / greatest(term_count, 1)
+                          + lexical_score / greatest(term_count, 1)
+                          + trigram_score / 10.0
+                     ELSE trigram_score
+                   END AS rank_score
+              FROM measured CROSS JOIN query
+        ), typo AS (
+            SELECT scored.node_id, 5 AS rank_class, scored.trigram_score AS rank_score
+              FROM (
+                SELECT candidate.node_id, "#,
+    trigram_score!(),
+    r#" AS trigram_score
+                  FROM (
+                    SELECT p.node_id, p.title, p.tags, p.searchable_text"#,
+    authorized_projections!(),
+    r#"
+                       AND (SELECT count(*) FROM classified WHERE rank_class <= 4) < $9
+                       -- NOT IN is hashed. As NOT EXISTS this became a nested loop over
+                       -- `matched`, whose size the planner cannot know. node_id is never null.
+                       AND p.node_id NOT IN (SELECT matched.node_id FROM matched)
+                  ) AS candidate
+                OFFSET 0 -- keeps the score from being evaluated again by the filter
+              ) AS scored
+             WHERE scored.trigram_score >= 0.30
         )
-        SELECT scored.node_id, scored.title, scored.tags, scored.searchable_text,
-               scored.language, scored.kind,
-               CASE
-                 WHEN $10::boolean
-                  AND ($11::bigint IS NULL OR (SELECT count(*) FROM lexical_top) < $11::bigint)
-                 THEN scored.embedding
-                 ELSE NULL::DOUBLE PRECISION[]
-               END AS embedding,
-               scored.created_at, scored.updated_at, scored.lat, scored.lon, scored.payload,
-               scored.search_visibility, lexical_top.rank_class, lexical_top.rank_score
-          FROM scored
-          LEFT JOIN lexical_top ON lexical_top.node_id = scored.node_id
-         WHERE NOT $12::boolean OR lexical_top.node_id IS NOT NULL
-         ORDER BY lexical_top.rank_class ASC NULLS LAST,
-                  lexical_top.rank_score DESC NULLS LAST,
-                  scored.node_id ASC
+        SELECT node_id, rank_class, rank_score
+          FROM (
+            SELECT node_id, rank_class, rank_score FROM classified WHERE rank_class IS NOT NULL
+            UNION ALL
+            SELECT node_id, rank_class, rank_score FROM typo
+          ) AS ranked
+         ORDER BY rank_class ASC, rank_score DESC, node_id ASC
          LIMIT $9
-        "#,
-    )
-    .bind(&generation.generation_id)
-    .bind(query)
-    .bind(account_id)
-    .bind(auth.authenticated)
-    .bind(&filters.kinds)
-    .bind(&filters.tags)
-    .bind(&filters.languages)
-    .bind(generation.dimension)
-    .bind((MAX_AUTHORIZED_CANDIDATES + 1) as i64)
-    .bind(include_embeddings)
-    .bind(semantic_result_limit.map(|limit| limit as i64))
-    .bind(lexical_only)
-    .fetch_all(pool)
-    .await?;
+        "#
+);
 
-    if rows.len() > MAX_AUTHORIZED_CANDIDATES {
-        return Err(SearchRepositoryError::CandidateSetTooLarge);
+/// Orders all authorized vectors by Hamming distance of their sign bits, which
+/// approximates the angle between them, and returns the closest ones for exact
+/// comparison. Private rows never carry a signature and cannot appear here.
+const SEMANTIC_SHORTLIST_SQL: &str = concat!(
+    r#"
+        SELECT p.node_id, p.embedding"#,
+    authorized_projections!(),
+    r#"
+               AND p.embedding_signature IS NOT NULL
+               AND p.node_id <> ALL($8::text[])
+             ORDER BY bit_count(p.embedding_signature # weltgewebe_search_embedding_signature($9)) ASC,
+                      p.node_id ASC
+             LIMIT $10
+        "#
+);
+
+const AUTHORIZED_NODES_SQL: &str = concat!(
+    r#"
+        SELECT p.node_id, p.title, p.tags, p.kind,
+               n.created_at, n.updated_at, n.lat, n.lon, n.payload::text AS payload,
+               n.search_visibility"#,
+    authorized_projections!(),
+    r#"
+               AND p.node_id = ANY($8::text[])
+        "#
+);
+
+/// Binds the seven parameters of `authorized_projections!`.
+fn bind_authorization<'q>(
+    sql: &'static str,
+    generation: &'q ActiveSearchGeneration,
+    filters: &'q SearchFilters,
+    auth: &'q AuthContext,
+) -> sqlx::query::Query<'q, sqlx::Postgres, sqlx::postgres::PgArguments> {
+    sqlx::query(sql)
+        .bind(&generation.generation_id)
+        .bind(generation.dimension)
+        .bind(auth.account_id.as_deref().filter(|_| auth.authenticated))
+        .bind(auth.authenticated)
+        .bind(&filters.kinds)
+        .bind(&filters.tags)
+        .bind(&filters.languages)
+}
+
+/// Returns the authoritative lexical top ten in T003 order.
+pub async fn rank_lexical_candidates(
+    pool: &PgPool,
+    generation: &ActiveSearchGeneration,
+    query: &str,
+    filters: &SearchFilters,
+    auth: &AuthContext,
+) -> Result<Vec<RankedNode>, SearchRepositoryError> {
+    let rows = bind_authorization(LEXICAL_RANKING_SQL, generation, filters, auth)
+        .bind(query)
+        .bind(LEXICAL_RESULT_LIMIT as i64)
+        .fetch_all(pool)
+        .await?;
+    rows.into_iter()
+        .map(|row| {
+            let rank_class: i32 = row.try_get("rank_class")?;
+            Ok(RankedNode {
+                node_id: row.try_get("node_id")?,
+                rank_class: u8::try_from(rank_class).unwrap_or(u8::MAX),
+                rank_score: row.try_get("rank_score")?,
+                embedding: None,
+            })
+        })
+        .collect()
+}
+
+/// Returns up to `limit` authorized embeddings closest to the query, leaving
+/// out nodes that already rank lexically.
+pub async fn fetch_semantic_shortlist(
+    pool: &PgPool,
+    generation: &ActiveSearchGeneration,
+    query_vector: &[f64],
+    lexical: &[RankedNode],
+    filters: &SearchFilters,
+    auth: &AuthContext,
+    limit: usize,
+) -> Result<Vec<RankedNode>, SearchRepositoryError> {
+    let excluded = lexical
+        .iter()
+        .map(|candidate| candidate.node_id.as_str())
+        .collect::<Vec<_>>();
+    let rows = bind_authorization(SEMANTIC_SHORTLIST_SQL, generation, filters, auth)
+        .bind(excluded)
+        .bind(query_vector)
+        .bind(limit.min(MAX_AUTHORIZED_CANDIDATES) as i64)
+        .fetch_all(pool)
+        .await?;
+    rows.into_iter()
+        .map(|row| {
+            Ok(RankedNode {
+                node_id: row.try_get("node_id")?,
+                rank_class: u8::MAX,
+                rank_score: 0.0,
+                embedding: row.try_get("embedding")?,
+            })
+        })
+        .collect()
+}
+
+/// Loads the ranked nodes in ranking order, applying the authorization rule
+/// again to current canonical state. A node that was hidden, deleted, edited
+/// or reassigned since it was ranked is dropped.
+pub async fn fetch_authorized_nodes(
+    pool: &PgPool,
+    generation: &ActiveSearchGeneration,
+    ranked: &[RankedNode],
+    filters: &SearchFilters,
+    auth: &AuthContext,
+) -> Result<Vec<Node>, SearchRepositoryError> {
+    if ranked.is_empty() {
+        return Ok(Vec::new());
     }
+    let ids = ranked
+        .iter()
+        .map(|candidate| candidate.node_id.as_str())
+        .collect::<Vec<_>>();
+    let rows = bind_authorization(AUTHORIZED_NODES_SQL, generation, filters, auth)
+        .bind(ids)
+        .fetch_all(pool)
+        .await?;
 
-    let mut candidates = Vec::with_capacity(rows.len());
+    let mut nodes = HashMap::with_capacity(rows.len());
     for row in rows {
         let payload_text: String = row.try_get("payload")?;
         let payload: Value = serde_json::from_str(&payload_text)?;
@@ -343,9 +413,6 @@ async fn fetch_candidates(
             _ => continue, // malformed legacy coordinates remain fail-closed
         };
         let tags: Vec<String> = row.try_get("tags")?;
-        let rank_class: Option<i32> = row.try_get("rank_class")?;
-        let rank_score: Option<f64> = row.try_get("rank_score")?;
-        let embedding: Option<Vec<f64>> = row.try_get("embedding")?;
         let search_visibility_raw: String = row.try_get("search_visibility")?;
         let search_visibility = match search_visibility_raw.parse::<SearchVisibility>() {
             Ok(value) => value,
@@ -383,19 +450,11 @@ async fn fetch_candidates(
                 .map(str::to_owned),
             location,
         };
-
-        candidates.push(ScoredNode {
-            node,
-            rank_class: rank_class
-                .and_then(|value| u8::try_from(value).ok())
-                .unwrap_or(u8::MAX),
-            rank_score: rank_score.unwrap_or(0.0),
-            embedding,
-        });
+        nodes.insert(node.id.clone(), node);
     }
 
-    Ok(SearchCandidateSet {
-        generation: generation.clone(),
-        candidates,
-    })
+    Ok(ranked
+        .iter()
+        .filter_map(|candidate| nodes.remove(&candidate.node_id))
+        .collect())
 }

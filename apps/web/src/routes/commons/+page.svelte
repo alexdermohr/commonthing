@@ -6,7 +6,7 @@
   import { eventLabel, eventPhase } from "$lib/ui/eventTime";
   import { minuteClock } from "$lib/stores/minuteClock";
   import { parseMapUrlState } from "$lib/map/urlState";
-  import { searchNodes } from "$lib/api/search";
+  import { searchNodesStaged } from "$lib/api/search";
   import {
     stageDiscoverySearch,
     enterDiscoveryHistory,
@@ -44,9 +44,13 @@
       let items: Node[];
       let nextCursor: string | null = null;
       if (term) {
-        const result = await searchNodes(term, {
-          signal: request.signal,
-        });
+        const result = await searchNodesStaged(
+          term,
+          { signal: request.signal },
+          (lexical) => {
+            if (!request.signal.aborted) nodes = lexical.items;
+          },
+        );
         items = result.items;
       } else {
         const params = new URLSearchParams({
@@ -207,7 +211,11 @@
   <h2 tabindex="-1" bind:this={resultHeading}>
     {searching ? `Suchergebnisse für „${activeQuery}“` : "Öffentliche Einträge"}
   </h2>
-  {#if loading}<p role="status">Knoten werden geladen…</p>{/if}
+  {#if loading}<p role="status">
+      {searching && nodes.length > 0
+        ? "Weitere passende Knoten werden gesucht…"
+        : "Knoten werden geladen…"}
+    </p>{/if}
   {#if error}
     <p role="alert">{error}</p>
     <button onclick={() => void load()}>Erneut versuchen</button>

@@ -120,6 +120,53 @@ test.describe("T007 authorized server search contract", () => {
     expect(searchRequests).toBe(2);
   });
 
+  test("shows lexical hits at once and keeps the selection when semantic ones follow", async ({
+    page,
+  }) => {
+    const semanticNode = {
+      ...SOURCE_NODE,
+      id: "semantic-node",
+      title: "Zweiradhilfe",
+    };
+    let releaseSemantic = () => {};
+    const semanticReleased = new Promise<void>((resolve) => {
+      releaseSemantic = resolve;
+    });
+    await page.route("**/api/search**", async (route) => {
+      const lexical =
+        new URL(route.request().url()).searchParams.get("stage") === "lexical";
+      if (!lexical) await semanticReleased;
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          items: lexical ? [SOURCE_NODE] : [SOURCE_NODE, semanticNode],
+          mode: lexical ? "lexical" : "hybrid",
+          generation_id: "staged-generation",
+          offset: 0,
+        }),
+      });
+    });
+
+    const input = await openSearch(page);
+    await input.fill("Fahrradwerkstatt");
+    const options = page.getByRole("option");
+    await expect(options).toHaveCount(1);
+    await expect(
+      page.getByText("Sinnverwandte Treffer werden gesucht …"),
+    ).toBeVisible();
+    await input.press("ArrowDown");
+    await expect(options.first()).toHaveAttribute("aria-selected", "true");
+
+    releaseSemantic();
+    await expect(options).toHaveCount(2);
+    await expect(options.first()).toHaveAttribute("aria-selected", "true");
+    await expect(options.nth(1)).toContainText("Zweiradhilfe");
+    await expect(
+      page.getByText("Sinnverwandte Treffer werden gesucht …"),
+    ).toHaveCount(0);
+  });
+
   for (const localKind of ["Garnrolle", "Zentren"]) {
     test(`shows empty state for local-only ${localKind} without server search`, async ({
       page,

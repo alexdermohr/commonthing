@@ -14,8 +14,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use prometheus::{
-    Encoder, Histogram, HistogramOpts, HistogramVec, IntCounter, IntCounterVec, IntGauge,
-    IntGaugeVec, Opts, Registry, TextEncoder,
+    Encoder, Histogram, HistogramOpts, HistogramVec, IntCounterVec, IntGauge, IntGaugeVec, Opts,
+    Registry, TextEncoder,
 };
 use tower::{Layer, Service};
 
@@ -30,6 +30,7 @@ const UNMATCHED_ROUTE_LABEL: &str = "<unmatched>";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SearchRequestOutcome {
     Hybrid,
+    Lexical,
     LexicalFallback,
     ProviderContractError,
     Unavailable,
@@ -114,6 +115,7 @@ impl SearchRequestOutcome {
     fn as_label(self) -> &'static str {
         match self {
             Self::Hybrid => "hybrid",
+            Self::Lexical => "lexical",
             Self::LexicalFallback => "lexical_fallback",
             Self::ProviderContractError => "provider_contract_error",
             Self::Unavailable => "unavailable",
@@ -183,7 +185,6 @@ struct MetricsInner {
     pub edges_cache_count: IntGauge,
     pub search_projection_jobs_total: IntCounterVec,
     pub search_requests_total: IntCounterVec,
-    pub search_candidate_set_overflow_total: IntCounter,
     pub search_request_duration_seconds: Histogram,
     pub search_repository_duration_seconds: Histogram,
     pub search_provider_duration_seconds: Histogram,
@@ -238,19 +239,15 @@ impl Metrics {
             &["outcome"],
         )?;
 
-        let search_candidate_set_overflow_total = IntCounter::new(
-            "search_candidate_set_overflow_total",
-            "Search requests whose authorized candidate set exceeded its hard bound and were answered from the lexical top-10 only",
-        )?;
-
         let duration_buckets = vec![
             0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 5.0, 10.0,
         ];
         // MAX_AUTHORIZED_CANDIDATES (search/repository.rs) hard-bounds successful
         // observed values at 1000. Keep the historical 1001 bucket as a legacy
         // compatibility series for existing Prometheus queries and dashboards.
-        // It is intentionally redundant with 1000 and is not an overflow signal;
-        // overflows are reported via search_candidate_set_overflow_total.
+        // It is intentionally redundant with 1000. Observations at 1000 mean the
+        // semantic shortlist was full and further nodes were only compared by
+        // embedding signature.
         let candidate_buckets = vec![
             1.0, 5.0, 10.0, 25.0, 50.0, 100.0, 250.0, 500.0, 750.0, 1000.0, 1001.0,
         ];
@@ -400,7 +397,6 @@ impl Metrics {
         registry.register(Box::new(edges_cache_count.clone()))?;
         registry.register(Box::new(search_projection_jobs_total.clone()))?;
         registry.register(Box::new(search_requests_total.clone()))?;
-        registry.register(Box::new(search_candidate_set_overflow_total.clone()))?;
         registry.register(Box::new(search_request_duration_seconds.clone()))?;
         registry.register(Box::new(search_repository_duration_seconds.clone()))?;
         registry.register(Box::new(search_provider_duration_seconds.clone()))?;
@@ -441,7 +437,6 @@ impl Metrics {
                 edges_cache_count,
                 search_projection_jobs_total,
                 search_requests_total,
-                search_candidate_set_overflow_total,
                 search_request_duration_seconds,
                 search_repository_duration_seconds,
                 search_provider_duration_seconds,
@@ -495,10 +490,6 @@ impl Metrics {
             .search_requests_total
             .with_label_values(&[outcome.as_label()])
             .inc();
-    }
-
-    pub fn search_candidate_set_overflow(&self) {
-        self.inner.search_candidate_set_overflow_total.inc();
     }
 
     pub fn observe_search_request_duration(&self, duration: Duration) {
@@ -819,6 +810,7 @@ mod tests {
         let metrics = test_metrics();
         let outcomes = [
             (SearchRequestOutcome::Hybrid, "hybrid"),
+            (SearchRequestOutcome::Lexical, "lexical"),
             (SearchRequestOutcome::LexicalFallback, "lexical_fallback"),
             (
                 SearchRequestOutcome::ProviderContractError,
@@ -846,7 +838,6 @@ mod tests {
     fn search_cost_metrics_use_bounded_non_user_controlled_labels_and_record_observations() {
         let metrics = test_metrics();
         metrics.search_request_outcome(SearchRequestOutcome::Hybrid);
-        metrics.search_candidate_set_overflow();
         metrics.observe_search_request_duration(Duration::from_millis(25));
         metrics.observe_search_repository_duration(Duration::from_millis(10));
         metrics.observe_search_provider_duration(Duration::from_millis(5));
@@ -854,7 +845,6 @@ mod tests {
 
         let rendered = String::from_utf8(metrics.render().expect("render metrics")).expect("utf8");
         assert!(rendered.contains("search_requests_total{outcome=\"hybrid\"} 1"));
-        assert!(rendered.contains("search_candidate_set_overflow_total 1"));
         assert!(rendered.contains("search_request_duration_seconds_count 1"));
         assert!(rendered.contains("search_repository_duration_seconds_count 1"));
         assert!(rendered.contains("search_provider_duration_seconds_count 1"));
@@ -978,10 +968,6 @@ mod tests {
                 "expected the successful hard-bound observation in bucket le={le}"
             );
         }
-        assert!(
-            rendered.contains("search_candidate_set_overflow_total 0"),
-            "the legacy 1001 bucket is not an overflow signal"
-        );
     }
 
     #[tokio::test]
