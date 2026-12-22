@@ -4,7 +4,7 @@
   "target": {
     "registry": "ghcr.io",
     "repository": "ghcr.io/alexdermohr/commonthing-proof-oci",
-    "visibility": "private",
+    "visibility": "public",
     "retention": {
       "state": "bootstrap_pending_lock",
       "future_lock_path": "platform/oci-proof-mirror.lock.json",
