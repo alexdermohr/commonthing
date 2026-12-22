@@ -99,7 +99,6 @@
     {/if}
   {:else if authView.showLoginLink}
     <a class="login-entry" href="/login" title="Anmelden" aria-label="Anmelden">
-      <span class="auth-symbol" aria-hidden="true">↪</span>
       <span class="auth-label">Anmelden</span>
     </a>
   {:else}
@@ -266,7 +265,11 @@
       gap: 0.125rem;
     }
 
-    .login-entry,
+    /* An anonymous visitor only has the login link and the menu up here,
+     * so the link keeps its word even at 320 px: a lone arrow symbol does
+     * not say "Anmelden" to someone who has never seen the app. Status
+     * buttons with long texts still collapse to their symbol. */
+    .login-entry:not(a),
     .auth-retry {
       box-sizing: border-box;
       width: 44px;
@@ -275,12 +278,16 @@
       padding: 0;
     }
 
-    .auth-symbol,
+    a.login-entry {
+      padding: 0 0.75rem;
+    }
+
+    :is(.login-entry:not(a), .auth-retry) .auth-symbol,
     .guest-badge-compact {
       display: inline;
     }
 
-    .auth-label,
+    :is(.login-entry:not(a), .auth-retry) .auth-label,
     .guest-badge-role,
     .guest-badge-cta {
       display: none;
