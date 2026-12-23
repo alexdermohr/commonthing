@@ -852,3 +852,43 @@ async fn standalone_migration_keeps_existing_data_and_refuses_lossy_rollback() {
     assert_eq!(ids(&proof.list(None, "").await).len(), 2);
     proof.database.cleanup().await;
 }
+
+#[tokio::test]
+#[serial]
+#[ignore = "requires direct PostgreSQL"]
+async fn a_later_message_with_the_creation_key_is_not_the_opening_contribution() {
+    let proof = proof().await;
+    let empty = json!({ "title": "Ohne ersten Beitrag" });
+    let created = proof.open(&proof.author, empty.clone(), 71).await;
+    let id = text(&created, "id").to_string();
+    proof
+        .write(&proof.author, &id, "Später geschrieben", 71)
+        .await;
+
+    let (status, replayed) = proof
+        .send(
+            "POST",
+            "/conversations",
+            Some(&proof.author),
+            Some(empty),
+            Some(71),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{replayed}");
+    assert_eq!(replayed["id"], id);
+
+    let (status, conflict) = proof
+        .send(
+            "POST",
+            "/conversations",
+            Some(&proof.author),
+            Some(json!({ "title": "Ohne ersten Beitrag", "content": "Später geschrieben" })),
+            Some(71),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{conflict}");
+    assert_eq!(conflict["code"], "idempotency_key_conflict");
+    proof.database.cleanup().await;
+}

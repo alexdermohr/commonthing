@@ -368,10 +368,12 @@ pub async fn create_conversation(
         .transpose()?;
     let related_node_id = validate_node_reference(request.related_node_id.as_deref())?;
     // The first contribution carries its own fingerprint, which disappears when
-    // that contribution is removed. Never fold its text into this digest.
+    // that contribution is removed. Never fold its text into this digest; only
+    // record that there was one, because a later message may reuse this key.
     let fingerprint = request_fingerprint(&json!({
         "title": title,
         "related_node_id": related_node_id,
+        "with_contribution": content.is_some(),
     }));
 
     let conversation_budget =
@@ -426,7 +428,8 @@ pub async fn create_conversation(
         .await
         .map_err(|error| database_error("load idempotent first contribution", error))?;
         let same_opening = match (&content, &opening) {
-            (None, None) => true,
+            // The digest already proves that this request had no contribution.
+            (None, _) => true,
             // A removed contribution has no comparable request left.
             (Some(_), Some((_, true))) => true,
             (Some(content), Some((stored, false))) => {
