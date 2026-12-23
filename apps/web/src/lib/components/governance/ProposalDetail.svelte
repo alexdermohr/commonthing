@@ -1,13 +1,12 @@
 <script lang="ts">
-  import { createEventDispatcher, onMount, tick } from "svelte";
+  import { onMount, tick } from "svelte";
   import { authStore } from "$lib/auth/store";
+  import ConversationPreview from "$lib/components/conversation/ConversationPreview.svelte";
   import ProposalProcess from "./ProposalProcess.svelte";
   import {
     GovernanceApiError,
     formatRemaining,
     getProposal,
-    listProposalMessages,
-    postProposalMessage,
     requestProposalRepeal,
     proposalStatusLabel,
     proposalTitle,
@@ -15,7 +14,6 @@
     submitVote,
     withdrawProposal,
     type ProposalDetail,
-    type ProposalMessage,
     type VoteChoice,
   } from "$lib/api/governance";
 
@@ -25,17 +23,10 @@
 
   let { proposalId }: Props = $props();
 
-  const dispatch = createEventDispatcher<{
-    messagecountchange: { proposalId: string; messageCount: number };
-  }>();
-
   let proposal: ProposalDetail | null = $state(null);
-  let messages: ProposalMessage[] = $state([]);
-  let knownMessageCount = $state(0);
   let loading = $state(true);
   let error = $state("");
   let vetoReason = $state("");
-  let messageBody = $state("");
   let repealSummary = $state("");
   let submitting = $state(false);
   let withdrawalDialog = $state<HTMLDialogElement>();
@@ -43,7 +34,6 @@
   let statusLabel = $state<HTMLSpanElement>();
   let withdrawalId: string | null = null;
 
-  let canDiscuss = $derived.by(() => $authStore.authenticated);
   let canDecide = $derived.by(
     () =>
       $authStore.authenticated &&
@@ -73,19 +63,6 @@
       !proposal.repealed_by_proposal_id,
   );
 
-  function normalizeMessageCount(count: unknown): number {
-    return typeof count === "number" &&
-      Number.isFinite(count) &&
-      Number.isSafeInteger(count) &&
-      count >= 0
-      ? count
-      : 0;
-  }
-
-  function incrementMessageCount(count: number): number {
-    return count < Number.MAX_SAFE_INTEGER ? count + 1 : count;
-  }
-
   function describeError(cause: unknown): string {
     if (cause instanceof GovernanceApiError) {
       if (cause.status === 403)
@@ -102,21 +79,7 @@
     loading = true;
     error = "";
     try {
-      const [loadedProposal, loadedMessages] = await Promise.all([
-        getProposal(proposalId),
-        listProposalMessages(proposalId),
-      ]);
-      proposal = loadedProposal;
-      messages = loadedMessages;
-      knownMessageCount = Math.max(
-        knownMessageCount,
-        normalizeMessageCount(loadedProposal.message_count),
-        loadedMessages.length,
-      );
-      dispatch("messagecountchange", {
-        proposalId,
-        messageCount: knownMessageCount,
-      });
+      proposal = await getProposal(proposalId);
     } catch (cause) {
       error = describeError(cause);
     } finally {
@@ -207,29 +170,6 @@
     try {
       await submitVote(proposal.id, choice);
       await refresh();
-    } catch (cause) {
-      error = describeError(cause);
-    } finally {
-      submitting = false;
-    }
-  }
-
-  async function postMessage() {
-    if (!proposal || !messageBody.trim() || submitting) return;
-    submitting = true;
-    error = "";
-    try {
-      const created = await postProposalMessage(proposal.id, messageBody);
-      messages = [...messages, created];
-      knownMessageCount = Math.max(
-        incrementMessageCount(knownMessageCount),
-        messages.length,
-      );
-      dispatch("messagecountchange", {
-        proposalId: proposal.id,
-        messageCount: knownMessageCount,
-      });
-      messageBody = "";
     } catch (cause) {
       error = describeError(cause);
     } finally {
@@ -358,7 +298,7 @@
       </section>
     {/if}
 
-    <ProposalProcess {proposal} messageCount={knownMessageCount} />
+    <ProposalProcess {proposal} messageCount={proposal.message_count} />
 
     {#if proposal.vetoes.length > 0}
       <section class="card" aria-labelledby="vetos-heading">
@@ -416,9 +356,6 @@
           <p id="withdraw-consequences">
             Damit beendest du das Verfahren endgültig. Der Antrag, die Beiträge
             und die bisherigen Verfahrensschritte bleiben sichtbar.
-            {#if messageBody.trim()}
-              Dein Entwurf wird nicht gesendet.
-            {/if}
           </p>
           <div class="withdraw-actions">
             <button type="button" onclick={() => withdrawalDialog?.close()}
@@ -507,50 +444,14 @@
       </section>
     {/if}
 
-    <section class="card" aria-labelledby="conversation-heading">
-      <h2 id="conversation-heading">Gesprächsraum</h2>
-      {#if messages.length === 0}<p class="muted">
-          Noch keine Gesprächsbeiträge.
-        </p>{/if}
-      <div class="entries">
-        {#each messages as message}
-          <article>
-            <div class="entry-meta">
-              <strong>{message.author_title}</strong><time
-                datetime={message.created_at}
-                >{new Date(message.created_at).toLocaleString("de-DE")}</time
-              >
-            </div>
-            <p>{message.body}</p>
-          </article>
-        {/each}
-      </div>
-      {#if canDiscuss && isOpen}
-        <div class="message-form">
-          <label for="message-body">Beitrag verfassen</label>
-          <textarea
-            id="message-body"
-            bind:value={messageBody}
-            maxlength="4000"
-            rows="4"></textarea>
-          <button
-            class="primary"
-            onclick={postMessage}
-            disabled={!messageBody.trim() || submitting}>Beitrag senden</button
-          >
-        </div>
-      {:else if canDiscuss && proposal.status === "withdrawn" && proposal.applicant_account_id === $authStore.account_id && messageBody.trim()}
-        <div class="message-form">
-          <label for="unsent-message">Ungesendeter Entwurf zum Kopieren</label>
-          <textarea id="unsent-message" readonly value={messageBody} rows="4"
-          ></textarea>
-        </div>
-      {:else if !$authStore.authenticated}
-        <p class="guest-note">
-          Melde dich an, um im Gesprächsraum mitzuschreiben.
-        </p>
-      {/if}
-    </section>
+    <div class="card">
+      <ConversationPreview
+        conversationId={proposal.conversation_id}
+        readOnly={!isOpen}
+        heading="Gespräch zum Antrag"
+        testId="proposal-conversation"
+      />
+    </div>
   {/if}
 </main>
 
@@ -702,8 +603,7 @@
     background: var(--accent);
     color: #fff;
   }
-  .action-card,
-  .message-form {
+  .action-card {
     display: grid;
     gap: 12px;
   }
@@ -742,24 +642,12 @@
     outline: 3px solid var(--accent);
     outline-offset: 2px;
   }
-  .message-form {
-    margin-top: 20px;
-  }
   .vote-buttons {
     flex-wrap: wrap;
   }
   .error {
     color: var(--danger);
     background: color-mix(in srgb, var(--danger) 10%, var(--panel-solid));
-  }
-  .muted,
-  .guest-note {
-    color: var(--muted);
-  }
-  .guest-note {
-    padding: 12px;
-    border-radius: 10px;
-    background: var(--panel-solid);
   }
   @media (max-width: 560px) {
     .topline,

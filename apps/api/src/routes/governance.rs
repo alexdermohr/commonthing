@@ -28,6 +28,9 @@ use tokio::{
     time::{timeout, Duration},
 };
 
+use super::conversations::{
+    parse_idempotency_key, post_message, ConversationApiError, CreateMessageRequest,
+};
 use super::webgemeindezentren::{
     ensure_webgemeindezentrum_activity_faden, repair_webgemeindezentrum_activity_faden,
 };
@@ -36,10 +39,10 @@ use crate::config::{
     DomainAccountWriteSource, DomainEdgeWriteSource, DomainNodeWriteSource, DomainReadSource,
 };
 use crate::governance::{
-    self, CreateProposalError, GuestExitError, MessageError, ProposalIdempotency,
-    ProposalListEntry, ProposalMessage, ProposalStatus, ProposalWithCounts, Veto, VetoError,
-    VoteChoice, VoteError, VoteWriteOutcome, MESSAGE_BODY_MAX_CHARS, PROPOSAL_TITLE_MAX_CHARS,
-    SUMMARY_MAX_CHARS, VETO_REASON_MAX_CHARS,
+    self, CreateProposalError, GuestExitError, ProposalIdempotency, ProposalListEntry,
+    ProposalMessage, ProposalStatus, ProposalWithCounts, Veto, VetoError, VoteChoice, VoteError,
+    VoteWriteOutcome, MESSAGE_BODY_MAX_CHARS, PROPOSAL_TITLE_MAX_CHARS, SUMMARY_MAX_CHARS,
+    VETO_REASON_MAX_CHARS,
 };
 use crate::middleware::auth::AuthContext;
 use crate::state::{reserve_postgres_domain_operation, ApiState};
@@ -335,6 +338,8 @@ async fn finalize_due(state: &ApiState, pool: &PgPool) -> Result<(), ApiError> {
 #[derive(Debug, Serialize)]
 pub struct ProposalView {
     pub id: String,
+    /// Das öffentliche Gespräch dieses Antrags, siehe `/conversations/{id}`.
+    pub conversation_id: String,
     pub kind: String,
     pub webgemeindezentrum_id: String,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -385,6 +390,7 @@ fn proposal_view(proposal: ProposalWithCounts, now: DateTime<Utc>) -> ProposalVi
 
     ProposalView {
         id: proposal.id,
+        conversation_id: proposal.conversation_id,
         kind: proposal.kind,
         webgemeindezentrum_id: proposal.webgemeindezentrum_id,
         title: proposal.title,
@@ -1127,16 +1133,17 @@ pub async fn list_proposal_messages(
     Ok(Json(messages))
 }
 
-/// POST /proposals/{id}/messages — öffentlicher Beitrag eines angemeldeten
-/// Accounts während einer offenen Phase.
+/// POST /proposals/{id}/messages — Kompatibilitätsweg in das gemeinsame
+/// Gesprächsmodell. Es gelten dieselben Regeln wie für jedes Gespräch.
 pub async fn post_proposal_message(
     State(state): State<ApiState>,
     Extension(auth): Extension<AuthContext>,
     Path(id): Path<String>,
+    headers: HeaderMap,
     Json(payload): Json<Value>,
 ) -> Result<(StatusCode, Json<ProposalMessage>), ApiError> {
     let pool = require_pool(&state)?;
-    let account_id = require_account_id(&auth)?;
+    require_account_id(&auth)?;
 
     let object = payload
         .as_object()
@@ -1147,44 +1154,46 @@ pub async fn post_proposal_message(
         }
     }
     let body = required_trimmed_text(object.get("body"), "body", MESSAGE_BODY_MAX_CHARS)?;
+    // Ältere Aufrufer senden keinen Schlüssel und wiederholen auf eigene Gefahr.
+    let idempotency_key = if headers.contains_key("idempotency-key") {
+        parse_idempotency_key(&headers).map_err(ConversationApiError::into_plain)?
+    } else {
+        uuid::Uuid::new_v4().to_string()
+    };
 
-    let proposal = governance::get_proposal(pool, &id)
+    let conversation_id = governance::conversation_id(pool, &id)
         .await
-        .map_err(internal_error("get_proposal_for_message"))?
+        .map_err(internal_error("find_proposal_conversation"))?
         .ok_or((StatusCode::NOT_FOUND, "proposal not found".to_string()))?;
-    let title = account_title(&state, &account_id).await;
-    let message = governance::add_message(pool, &id, &account_id, &title, &body, Utc::now())
-        .await
-        .map_err(|error| match error {
-            MessageError::NotFound => (StatusCode::NOT_FOUND, "proposal not found".to_string()),
-            MessageError::WrongPhase => (
-                StatusCode::CONFLICT,
-                "the conversation is closed for finalized proposals".to_string(),
-            ),
-            MessageError::Database(error) => internal_error("add_message")(error),
-        })?;
-
-    if let Err((status, error)) = ensure_webgemeindezentrum_activity_faden(
+    let (status, message) = post_message(
         &state,
         &auth,
-        &proposal.webgemeindezentrum_id,
-        super::edges::FadenType::Conversation,
-        &id,
+        &conversation_id,
+        idempotency_key,
+        CreateMessageRequest::text(body),
     )
     .await
-    {
-        tracing::error!(
-            event = "governance.message_faden_projection.failed",
-            proposal_id = %id,
-            message_id = %message.id,
-            center_id = %proposal.webgemeindezentrum_id,
-            %status,
-            %error,
-            "Proposal message remains durable; its derived center Faden is missing"
-        );
-    }
-
-    Ok((StatusCode::CREATED, Json(message)))
+    .map_err(ConversationApiError::into_plain)?;
+    let body = message.content.ok_or((
+        StatusCode::GONE,
+        "this contribution was removed".to_string(),
+    ))?;
+    let created_at = message
+        .created_at
+        .parse()
+        .map_err(|error: chrono::ParseError| {
+            internal_error("parse_message_time")(sqlx::Error::Decode(error.into()))
+        })?;
+    Ok((
+        status,
+        Json(ProposalMessage {
+            id: message.id,
+            author_account_id: message.author_account_id,
+            author_title: message.author_title,
+            body,
+            created_at,
+        }),
+    ))
 }
 
 /// Führt den bereits frisch bestätigten Gast-Austritt aus. Der Aufrufer muss
@@ -1364,6 +1373,7 @@ mod tests {
         ProposalListEntry {
             proposal: ProposalWithCounts {
                 id: "proposal-1".to_string(),
+                conversation_id: "conversation-1".to_string(),
                 kind: "sachantrag".to_string(),
                 webgemeindezentrum_id: "wgz-1".to_string(),
                 title: Some("Testantrag".to_string()),

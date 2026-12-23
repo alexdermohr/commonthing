@@ -15,9 +15,17 @@
 
   interface Props {
     onpost: (contribution: Contribution, key: string) => Promise<boolean>;
+    /** The room closed meanwhile; what was written can still be copied. */
+    readOnly?: boolean;
+    /** Tells the room that unsent text would be lost without this field. */
+    drafted?: boolean;
   }
 
-  let { onpost }: Props = $props();
+  let {
+    onpost,
+    readOnly = false,
+    drafted = $bindable(false),
+  }: Props = $props();
 
   let draft = $state("");
   let purpose = $state<MessagePurpose | null>(null);
@@ -29,6 +37,9 @@
   let posting = $state(false);
   let input: HTMLTextAreaElement | undefined = $state();
   let operation = { key: "", request: "" };
+  $effect(() => {
+    drafted = !!draft.trim();
+  });
 
   export async function refer(
     kind: ReferenceKind,
@@ -56,7 +67,7 @@
 
   async function submit() {
     const content = draft.trim();
-    if (!content || posting) return;
+    if (!content || posting || readOnly) return;
     const contribution: Contribution = {
       content,
       ...(purpose ? { purpose } : {}),
@@ -106,7 +117,7 @@
   >
 {/snippet}
 
-{#if target}
+{#if target && !readOnly}
   <div class="target">
     <p>
       <strong
@@ -130,33 +141,38 @@
     </button>
   </div>
 {/if}
-{#if choosing}
+{#if choosing && !readOnly}
   <div class="choices" role="group" aria-label="Beitrag kennzeichnen">
     {@render choice("frage", "Als Frage")}
     {@render choice("quelle", "Als Quelle")}
   </div>
 {/if}
 <form
+  class:closed={readOnly}
   onsubmit={(event) => {
     event.preventDefault();
     void submit();
   }}
 >
-  <button
-    type="button"
-    class="icon"
-    aria-label="Beitrag kennzeichnen"
-    aria-expanded={choosing}
-    onclick={() => {
-      choosing = !choosing;
-      if (!choosing) purpose = null;
-    }}
-  >
-    <svg viewBox="0 0 24 24" aria-hidden="true"
-      ><path d="M12 5v14M5 12h14" /></svg
+  {#if !readOnly}
+    <button
+      type="button"
+      class="icon"
+      aria-label="Beitrag kennzeichnen"
+      aria-expanded={choosing}
+      onclick={() => {
+        choosing = !choosing;
+        if (!choosing) purpose = null;
+      }}
     >
-  </button>
-  <label class="visually-hidden" for="room-draft">Neuer Beitrag</label>
+      <svg viewBox="0 0 24 24" aria-hidden="true"
+        ><path d="M12 5v14M5 12h14" /></svg
+      >
+    </button>
+  {/if}
+  <label class:visually-hidden={!readOnly} class="unsent" for="room-draft"
+    >{readOnly ? "Ungesendeter Entwurf zum Kopieren" : "Neuer Beitrag"}</label
+  >
   <textarea
     bind:this={input}
     id="room-draft"
@@ -167,19 +183,22 @@
       : "Schreibe einen Beitrag…"}
     title="Mit Strg und Eingabetaste veröffentlichen"
     required
+    readonly={readOnly}
     bind:value={draft}
     onkeydown={keydown}
   ></textarea>
-  <button
-    type="submit"
-    class="icon send"
-    aria-label="Beitrag veröffentlichen"
-    disabled={posting || !draft.trim()}
-  >
-    <svg viewBox="0 0 24 24" aria-hidden="true"
-      ><path d="M12 19V5M6 11l6-6 6 6" /></svg
+  {#if !readOnly}
+    <button
+      type="submit"
+      class="icon send"
+      aria-label="Beitrag veröffentlichen"
+      disabled={posting || !draft.trim()}
     >
-  </button>
+      <svg viewBox="0 0 24 24" aria-hidden="true"
+        ><path d="M12 19V5M6 11l6-6 6 6" /></svg
+      >
+    </button>
+  {/if}
 </form>
 
 <style>
@@ -191,6 +210,16 @@
     border: 1px solid var(--panel-border-strong);
     border-radius: 24px;
     background: var(--panel-solid);
+  }
+  form.closed {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 0.6rem 1rem;
+    border-radius: 14px;
+  }
+  form.closed .unsent {
+    color: var(--muted);
+    font-size: 0.85rem;
   }
   form:has(textarea:focus-visible) {
     outline: 3px solid var(--accent);

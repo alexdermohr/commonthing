@@ -17,6 +17,8 @@ export interface ProposalViewerParticipation {
 
 export interface Proposal {
   id: string;
+  /** The public conversation about this proposal. */
+  conversation_id: string;
   kind: "weberantrag" | "sachantrag";
   webgemeindezentrum_id: string;
   title?: string;
@@ -61,14 +63,6 @@ export interface Veto {
 
 export interface ProposalDetail extends Proposal {
   vetoes: Veto[];
-}
-
-export interface ProposalMessage {
-  id: string;
-  author_account_id: string | null;
-  author_title: string;
-  body: string;
-  created_at: string;
 }
 
 export class GovernanceApiError extends Error {
@@ -202,27 +196,6 @@ export async function submitVote(
   );
   invalidateAccountAttention();
   return vote;
-}
-
-export function listProposalMessages(id: string): Promise<ProposalMessage[]> {
-  return request<ProposalMessage[]>(
-    `/api/proposals/${encodeURIComponent(id)}/messages`,
-  );
-}
-
-export async function postProposalMessage(
-  id: string,
-  body: string,
-): Promise<ProposalMessage> {
-  const message = await request<ProposalMessage>(
-    `/api/proposals/${encodeURIComponent(id)}/messages`,
-    {
-      method: "POST",
-      body: JSON.stringify({ body: body.trim() }),
-    },
-  );
-  invalidateAccountAttention();
-  return message;
 }
 
 export function formatRemaining(seconds?: number): string {

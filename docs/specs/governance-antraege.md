@@ -9,7 +9,7 @@ lifecycle_state: active
 role: norm
 organ: governance
 owner: governance
-last_reviewed: 2026-08-16
+last_reviewed: 2026-12-23
 review_after: 2026-10-12
 depends_on:
   - specs.garnrolle-knoten-faden
@@ -18,9 +18,12 @@ relations:
     target: docs/domain/vocabulary.md
   - type: relates_to
     target: docs/specs/ortsweberei-webgemeindezentrum.md
+  - type: relates_to
+    target: docs/specs/gespraechsraeume.md
 verifies_with:
   - apps/api/tests/api_governance_guards.rs
   - apps/api/tests/db_governance.rs
+  - apps/api/tests/db_node_conversations/proposals.rs
   - apps/web/src/lib/api/governance.test.ts
   - apps/web/tests/governance.spec.ts
   - apps/web/tests/proofs/governance-full-flow.proof.ts
@@ -259,13 +262,18 @@ fail-closed statt auf eine zweite Wahrheit auszuweichen.
 
 ## Gesprächsraum
 
-Jeder Antrag besitzt einen öffentlichen, lesbaren Gesprächsraum.
+Jeder Antrag besitzt genau ein öffentliches, lesbares Gespräch. Es ist ein
+gewöhnlicher Gesprächsraum nach `docs/specs/gespraechsraeume.md`, mit denselben
+Beiträgen, Fassungen, Einwänden und derselben Vollbildansicht. Der Antrag nennt
+es als `conversation_id`.
 
 - Nicht angemeldete Besucher dürfen lesen.
 - Angemeldete Gäste, Weber und Administratoren dürfen während einer offenen
   Phase Beiträge verfassen.
 - Nach Abschluss bleibt der Gesprächsraum als Verfahrensnachweis lesbar, aber
-  geschlossen.
+  geschlossen. Beiträge und Änderungen werden mit `409 conversation_closed`
+  abgewiesen. Eigene Beiträge lassen sich weiterhin entfernen, und die
+  Administration kann moderieren.
 - Beim Löschen eines Gastaccounts bleiben Beiträge als Verfahrensspur erhalten;
   die aktive Accountbindung des Beitrags wird entfernt.
 
@@ -309,8 +317,9 @@ Die Oberfläche bietet:
 - Vetos und Beitragszahlen sowie Stimmen erst, wenn eine Abstimmungsphase
   existiert oder abgeschlossen wurde;
 - keine als Fäden gezeichneten Kategorien, Zähler oder Verfahrensphasen;
-- den öffentlichen Gesprächsraum;
-- für angemeldete Accounts das Beitragsfeld;
+- eine Vorschau der neuesten Beiträge, die in den öffentlichen Gesprächsraum
+  führt. Geschrieben wird dort, und der Raum zeigt Status und Weg zurück zum
+  Antrag;
 - für Weber und Administratoren bei fremden Anträgen die kontextabhängigen
   Veto- und Abstimmungsaktionen;
 - für Gäste Weberantrag und Gast-Austritt;
@@ -327,10 +336,12 @@ derselben Anfrage liefert den vorhandenen Antrag in seinem heutigen Stand, auch
 wenn die antragstellende Garnrolle inzwischen eine andere Rolle hat. Derselbe
 Schlüssel mit anderem Inhalt wird mit `409` abgewiesen.
 
-`GET /api/proposals` liefert für jeden Antrag `message_count`. Solange die
-Governance-Gespräche noch nicht auf die kanonische Release-B-Konversation
-umgeschaltet sind, stammt dieser Zähler aus `governance_messages`, der derzeit
-maßgeblichen Beitragstabelle. Die Sicht `?ereignis=gespraech` zeigt genau
+`GET` und `POST /api/proposals/{id}/messages` bleiben als ältere Adresse
+desselben Gesprächs bestehen. Sie lesen und schreiben `domain_messages`, nehmen
+freiwillig einen `Idempotency-Key` und behalten ihre bisherige Antwortform.
+
+`GET /api/proposals` liefert für jeden Antrag `message_count`. Er zählt die
+nicht entfernten Beiträge des Gesprächs. Die Sicht `?ereignis=gespraech` zeigt genau
 Anträge mit `message_count > 0` — unabhängig davon, ob sie sich in Konsent,
 Abstimmung oder bereits im Abschluss befinden. Ein Abstimmungsstatus allein
 belegt kein Gespräch. Der Zähler ist eine Momentaufnahme der Listenabfrage; er

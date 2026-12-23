@@ -1,0 +1,415 @@
+//! Proposal conversations use the canonical model: the move of existing
+//! contributions, one set of write rules, and the end of a proposal.
+
+use super::standalone::{proof, text, Proof};
+use super::*;
+use serde_json::{json, Value};
+use sqlx::Executor;
+
+const UP: &str =
+    include_str!("../../migrations/20261223000003_governance_conversation_cutover.up.sql");
+const DOWN: &str =
+    include_str!("../../migrations/20261223000003_governance_conversation_cutover.down.sql");
+const PROPOSAL_ID: &str = "83000000-0000-4000-8000-0000000000a1";
+const FIRST_ID: &str = "83000000-0000-4000-8000-0000000000b1";
+const SECOND_ID: &str = "83000000-0000-4000-8000-0000000000b2";
+
+/// An open proposal of the author. Returns the id of its conversation.
+async fn seed_proposal(pool: &sqlx::PgPool) -> String {
+    sqlx::query(
+        "INSERT INTO governance_proposals (
+             id, kind, webgemeindezentrum_id, title, applicant_account_id, applicant_title,
+             status, created_at, consent_until
+         ) VALUES ($1::uuid, 'sachantrag', 'webgemeindezentrum-hammer-park',
+                   'Fahrradwerkstatt öffnen', $2, 'Autorin', 'consent',
+                   NOW() - INTERVAL '1 day', NOW() + INTERVAL '6 days')",
+    )
+    .bind(PROPOSAL_ID)
+    .bind(AUTHOR_ID)
+    .execute(pool)
+    .await
+    .expect("seed proposal");
+    sqlx::query_scalar("SELECT id::text FROM domain_conversations WHERE proposal_id = $1::uuid")
+        .bind(PROPOSAL_ID)
+        .fetch_one(pool)
+        .await
+        .expect("proposal conversation")
+}
+
+async fn run(pool: &sqlx::PgPool, migration: &'static str) -> Result<(), sqlx::Error> {
+    let mut tx = pool.begin().await?;
+    tx.execute(migration).await?;
+    tx.commit().await
+}
+
+async fn seed_legacy_message(pool: &sqlx::PgPool, id: &str, author: Option<&str>, body: &str) {
+    sqlx::query(
+        "INSERT INTO governance_messages
+             (id, proposal_id, author_account_id, author_title, body, created_at)
+         VALUES ($1::uuid, $2::uuid, $3, 'Früherer Name', $4, '2026-12-01T10:00:00.123456Z')",
+    )
+    .bind(id)
+    .bind(PROPOSAL_ID)
+    .bind(author)
+    .bind(body)
+    .execute(pool)
+    .await
+    .expect("seed legacy message");
+}
+
+async fn count(pool: &sqlx::PgPool, sql: &str) -> i64 {
+    sqlx::query_scalar(sql).fetch_one(pool).await.expect(sql)
+}
+
+async fn set_deadline(pool: &sqlx::PgPool, sql: &str) {
+    sqlx::query(sql)
+        .bind(PROPOSAL_ID)
+        .execute(pool)
+        .await
+        .expect("move proposal deadline");
+}
+
+impl Proof {
+    async fn proposal_messages(&self) -> Vec<Value> {
+        let (status, body) = self
+            .send(
+                "GET",
+                &format!("/proposals/{PROPOSAL_ID}/messages"),
+                None,
+                None,
+                None,
+                None,
+            )
+            .await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body.as_array().expect("messages").clone()
+    }
+
+    async fn say(
+        &self,
+        cookie: &str,
+        conversation: &str,
+        content: &str,
+        key: u32,
+    ) -> (StatusCode, Value) {
+        self.send(
+            "POST",
+            &format!("/conversations/{conversation}/messages"),
+            Some(cookie),
+            Some(json!({ "content": content })),
+            Some(key),
+            None,
+        )
+        .await
+    }
+
+    async fn change(
+        &self,
+        method: &str,
+        cookie: &str,
+        message: &Value,
+        body: Option<Value>,
+    ) -> (StatusCode, Value) {
+        self.send(
+            method,
+            &format!(
+                "/conversations/{}/messages/{}",
+                text(message, "conversation_id"),
+                text(message, "id")
+            ),
+            Some(cookie),
+            body,
+            None,
+            Some(text(message, "updated_at")),
+        )
+        .await
+    }
+}
+
+#[tokio::test]
+#[serial]
+#[ignore = "requires direct PostgreSQL"]
+async fn cutover_moves_every_contribution_and_keeps_removed_text_out_of_the_evidence() {
+    let proof = proof().await;
+    let pool = &proof.pool;
+    let conversation = seed_proposal(pool).await;
+    run(pool, DOWN)
+        .await
+        .expect("an unused cutover is reversible");
+
+    // The same instant twice, a severed author, Unicode and line breaks.
+    let second = "Zweite Zeile\nmit „Zeichen“ 🚲 und \\ \"Anführung\"";
+    seed_legacy_message(pool, SECOND_ID, Some(OTHER_ID), second).await;
+    seed_legacy_message(pool, FIRST_ID, None, "Beitrag ohne Konto").await;
+
+    // A differing row under the same id must stop everything.
+    let mut tampered = pool.begin().await.expect("begin tampered copy");
+    sqlx::query(
+        "INSERT INTO domain_messages (id, conversation_id, author_title, content, idempotency_key)
+         VALUES ($1::uuid, $2::uuid, 'Früherer Name', 'Anderer Text', $1::uuid)",
+    )
+    .bind(FIRST_ID)
+    .bind(&conversation)
+    .execute(&mut *tampered)
+    .await
+    .expect("seed deviating copy");
+    let error = tampered
+        .execute(UP)
+        .await
+        .expect_err("deviation must abort");
+    assert!(error.to_string().contains("copy differs from its source"));
+    tampered.rollback().await.expect("rollback tampered copy");
+
+    let events = "SELECT count(*) FROM domain_outbox WHERE aggregate_type = 'message'";
+    let events_before = count(pool, events).await;
+    run(pool, UP).await.expect("move contributions");
+    assert_eq!(count(pool, events).await, events_before);
+
+    let (status, page) = proof
+        .send(
+            "GET",
+            &format!("/conversations/{conversation}/messages"),
+            None,
+            None,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    let items = page["items"].as_array().expect("items");
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0]["id"], FIRST_ID);
+    assert_eq!(items[0]["author_account_id"], Value::Null);
+    assert_eq!(items[0]["author_title"], "Früherer Name");
+    assert_eq!(items[1]["content"], second);
+    assert_eq!(items[1]["created_at"], items[1]["updated_at"]);
+    let compatible = proof.proposal_messages().await;
+    assert_eq!(compatible.len(), 2);
+    assert_eq!(compatible[1]["body"], second);
+    assert_eq!(compatible[1]["author_account_id"], OTHER_ID);
+
+    let refused = sqlx::query("UPDATE governance_messages SET body = 'neu'")
+        .execute(pool)
+        .await
+        .expect_err("evidence is read-only");
+    assert_eq!(
+        refused
+            .as_database_error()
+            .and_then(|error| error.constraint()),
+        Some("governance_messages_read_only")
+    );
+
+    // Unchanged content may go back and forth without loss.
+    run(pool, DOWN)
+        .await
+        .expect("identical content is reversible");
+    assert_eq!(count(pool, "SELECT count(*) FROM domain_messages").await, 0);
+    run(pool, UP).await.expect("move contributions again");
+
+    let (status, removed) = proof.change("DELETE", &proof.other, &items[1], None).await;
+    assert_eq!(status, StatusCode::OK, "{removed}");
+    assert_eq!(
+        count(pool, "SELECT count(*) FROM governance_messages").await,
+        1,
+        "removed text must not survive in the old table"
+    );
+    assert_eq!(proof.proposal_messages().await.len(), 1);
+    run(pool, DOWN)
+        .await
+        .expect_err("a removal must never be undone by a rollback");
+
+    // The end of an account severs both copies.
+    sqlx::query("UPDATE governance_messages SET author_account_id = NULL")
+        .execute(pool)
+        .await
+        .expect("severing an author stays possible");
+    proof.database.cleanup().await;
+}
+
+#[tokio::test]
+#[serial]
+#[ignore = "requires direct PostgreSQL"]
+async fn proposal_conversation_follows_the_common_rules_and_ends_with_the_decision() {
+    let proof = proof().await;
+    let pool = &proof.pool;
+    let conversation = seed_proposal(pool).await;
+
+    let (status, first) = proof
+        .say(&proof.guest, &conversation, "Ich helfe beim Aufbau.", 1)
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{first}");
+    let (status, anonymous) = proof
+        .send(
+            "POST",
+            &format!("/conversations/{conversation}/messages"),
+            None,
+            Some(json!({ "content": "Ohne Konto" })),
+            Some(9),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{anonymous}");
+    let (status, _) = proof
+        .change(
+            "PATCH",
+            &proof.admin,
+            &first,
+            Some(json!({ "content": "Fremd" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+
+    // The former route writes into the same conversation and may be repeated.
+    let compatible = format!("/proposals/{PROPOSAL_ID}/messages");
+    for expected in [StatusCode::CREATED, StatusCode::OK] {
+        let (status, body) = proof
+            .send(
+                "POST",
+                &compatible,
+                Some(&proof.other),
+                Some(json!({ "body": "Wer hat Werkzeug?" })),
+                Some(2),
+                None,
+            )
+            .await;
+        assert_eq!(status, expected, "{body}");
+        assert_eq!(body["body"], "Wer hat Werkzeug?");
+    }
+    assert_eq!(proof.proposal_messages().await.len(), 2);
+    assert_eq!(
+        count(pool, "SELECT count(*) FROM governance_messages").await,
+        0,
+        "there is one truth"
+    );
+
+    let page = proof.list(None, "?q=fahrradwerkstatt").await;
+    assert_eq!(page["items"][0]["id"], conversation.as_str());
+    assert_eq!(page["items"][0]["message_count"], 2);
+    let (status, detail) = proof
+        .send(
+            "GET",
+            &format!("/proposals/{PROPOSAL_ID}"),
+            None,
+            None,
+            None,
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{detail}");
+    assert_eq!(detail["message_count"], 2);
+    assert_eq!(detail["conversation_id"], conversation.as_str());
+    let room = format!("/conversations/{conversation}");
+    let (_, open) = proof.send("GET", &room, None, None, None, None).await;
+    assert_eq!(open["lifecycle_state"], "active");
+    assert_eq!(open["proposal_id"], PROPOSAL_ID);
+
+    // A veto and a passed deadline open the vote. The conversation goes on
+    // without waiting for the periodic evaluation.
+    sqlx::query(
+        "INSERT INTO governance_vetoes (proposal_id, weber_account_id, weber_title, reason)
+         VALUES ($1::uuid, $2, 'Anderer Weber', 'Zu teuer')",
+    )
+    .bind(PROPOSAL_ID)
+    .bind(OTHER_ID)
+    .execute(pool)
+    .await
+    .expect("seed veto");
+    set_deadline(
+        pool,
+        "UPDATE governance_proposals SET consent_until = NOW() - INTERVAL '1 hour'
+         WHERE id = $1::uuid",
+    )
+    .await;
+    let (status, voting) = proof
+        .say(&proof.author, &conversation, "Dann stimmen wir ab.", 3)
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{voting}");
+
+    set_deadline(
+        pool,
+        "UPDATE governance_proposals SET voting_until = NOW() - INTERVAL '1 minute'
+         WHERE id = $1::uuid",
+    )
+    .await;
+    let (status, closed) = proof
+        .say(&proof.author, &conversation, "Noch ein Nachtrag", 4)
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{closed}");
+    assert_eq!(closed["code"], "conversation_closed");
+    let (_, decided) = proof.send("GET", &room, None, None, None, None).await;
+    assert_eq!(decided["lifecycle_state"], "closed");
+    // A lost answer still finds its contribution, another text does not.
+    let (status, replayed) = proof
+        .say(&proof.author, &conversation, "Dann stimmen wir ab.", 3)
+        .await;
+    assert_eq!(status, StatusCode::OK, "{replayed}");
+    assert_eq!(replayed["id"], voting["id"]);
+    let (status, _) = proof.say(&proof.author, &conversation, "Anders", 3).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    let (status, refused) = proof
+        .change(
+            "PATCH",
+            &proof.guest,
+            &first,
+            Some(json!({ "content": "Später anders" })),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
+    assert_eq!(refused["code"], "conversation_closed");
+    let (status, removed) = proof.change("DELETE", &proof.guest, &first, None).await;
+    assert_eq!(status, StatusCode::OK, "{removed}");
+    assert_eq!(removed["content"], Value::Null);
+    proof.database.cleanup().await;
+}
+
+/// Account exit and finalization lock account before proposal. A contribution
+/// has to follow the same order or both could wait for each other forever.
+#[tokio::test]
+#[serial]
+#[ignore = "requires direct PostgreSQL"]
+async fn proposal_message_locks_author_account_before_proposal() {
+    let proof = proof().await;
+    let conversation = seed_proposal(&proof.pool).await;
+    let mut account_blocker = proof.pool.begin().await.expect("begin author blocker");
+    sqlx::query("SELECT id FROM domain_accounts WHERE id = $1 FOR UPDATE")
+        .bind(GUEST_ID)
+        .execute(&mut *account_blocker)
+        .await
+        .expect("lock author account");
+
+    let writer = tokio::spawn(json_response_owned(
+        proof.app.clone(),
+        request(
+            "POST",
+            &format!("/conversations/{conversation}/messages"),
+            Some(&proof.guest),
+            Some(r#"{"content":"Lock-order proof"}"#),
+            Some("83000000-0000-4000-8000-0000000000c1"),
+            None,
+        ),
+    ));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert!(
+        !writer.is_finished(),
+        "the writer must wait for the account"
+    );
+    let mut probe = proof.pool.begin().await.expect("begin proposal probe");
+    sqlx::query("SELECT id FROM governance_proposals WHERE id = $1::uuid FOR UPDATE NOWAIT")
+        .bind(PROPOSAL_ID)
+        .execute(&mut *probe)
+        .await
+        .expect("the proposal stays unlocked meanwhile");
+    probe.rollback().await.expect("release proposal probe");
+    account_blocker.commit().await.expect("release author");
+    let (status, body) = tokio::time::timeout(Duration::from_secs(5), writer)
+        .await
+        .expect("writer completes")
+        .expect("writer task");
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    proof.database.cleanup().await;
+}
+
+async fn json_response_owned(app: Router, request: Request<body::Body>) -> (StatusCode, Value) {
+    json_response(&app, request).await
+}

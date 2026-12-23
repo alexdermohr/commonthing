@@ -275,7 +275,7 @@ pub async fn list_conversations(
                AND conversation.visibility = 'public'
                AND (
                    conversation.conversation_type = 'standalone'
-                   OR (conversation.conversation_type = 'webgemeindezentrum'
+                   OR (conversation.conversation_type IN ('webgemeindezentrum', 'governance_proposal')
                        AND latest.created_at IS NOT NULL)
                    OR (conversation.conversation_type = 'node'
                        AND latest.created_at IS NOT NULL

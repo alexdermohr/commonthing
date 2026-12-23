@@ -138,6 +138,10 @@
                   Eintrag auf der Karte
                 {:else if item.conversation_type === "webgemeindezentrum"}
                   Webgemeindezentrum
+                {:else if item.conversation_type === "governance_proposal"}
+                  {item.lifecycle_state === "closed"
+                    ? "Entschiedener Antrag"
+                    : "Offener Antrag"}
                 {:else if item.related_node_title}
                   Verbunden mit {item.related_node_title}
                 {/if}

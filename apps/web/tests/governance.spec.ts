@@ -1,11 +1,14 @@
 import { readFileSync } from "node:fs";
 import { expect, test, type Page, type Route } from "@playwright/test";
+import type { ConversationMessage } from "../src/lib/api/nodeConversation";
+import { countAspects, PLAIN } from "./fixtures/conversationMessages";
 import { mockApiResponses } from "./fixtures/mockApi";
 
 const GUEST_ID = "guest-governance-e2e";
 const WEBER_ID = "weber-governance-e2e";
 const PROPOSAL_ID = "11111111-1111-4111-8111-111111111111";
 const SECOND_PROPOSAL_ID = "22222222-2222-4222-8222-222222222222";
+const CONVERSATION_ID = "33333333-3333-5333-8333-333333333333";
 
 function proposal(
   status: "consent" | "voting" = "consent",
@@ -13,6 +16,7 @@ function proposal(
 ) {
   return {
     id: PROPOSAL_ID,
+    conversation_id: CONVERSATION_ID,
     kind: "weberantrag",
     webgemeindezentrum_id: "webgemeindezentrum-hammer-park",
     applicant_account_id: GUEST_ID,
@@ -56,33 +60,101 @@ function sachProposal() {
   };
 }
 
+function contribution(
+  id: string,
+  authorId: string,
+  content: string,
+): ConversationMessage {
+  return {
+    id,
+    conversation_id: CONVERSATION_ID,
+    author_account_id: authorId,
+    author_title: authorId === WEBER_ID ? "Weber im Test" : "Gast im Test",
+    content,
+    created_at: "2026-07-14T12:00:00Z",
+    updated_at: "2026-07-14T12:00:00Z",
+    deleted_at: null,
+    ...PLAIN,
+  };
+}
+
+/** The one conversation behind the proposal, as the room reads and writes it. */
+async function installProposalConversation(
+  page: Page,
+  messages: ConversationMessage[],
+) {
+  const state = { closed: false, posts: [] as unknown[] };
+  await page.route(`**/api/conversations/${CONVERSATION_ID}**`, (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    const page = {
+      items: messages,
+      page: { limit: 50, next_cursor: null, has_more: false },
+      change_cursor: "stand",
+      next_since: "stand",
+      has_more: false,
+      aspects: countAspects(messages),
+    };
+    if (path.endsWith("/changes")) return route.fulfill({ json: page });
+    if (!path.endsWith("/messages"))
+      return route.fulfill({
+        json: {
+          id: CONVERSATION_ID,
+          conversation_type: "governance_proposal",
+          proposal_id: PROPOSAL_ID,
+          node_id: null,
+          title: "Weberstatus für Gast im Test",
+          title_moderated: false,
+          created_by_account_id: null,
+          created_by_title: null,
+          related_node_id: null,
+          related_node_title: null,
+          lifecycle_state: state.closed ? "closed" : "active",
+          visibility: "public",
+          created_at: "2026-07-14T10:00:00Z",
+          updated_at: "2026-07-14T10:00:00Z",
+          deleted_at: null,
+        },
+      });
+    if (request.method() === "GET") return route.fulfill({ json: page });
+    if (state.closed)
+      return route.fulfill({
+        status: 409,
+        json: { code: "conversation_closed", message: "" },
+      });
+    const body = request.postDataJSON() as { content: string };
+    state.posts.push(body);
+    const created = contribution(
+      `message-new-${state.posts.length}`,
+      GUEST_ID,
+      body.content,
+    );
+    messages.push(created);
+    return route.fulfill({ status: 201, json: created });
+  });
+  return state;
+}
+
 async function installGovernanceRoutes(
   page: Page,
   options: {
     initialStatus?: "consent" | "voting";
     existingApplicantId?: string;
     initialMessageCount?: number;
-    detailMessageCount?: number;
-    initialMessages?: number;
     omitMessageCount?: boolean;
     rawListMessageCount?: string;
-    deferListResponse?: boolean;
-    deferMessagesResponse?: boolean;
   } = {},
 ) {
   let currentStatus = options.initialStatus ?? "consent";
-  let resolveListResponse: (() => void) | null = null;
-  const listResponseGate = options.deferListResponse
-    ? new Promise<void>((resolve) => {
-        resolveListResponse = resolve;
-      })
-    : null;
-  let resolveMessagesResponse: (() => void) | null = null;
-  const messagesResponseGate = options.deferMessagesResponse
-    ? new Promise<void>((resolve) => {
-        resolveMessagesResponse = resolve;
-      })
-    : null;
+  const initialMessageCount = options.initialMessageCount ?? 1;
+  const messages = Array.from({ length: initialMessageCount }, (_, index) =>
+    contribution(
+      `message-${index + 1}`,
+      WEBER_ID,
+      "Willkommen im öffentlichen Gesprächsraum.",
+    ),
+  );
+  const conversation = await installProposalConversation(page, messages);
   const requests: Array<{ method: string; pathname: string; body: unknown }> =
     [];
 
@@ -94,11 +166,10 @@ async function installGovernanceRoutes(
     requests.push({ method, pathname: url.pathname, body });
 
     if (url.pathname === "/api/proposals" && method === "GET") {
-      if (listResponseGate) await listResponseGate;
       const listedProposal = {
         ...proposal(
           currentStatus,
-          options.omitMessageCount ? null : (options.initialMessageCount ?? 1),
+          options.omitMessageCount ? null : messages.length,
         ),
         applicant_account_id: options.existingApplicantId ?? GUEST_ID,
       };
@@ -129,49 +200,10 @@ async function installGovernanceRoutes(
         body: JSON.stringify({
           ...proposal(
             currentStatus,
-            options.omitMessageCount
-              ? undefined
-              : (options.detailMessageCount ??
-                  options.initialMessageCount ??
-                  1),
+            options.omitMessageCount ? undefined : messages.length,
           ),
           applicant_account_id: options.existingApplicantId ?? GUEST_ID,
           own_vote: undefined,
-        }),
-      });
-    }
-    if (
-      url.pathname === `/api/proposals/${PROPOSAL_ID}/messages` &&
-      method === "GET"
-    ) {
-      if (messagesResponseGate) await messagesResponseGate;
-      return route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(
-          Array.from({ length: options.initialMessages ?? 1 }, (_, index) => ({
-            id: `message-${index + 1}`,
-            author_account_id: WEBER_ID,
-            author_title: "Weber im Test",
-            body: "Willkommen im öffentlichen Gesprächsraum.",
-            created_at: "2026-07-14T12:00:00Z",
-          })),
-        ),
-      });
-    }
-    if (
-      url.pathname === `/api/proposals/${PROPOSAL_ID}/messages` &&
-      method === "POST"
-    ) {
-      return route.fulfill({
-        status: 201,
-        contentType: "application/json",
-        body: JSON.stringify({
-          id: "message-new",
-          author_account_id: GUEST_ID,
-          author_title: "Gast im Test",
-          body: (body as { body: string }).body,
-          created_at: "2026-07-15T12:00:00Z",
         }),
       });
     }
@@ -206,9 +238,8 @@ async function installGovernanceRoutes(
 
   return {
     requests,
+    conversation,
     setStatus: (status: "consent" | "voting") => (currentStatus = status),
-    releaseListResponse: () => resolveListResponse?.(),
-    releaseMessagesResponse: () => resolveMessagesResponse?.(),
   };
 }
 
@@ -307,15 +338,9 @@ test("Sachantrag list and detail keep the same center decision linked to its nod
         body: JSON.stringify(sachProposal()),
       });
     }
-    if (url.pathname === `/api/proposals/${PROPOSAL_ID}/messages`) {
-      return route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: "[]",
-      });
-    }
     return route.fulfill({ status: 404 });
   });
+  await installProposalConversation(page, []);
 
   await page.goto("/antraege");
   await expect(
@@ -387,7 +412,7 @@ test("query navigation rebinds detail and mutations to the selected proposal", a
   const firstDetailRequested = new Promise<void>((resolve) => {
     markFirstDetailRequested = resolve;
   });
-  const messagePosts: string[] = [];
+  const vetoPosts: string[] = [];
 
   await page.route("**/api/proposals**", async (route: Route) => {
     const request = route.request();
@@ -433,35 +458,23 @@ test("query navigation rebinds detail and mutations to the selected proposal", a
       });
     }
 
-    const messagesMatch = url.pathname.match(
-      /^\/api\/proposals\/([^/]+)\/messages$/,
-    );
-    if (messagesMatch && method === "GET") {
-      return route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: "[]",
-      });
-    }
-    if (messagesMatch && method === "POST") {
-      messagePosts.push(url.pathname);
-      const body = request.postDataJSON() as { body: string };
+    if (url.pathname.endsWith("/veto") && method === "POST") {
+      vetoPosts.push(url.pathname);
       return route.fulfill({
         status: 201,
-        contentType: "application/json",
-        body: JSON.stringify({
-          id: "message-beta",
-          author_account_id: WEBER_ID,
-          author_title: "Weber im Test",
-          body: body.body,
+        json: {
+          weber_account_id: WEBER_ID,
+          weber_title: "Weber im Test",
+          reason: (request.postDataJSON() as { reason: string }).reason,
           created_at: "2026-07-27T15:00:00Z",
-        }),
+        },
       });
     }
 
     return route.fulfill({ status: 404 });
   });
 
+  await installProposalConversation(page, []);
   await page.goto(`/antraege?id=${PROPOSAL_ID}`);
   await firstDetailRequested;
   await page.evaluate((proposalId) => {
@@ -475,12 +488,13 @@ test("query navigation rebinds detail and mutations to the selected proposal", a
   await expect(
     page.getByRole("heading", { name: "Antrag Beta" }),
   ).toBeVisible();
-  await page.getByLabel("Beitrag verfassen").fill("Beitrag für Beta");
-  await page.getByRole("button", { name: "Beitrag senden" }).click();
-  await expect(page.getByText("Beitrag für Beta")).toBeVisible();
-  expect(messagePosts).toEqual([
-    `/api/proposals/${SECOND_PROPOSAL_ID}/messages`,
-  ]);
+  await page
+    .getByPlaceholder("Konkreter Einwand und mögliche Lösung")
+    .fill("Einwand zu Beta");
+  await page.getByRole("button", { name: "Veto einlegen" }).click();
+  await expect
+    .poll(() => vetoPosts)
+    .toEqual([`/api/proposals/${SECOND_PROPOSAL_ID}/veto`]);
 
   releaseFirstDetail();
   await expect(
@@ -491,89 +505,68 @@ test("query navigation rebinds detail and mutations to the selected proposal", a
   );
 });
 
-test("the first contribution updates the retained proposal projection", async ({
+test("the conversation of a proposal opens full screen and leads back", async ({
   page,
 }) => {
   await mockApiResponses(page, {
-    auth: { authenticated: true, account_id: WEBER_ID, role: "weber" },
-  });
-  await installGovernanceRoutes(page, {
-    initialStatus: "consent",
-    initialMessageCount: 0,
-    initialMessages: 0,
-  });
-
-  await page.goto(`/antraege?id=${PROPOSAL_ID}`);
-  await page.getByLabel("Beitrag verfassen").fill("Erster belegter Beitrag");
-  await page.getByRole("button", { name: "Beitrag senden" }).click();
-  await expect(page.getByText("Erster belegter Beitrag")).toBeVisible();
-
-  await page.getByRole("link", { name: "Alle Anträge" }).click();
-  await expect(page.getByText("1 Beitrag", { exact: true })).toBeVisible();
-  await page.getByRole("link", { name: "Gespräche" }).click();
-  await expect(page.getByText("Weberstatus für Gast im Test")).toBeVisible();
-});
-
-test("a late list response cannot undo the first confirmed contribution", async ({
-  page,
-}) => {
-  await mockApiResponses(page, {
-    auth: { authenticated: true, account_id: WEBER_ID, role: "weber" },
+    auth: { authenticated: true, account_id: GUEST_ID, role: "gast" },
   });
   const governance = await installGovernanceRoutes(page, {
-    initialStatus: "consent",
     initialMessageCount: 0,
-    initialMessages: 0,
-    deferListResponse: true,
   });
 
   await page.goto(`/antraege?id=${PROPOSAL_ID}`);
-  await page.getByLabel("Beitrag verfassen").fill("Beitrag vor später Liste");
-  await page.getByRole("button", { name: "Beitrag senden" }).click();
-  await expect(page.getByText("Beitrag vor später Liste")).toBeVisible();
+  const preview = page.getByTestId("proposal-conversation");
+  await expect(preview).toContainText("Noch keine Beiträge.");
+  await preview.getByRole("link", { name: "Gespräch beginnen" }).click();
 
-  governance.releaseListResponse();
-  await page.getByRole("link", { name: "Alle Anträge" }).click();
-  await expect(page.getByText("1 Beitrag", { exact: true })).toBeVisible();
-  await page.getByRole("link", { name: "Gespräche" }).click();
-  await expect(page.getByText("Weberstatus für Gast im Test")).toBeVisible();
-});
-
-test("a confirmed post increments a fresher retained detail count", async ({
-  page,
-}) => {
-  await mockApiResponses(page, {
-    auth: { authenticated: true, account_id: WEBER_ID, role: "weber" },
-  });
-  const governance = await installGovernanceRoutes(page, {
-    initialStatus: "consent",
-    initialMessageCount: 0,
-    detailMessageCount: 1,
-    initialMessages: 0,
-    deferMessagesResponse: true,
-  });
-  const listResponse = page.waitForResponse((response) => {
-    const url = new URL(response.url());
-    return (
-      url.pathname === "/api/proposals" && response.request().method() === "GET"
-    );
-  });
-
-  await page.goto(`/antraege?id=${PROPOSAL_ID}`);
-  await listResponse;
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => requestAnimationFrame(() => resolve())),
+  await expect(page).toHaveURL(new RegExp(`id=${CONVERSATION_ID}$`));
+  const room = page.getByTestId("conversation-room");
+  await expect(room.getByTestId("room-proposal")).toContainText(
+    /Offene Konsentphase\s+Noch 7 T. 0 Std./,
   );
-  governance.releaseMessagesResponse();
-  await page.getByLabel("Beitrag verfassen").fill("Zweiter belegter Beitrag");
-  await page.getByRole("button", { name: "Beitrag senden" }).click();
-  await expect(page.getByText("Zweiter belegter Beitrag")).toBeVisible();
+  await room.getByLabel("Neuer Beitrag").fill("Erster belegter Beitrag");
+  await room.getByRole("button", { name: "Beitrag veröffentlichen" }).click();
+  await expect(room.getByText("Erster belegter Beitrag")).toBeVisible();
+  expect(governance.conversation.posts).toEqual([
+    { content: "Erster belegter Beitrag" },
+  ]);
 
+  await room.getByRole("link", { name: "Zum Antrag" }).click();
+  await expect(preview).toContainText("Erster belegter Beitrag");
   await page.getByRole("link", { name: "Alle Anträge" }).click();
-  await expect(page.getByText("2 Beiträge", { exact: true })).toBeVisible();
-  await page.getByRole("link", { name: "Gespräche" }).click();
-  await expect(page.getByText("Weberstatus für Gast im Test")).toBeVisible();
+  await expect(page.getByText("1 Beitrag", { exact: true })).toBeVisible();
+});
+
+test("a decision while writing closes the room and keeps the draft to copy", async ({
+  page,
+}) => {
+  await mockApiResponses(page, {
+    auth: { authenticated: true, account_id: GUEST_ID, role: "gast" },
+  });
+  const governance = await installGovernanceRoutes(page);
+  await page.goto(`/gespraeche?id=${CONVERSATION_ID}`);
+  const room = page.getByTestId("conversation-room");
+  await room.getByLabel("Neuer Beitrag").fill("Noch nicht gesendet");
+  governance.conversation.closed = true;
+  await room.getByRole("button", { name: "Beitrag veröffentlichen" }).click();
+
+  await expect(room.getByRole("alert")).toContainText("entschieden");
+  const draft = room.getByLabel("Ungesendeter Entwurf zum Kopieren");
+  await expect(draft).toHaveValue("Noch nicht gesendet");
+  await expect(draft).toHaveAttribute("readonly", "");
+  await expect(
+    room.getByRole("button", { name: "Beitrag veröffentlichen" }),
+  ).toHaveCount(0);
+
+  // Opened afresh, the closed room is there to read and offers no field.
+  await page.reload();
+  await expect(room.getByText("Willkommen im öffentlichen")).toBeVisible();
+  await expect(room.getByRole("textbox")).toHaveCount(0);
+  await room.getByRole("button", { name: /^Weberstatus/ }).click();
+  await expect(
+    room.getByText("nimmt aber keine Beiträge mehr an"),
+  ).toBeVisible();
 });
 
 test("the conversation view excludes voting proposals without contributions", async ({
@@ -903,18 +896,11 @@ test("guest can read, discuss, and submit the own Weber application", async ({
   await expect(
     page.getByText("Willkommen im öffentlichen Gesprächsraum."),
   ).toBeVisible();
-  const discussion = page.getByLabel("Beitrag verfassen");
-  await expect(discussion).toBeVisible();
-  await discussion.fill("Ich erläutere meinen Antrag als Gast.");
-  await page.getByRole("button", { name: "Beitrag senden" }).click();
-  const messageRequest = governance.requests.find(
-    (entry) =>
-      entry.method === "POST" &&
-      entry.pathname === `/api/proposals/${PROPOSAL_ID}/messages`,
-  );
-  expect(messageRequest?.body).toEqual({
-    body: "Ich erläutere meinen Antrag als Gast.",
-  });
+  await page.getByRole("link", { name: "Gespräch öffnen" }).click();
+  await page
+    .getByLabel("Neuer Beitrag")
+    .fill("Ich erläutere meinen Antrag als Gast.");
+  await page.getByRole("button", { name: "Beitrag veröffentlichen" }).click();
   await expect(
     page.getByText("Ich erläutere meinen Antrag als Gast."),
   ).toBeVisible();
@@ -936,9 +922,6 @@ test("withdrawal identifies the selected Sachantrag even with a long title", asy
   await page.route(`**/api/proposals/${ownProposal.id}`, (route) =>
     route.fulfill({ json: ownProposal }),
   );
-  await page.route(`**/api/proposals/${ownProposal.id}/messages`, (route) =>
-    route.fulfill({ json: [] }),
-  );
   await page.goto(`/antraege?id=${ownProposal.id}`);
   const trigger = page.getByRole("button", {
     name: "Antrag zurückziehen",
@@ -959,7 +942,7 @@ test("withdrawal identifies the selected Sachantrag even with a long title", asy
   await expect(trigger).toBeFocused();
 });
 
-test("withdrawal preserves the draft on cancel and Escape and submits once on confirmation", async ({
+test("withdrawal changes nothing on cancel and Escape and submits once on confirmation", async ({
   page,
 }) => {
   await page.setViewportSize({ width: 320, height: 640 });
@@ -980,9 +963,6 @@ test("withdrawal preserves the draft on cancel and Escape and submits once on co
     });
   });
   await page.goto(`/antraege?id=${PROPOSAL_ID}`);
-  const draft = page.getByLabel("Beitrag verfassen");
-  const text = "Mein noch nicht gesendeter Beitrag";
-  await draft.fill(text);
   const trigger = page.getByRole("button", {
     name: "Antrag zurückziehen",
     exact: true,
@@ -1002,7 +982,7 @@ test("withdrawal preserves the draft on cancel and Escape and submits once on co
     dialog.getByText("Weberstatus für Gast im Test", { exact: true }),
   ).toBeVisible();
   await expect(dialog).toHaveAccessibleDescription(
-    /endgültig.*bleiben sichtbar.*nicht gesendet/,
+    /endgültig.*bleiben sichtbar/,
   );
   await expect(confirm).toBeInViewport();
   expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(
@@ -1011,14 +991,12 @@ test("withdrawal preserves the draft on cancel and Escape and submits once on co
   await page.keyboard.press("Enter");
   await expect(dialog).toBeHidden();
   await expect(trigger).toBeFocused();
-  await expect(draft).toHaveValue(text);
 
   await trigger.click();
   await expect(cancel).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(dialog).toBeHidden();
   await expect(trigger).toBeFocused();
-  await expect(draft).toHaveValue(text);
   expect(withdrawals).toEqual([]);
 
   await trigger.click();
@@ -1030,16 +1008,13 @@ test("withdrawal preserves the draft on cancel and Escape and submits once on co
     .getByText("Zurückgezogen", { exact: true });
   await expect(status).toBeFocused();
   await expect(trigger).toHaveCount(0);
-  await expect(
-    page.getByLabel("Ungesendeter Entwurf zum Kopieren"),
-  ).toHaveValue(text);
   expect(withdrawals).toEqual([`POST /api/proposals/${PROPOSAL_ID}/withdraw`]);
   expect(
     governance.requests.filter((entry) => entry.method === "POST"),
   ).toEqual([]);
 });
 
-test("withdrawal keeps the draft and returns focus when the server rejects a stale phase", async ({
+test("withdrawal explains the refusal and returns focus when the server rejects a stale phase", async ({
   page,
 }) => {
   await mockApiResponses(page, {
@@ -1060,8 +1035,6 @@ test("withdrawal keeps the draft and returns focus when the server rejects a sta
     },
   );
   await page.goto(`/antraege?id=${PROPOSAL_ID}`);
-  const draft = page.getByLabel("Beitrag verfassen");
-  await draft.fill("Unveränderter Entwurf");
   const trigger = page.getByRole("button", {
     name: "Antrag zurückziehen",
     exact: true,
@@ -1079,7 +1052,6 @@ test("withdrawal keeps the draft and returns focus when the server rejects a sta
   }
   await expect(page.getByRole("alert")).toContainText("aktuellen Antragsphase");
   await expect(trigger).toBeFocused();
-  await expect(draft).toHaveValue("Unveränderter Entwurf");
   expect(postCount).toBe(1);
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
 });
@@ -1109,7 +1081,9 @@ test("guest can discuss but cannot veto or vote on another account's Weber appli
     existingApplicantId: "another-guest",
   });
   await page.goto(`/antraege?id=${PROPOSAL_ID}`);
-  await expect(page.getByLabel("Beitrag verfassen")).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Gespräch öffnen" }),
+  ).toBeVisible();
   await expect(page.getByTestId("proposal-withdraw-action")).toHaveCount(0);
 
   await expect(page.getByRole("button", { name: "Veto einlegen" })).toHaveCount(

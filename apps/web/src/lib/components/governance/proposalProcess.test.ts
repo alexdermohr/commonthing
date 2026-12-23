@@ -8,6 +8,7 @@ function proposal(
 ): ProposalDetail {
   return {
     id: "11111111-1111-4111-8111-111111111111",
+    conversation_id: "33333333-3333-5333-8333-333333333333",
     kind: "weberantrag",
     webgemeindezentrum_id: "webgemeindezentrum-hammer-park",
     applicant_account_id: "guest-1",

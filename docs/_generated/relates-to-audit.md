@@ -14,10 +14,10 @@ Generated automatically. Do not edit.
 
 | Metrik | Wert |
 | --- | --- |
-| Relationen gesamt | 770 |
+| Relationen gesamt | 771 |
 | — depends_on | 34 |
 | — implements | 1 |
-| — relates_to | 713 |
+| — relates_to | 714 |
 | — supersedes | 13 |
 | — verifies | 9 |
 | relates_to Anteil | 93% |
