@@ -147,7 +147,7 @@ Schema: `contracts/audit-report-truth.schema.json`
     "checked_items": 52,
     "complete": true,
     "failures": 0,
-    "fresh": false,
+    "fresh": true,
     "method": "exact",
     "scope": "all Markdown files discovered under docs/reports",
     "total_items": 52
@@ -371,6 +371,6 @@ Schema: `contracts/audit-report-truth.schema.json`
       "sha256": "0517e583adc9afe4aa3887c355582fad4f47c807bddb3e8ef33bda4741cdace6"
     }
   ],
-  "status": "unknown"
+  "status": "pass"
 }
 ```

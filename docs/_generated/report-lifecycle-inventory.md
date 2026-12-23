@@ -882,7 +882,7 @@ Schema: `contracts/audit-report-truth.schema.json`
     "checked_items": 69,
     "complete": true,
     "failures": 0,
-    "fresh": false,
+    "fresh": true,
     "method": "exact",
     "scope": "all Markdown files under docs/reports and all generated/curated control surfaces declared in .wgx/generated-artifacts.yml",
     "total_items": 69
@@ -1110,7 +1110,7 @@ Schema: `contracts/audit-report-truth.schema.json`
       "sha256": "0517e583adc9afe4aa3887c355582fad4f47c807bddb3e8ef33bda4741cdace6"
     }
   ],
-  "status": "unknown"
+  "status": "no_material_drift"
 }
 ```
 
