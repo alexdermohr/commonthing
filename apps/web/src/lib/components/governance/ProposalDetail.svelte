@@ -3,6 +3,7 @@
   import { authStore } from "$lib/auth/store";
   import ConversationPreview from "$lib/components/conversation/ConversationPreview.svelte";
   import ProposalProcess from "./ProposalProcess.svelte";
+  import { conversationHref } from "$lib/api/conversations";
   import {
     GovernanceApiError,
     formatRemaining,
@@ -298,6 +299,56 @@
       </section>
     {/if}
 
+    {#if proposal.source}
+      {@const source = proposal.source}
+      <section
+        class="card source"
+        aria-labelledby="source-heading"
+        data-testid="proposal-source"
+      >
+        <h2 id="source-heading">Entstanden aus</h2>
+        <p>
+          <a href={conversationHref(source.conversation_id)}
+            >{source.conversation_title ?? "Gespräch"}</a
+          >
+        </p>
+        {#if source.references.length}
+          <div class="entries">
+            {#each source.references as item (item.message_id)}
+              <article>
+                <div class="entry-meta">
+                  <strong
+                    >{item.objection
+                      ? "Einwand von"
+                      : "Beitrag von"}
+                    {item.author_title}</strong
+                  >{#if item.state === "changed"}<span
+                      >seitdem geändert</span
+                    >{/if}
+                </div>
+                <p>
+                  {item.state === "removed"
+                    ? "Der Beitrag wurde entfernt."
+                    : (item.excerpt ??
+                      "Der damalige Wortlaut ist nicht erhalten.")}
+                </p>
+                {#if item.state !== "removed"}
+                  <a
+                    href={conversationHref(
+                      source.conversation_id,
+                      item.message_id,
+                    )}
+                    aria-label={`Beitrag von ${item.author_title} im Gespräch lesen`}
+                    >Im Gespräch lesen</a
+                  >
+                {/if}
+              </article>
+            {/each}
+          </div>
+        {/if}
+      </section>
+    {/if}
+
     <ProposalProcess {proposal} messageCount={proposal.message_count} />
 
     {#if proposal.vetoes.length > 0}
@@ -560,6 +611,21 @@
   article:first-child {
     border-top: 0;
     padding-top: 0;
+  }
+  .source a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    color: var(--accent);
+    font-weight: 650;
+    overflow-wrap: anywhere;
+  }
+  .source p {
+    margin-block: 0;
+  }
+  .source article p {
+    margin-top: 0.35rem;
+    overflow-wrap: anywhere;
   }
   .entry-meta {
     justify-content: space-between;

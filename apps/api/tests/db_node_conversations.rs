@@ -374,7 +374,8 @@ async fn json_response_with_headers(
     let value = if bytes.is_empty() {
         serde_json::Value::Null
     } else {
-        serde_json::from_slice(&bytes).expect("JSON response")
+        serde_json::from_slice(&bytes)
+            .unwrap_or_else(|error| panic!("{status} {error}: {}", String::from_utf8_lossy(&bytes)))
     };
     (status, headers, value)
 }

@@ -139,6 +139,36 @@ veröffentlicht werden. Antragstitel und frei verfasste Begründungen bleiben
 eigenständige öffentliche Verfahrensinhalte; sie dürfen deshalb nicht als
 automatisch geschützte Knotenmetadaten verstanden werden.
 
+### Ursprung in einem Gespräch
+
+Ein Sachantrag kann freiwillig das Gespräch nennen, aus dem er entstanden ist,
+und daraus bis zu 20 Beiträge in ihrer gelesenen Fassung:
+
+```json
+{
+  "kind": "sachantrag",
+  "title": "Werkstatt sonntags öffnen",
+  "source": {
+    "conversation_id": "…",
+    "references": [{ "message_id": "…", "revision": 1 }]
+  }
+}
+```
+
+Das Gespräch muss beim Stellen öffentlich lesbar sein, sonst antwortet die API
+mit `404`. Eine entfernte oder unbekannte Fassung führt zu `409`. Der Antrag
+speichert nur Kennungen und Fassungsnummern, keinen Text.
+
+Die Antragsseite liest die Wortlaute aus dem Gespräch, unter den heutigen
+Rechten der lesenden Person. `state` ist `current`, `changed` oder `removed`,
+`objection` kennzeichnet Beiträge, die selbst einen Einwand erheben. Wer das
+Gespräch nicht mehr lesen darf, erhält kein `source`; der Antrag selbst bleibt
+öffentlich. Die Nennung verändert weder Rechte noch Fristen, und ein genannter
+Einwand ist kein Veto.
+
+`GET /api/proposals?source_conversation_id=…` liefert die Anträge, die aus einem
+Gespräch entstanden sind.
+
 ## Rücknahme eines offenen Antrags
 
 Der Antragsteller darf den eigenen Antrag während einer tatsächlich noch offenen

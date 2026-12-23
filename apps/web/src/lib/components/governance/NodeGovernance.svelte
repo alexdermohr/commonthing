@@ -9,6 +9,7 @@
     proposalStatusLabel,
     type Proposal,
   } from "$lib/api/governance";
+  import { repeatableKeys } from "$lib/utils/operationKey";
 
   interface Props {
     nodeId: string;
@@ -24,6 +25,7 @@
   let title = $state("");
   let summary = $state("");
   let submitting = $state(false);
+  const keyFor = repeatableKeys();
   let mounted = $state(false);
   let loadedNodeId = $state("");
   let loadGeneration = 0;
@@ -66,6 +68,8 @@
         summary,
         centerId,
         nodeId,
+        undefined,
+        keyFor([title.trim(), summary.trim(), centerId, nodeId]),
       );
       proposals = [
         proposal,

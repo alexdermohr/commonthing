@@ -740,7 +740,7 @@ async fn sachantrag_uses_shared_veto_voting_majority_and_self_decision_guard() {
     .await
     .expect("foreign veto");
 
-    let consent_entries = list_proposals_for_viewer(&pool, Some(WEBER_B))
+    let consent_entries = list_proposals_for_viewer(&pool, Some(WEBER_B), None)
         .await
         .expect("list consent participation for viewer");
     let consent_entry = consent_entries
@@ -755,7 +755,7 @@ async fn sachantrag_uses_shared_veto_voting_majority_and_self_decision_guard() {
         "latest veto is the canonical activity during consent",
     );
 
-    let anonymous_entries = list_proposals_for_viewer(&pool, None)
+    let anonymous_entries = list_proposals_for_viewer(&pool, None, None)
         .await
         .expect("list anonymous proposal projection");
     let anonymous_entry = anonymous_entries
@@ -773,7 +773,7 @@ async fn sachantrag_uses_shared_veto_voting_majority_and_self_decision_guard() {
         .await
         .expect("open voting");
 
-    let voting_before_vote = list_proposals_for_viewer(&pool, Some(WEBER_B))
+    let voting_before_vote = list_proposals_for_viewer(&pool, Some(WEBER_B), None)
         .await
         .expect("list proposal after voting phase transition")
         .into_iter()
@@ -804,7 +804,7 @@ async fn sachantrag_uses_shared_veto_voting_majority_and_self_decision_guard() {
     .await
     .expect("foreign yes vote");
 
-    let voting_entries = list_proposals_for_viewer(&pool, Some(WEBER_B))
+    let voting_entries = list_proposals_for_viewer(&pool, Some(WEBER_B), None)
         .await
         .expect("list voting participation for viewer");
     let voting_entry = voting_entries
@@ -1712,7 +1712,7 @@ async fn public_proposals_redact_target_snapshots_after_node_visibility_changes(
             detail.target_node_id.is_none() && detail.target_node_title.is_none(),
             "public proposal detail exposes previously-public now-{visibility} node ID/title"
         );
-        let list = list_proposals_for_viewer(&pool, None)
+        let list = list_proposals_for_viewer(&pool, None, None)
             .await
             .expect("anonymous proposal list");
         let entry = list

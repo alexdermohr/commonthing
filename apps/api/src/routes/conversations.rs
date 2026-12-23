@@ -363,6 +363,10 @@ impl ConversationApiError {
         }
     }
 
+    pub(super) fn status(&self) -> StatusCode {
+        self.status
+    }
+
     /// For routes that still answer with a status and a plain text.
     pub(super) fn into_plain(self) -> (StatusCode, String) {
         (self.status, self.message.to_string())

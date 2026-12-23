@@ -19,11 +19,13 @@
     mayWrite: boolean;
     mayRemove: boolean;
     signedIn: boolean;
+    mayPropose: boolean;
     busy: boolean;
     onrefer: (kind: ReferenceKind) => void;
     onjump: (messageId: string) => void;
     onsave: (content: string) => Promise<boolean>;
     onmark: (purpose: MessagePurpose | null) => Promise<boolean>;
+    onpropose: (source: HTMLElement) => void;
     onremove: (source: HTMLElement) => void;
     oncopylink: () => Promise<string>;
   }
@@ -35,11 +37,13 @@
     mayWrite,
     mayRemove,
     signedIn,
+    mayPropose,
     busy,
     onrefer,
     onjump,
     onsave,
     onmark,
+    onpropose,
     onremove,
     oncopylink,
   }: Props = $props();
@@ -243,6 +247,13 @@
         >
         <button type="button" onclick={() => refer("wendet_ein_gegen")}
           >Einwand erheben</button
+        >
+      {/if}
+      {#if mayPropose}
+        <button
+          type="button"
+          onclick={(event) => onpropose(event.currentTarget)}
+          >Als Antrag stellen</button
         >
       {/if}
       {#if own && mayWrite}
