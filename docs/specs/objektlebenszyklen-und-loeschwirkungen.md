@@ -123,6 +123,8 @@ Projektion darf die Quelle nicht löschen.
 | Abgeleiteter Faden | auflösen oder Projektion verwerfen | zugrunde liegende Webungsaktion | aktive Fadenprojektion | nur falls Quelle ebenfalls rechtmäßig purgiert wird |
 | Aktive Conversation ohne Beiträge | mit Elternobjekt entfernen | keine eigenständige Gesprächsgeschichte | Conversation | zulässig als leere Hülle |
 | Aktive Conversation mit Beiträgen | Elternobjekt entfernen | Conversation und Beiträge | aktive Elternbindung | verboten |
+| Eigenständiges Gespräch ohne Beiträge | entfernen | keine Gesprächsgeschichte | Conversation | zulässig als leere Hülle |
+| Eigenständiges Gespräch mit Beiträgen | lesen, Titel oder Knotenverweis ändern | Conversation und Beiträge | keine gewöhnliche Löschung | nur gesonderter Purgevertrag |
 | Archivierte Conversation | lesen | Archivkontext und Beiträge | keine gewöhnliche Löschung | nur gesonderter Purgevertrag |
 | Beitrag | zurückziehen oder moderieren | ID, Zuordnung, Zeiten, Tombstone | Nutzinhalt | nur gesonderter Purgevertrag |
 | Account/Garnrolle | austreten | zulässige fremde Beiträge und Snapshots | Loginmittel, Sitzungen, Garnrolle, aktive Autorenbindungen | nach Accountvertrag |

@@ -2277,23 +2277,42 @@ mod tests {
         assert_ne!(direct_pair_key("ab", "c"), direct_pair_key("a", "bc"));
     }
 
+    fn empty_conversation_row(at: DateTime<Utc>) -> ConversationRow {
+        ConversationRow {
+            id: String::new(),
+            node_id: None,
+            node_id_snapshot: None,
+            node_title_snapshot: None,
+            conversation_type: String::new(),
+            visibility: "public".to_string(),
+            created_at: at,
+            updated_at: at,
+            archived_at: None,
+            deleted_at: None,
+            title: None,
+            title_moderated: false,
+            webgemeindezentrum_id: None,
+            proposal_id: None,
+            related_node_id: None,
+            related_node_title: None,
+            created_by_account_id: None,
+            created_by_title: None,
+        }
+    }
+
     #[test]
     fn conversation_view_exposes_active_node_lifecycle() {
         let created_at = DateTime::parse_from_rfc3339("2026-07-27T08:00:00Z")
             .unwrap()
             .with_timezone(&Utc);
-        let view = conversation_from_row((
-            Uuid::new_v4().to_string(),
-            Some("active-node".to_string()),
-            None,
-            None,
-            "node".to_string(),
-            "public".to_string(),
+        let view = conversation_from_row(ConversationRow {
+            id: Uuid::new_v4().to_string(),
+            node_id: Some("active-node".to_string()),
+            conversation_type: "node".to_string(),
             created_at,
-            created_at,
-            None,
-            None,
-        ));
+            updated_at: created_at,
+            ..empty_conversation_row(created_at)
+        });
 
         assert_eq!(view.lifecycle_state, "active");
         assert_eq!(view.node_id.as_deref(), Some("active-node"));
@@ -2309,18 +2328,14 @@ mod tests {
         let updated_at = DateTime::parse_from_rfc3339("2026-07-22T12:00:01Z")
             .unwrap()
             .with_timezone(&Utc);
-        let view = conversation_from_row((
-            Uuid::new_v4().to_string(),
-            None,
-            None,
-            None,
-            "governance_proposal".to_string(),
-            "public".to_string(),
+        let view = conversation_from_row(ConversationRow {
+            id: Uuid::new_v4().to_string(),
+            node_id: None,
+            conversation_type: "governance_proposal".to_string(),
             created_at,
             updated_at,
-            None,
-            None,
-        ));
+            ..empty_conversation_row(created_at)
+        });
 
         assert_eq!(view.conversation_type, "governance_proposal");
         assert_eq!(view.lifecycle_state, "active");
@@ -2337,18 +2352,17 @@ mod tests {
         let archived_at = DateTime::parse_from_rfc3339("2026-07-27T09:05:00Z")
             .unwrap()
             .with_timezone(&Utc);
-        let view = conversation_from_row((
-            Uuid::new_v4().to_string(),
-            None,
-            Some("deleted-node".to_string()),
-            Some("Gelöschter Knoten".to_string()),
-            "node".to_string(),
-            "public".to_string(),
+        let view = conversation_from_row(ConversationRow {
+            id: Uuid::new_v4().to_string(),
+            node_id: None,
+            node_id_snapshot: Some("deleted-node".to_string()),
+            node_title_snapshot: Some("Gelöschter Knoten".to_string()),
+            conversation_type: "node".to_string(),
             created_at,
-            archived_at,
-            Some(archived_at),
-            None,
-        ));
+            updated_at: archived_at,
+            archived_at: Some(archived_at),
+            ..empty_conversation_row(created_at)
+        });
 
         assert_eq!(view.lifecycle_state, "archived");
         assert_eq!(view.node_id, None);

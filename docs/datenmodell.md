@@ -212,12 +212,30 @@ ist dagegen auf Datenbankebene gegen direktes Hard-Delete geschützt. Das
 Archivieren erzeugt zusätzlich zum generischen Änderungsereignis das spezifische
 Outboxereignis `domain.conversation.archived`.
 
+Ein eigenständiges Gespräch (`conversation_type = 'standalone'`) hat weder
+Knoten noch Zentrum oder Antrag. Nur dieser Typ trägt eigene Felder:
+
+| Feld | Bedeutung |
+|---|---|
+| `title`, `title_moderated` | Titel und Kennzeichen einer Änderung durch die Administration |
+| `created_by_account_id`, `created_by_title` | eröffnende Garnrolle und ihr öffentlicher Snapshot |
+| `related_node_id` | optionaler Verweis auf einen Knoten; dessen Entfernung setzt ihn auf `NULL` |
+| `create_idempotency_key`, `create_request_fingerprint` | Wiederholungsschutz der Eröffnung |
+
+Den fachlichen Vertrag beschreibt `docs/specs/gespraechsraeume.md`.
+
 ### `domain_messages`
 
 `domain_messages` speichert Klartextbeiträge, Autoren-Snapshots, Idempotenz und
 Tombstones. Ein gewöhnliches SQL-`DELETE` ist nicht der fachliche Löschpfad und
 wird abgewiesen. Rückzug und Moderation setzen `content = NULL` sowie
 `deleted_at`; die Message-ID, Gesprächszuordnung und Zeitspur bleiben erhalten.
+
+`request_fingerprint` hält die ursprüngliche Anfrage eines `Idempotency-Key`
+fest. Eine Wiederholung bleibt dadurch auch nach einer Bearbeitung erkennbar.
+Ein Datenbanktrigger löscht den Fingerabdruck, sobald der Beitrag entfernt wird.
+Zeilen aus der Zeit vor der Migration tragen `NULL` und werden bis zur ersten
+Bearbeitung wie zuvor über ihren Inhalt verglichen.
 
 In einem Archiv gelten folgende Regeln:
 
@@ -242,7 +260,7 @@ fehlgeschlagenen PostgreSQL-Pfad.
 ## Gesprächs- und Rollenverträge
 
 `conversation.schema.json` beschreibt aktive und archivierte Knotengespräche als
-explizite Zustände. `message.schema.json` beschreibt Beiträge und Tombstones.
+explizite Zustände sowie eigenständige Gespräche ohne Knoten. `message.schema.json` beschreibt Beiträge und Tombstones.
 Das Entfernen eines Knotens ist vom Erhalt einer nichtleeren Conversation
 getrennt; Details und weitere Objektklassen normiert
 `docs/specs/objektlebenszyklen-und-loeschwirkungen.md`.

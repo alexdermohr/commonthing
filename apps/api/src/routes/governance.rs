@@ -36,9 +36,10 @@ use crate::config::{
     DomainAccountWriteSource, DomainEdgeWriteSource, DomainNodeWriteSource, DomainReadSource,
 };
 use crate::governance::{
-    self, CreateProposalError, GuestExitError, MessageError, ProposalIdempotency, ProposalListEntry,
-    ProposalMessage, ProposalStatus, ProposalWithCounts, Veto, VetoError, VoteChoice, VoteError, VoteWriteOutcome,
-    MESSAGE_BODY_MAX_CHARS, PROPOSAL_TITLE_MAX_CHARS, SUMMARY_MAX_CHARS, VETO_REASON_MAX_CHARS,
+    self, CreateProposalError, GuestExitError, MessageError, ProposalIdempotency,
+    ProposalListEntry, ProposalMessage, ProposalStatus, ProposalWithCounts, Veto, VetoError,
+    VoteChoice, VoteError, VoteWriteOutcome, MESSAGE_BODY_MAX_CHARS, PROPOSAL_TITLE_MAX_CHARS,
+    SUMMARY_MAX_CHARS, VETO_REASON_MAX_CHARS,
 };
 use crate::middleware::auth::AuthContext;
 use crate::state::{reserve_postgres_domain_operation, ApiState};

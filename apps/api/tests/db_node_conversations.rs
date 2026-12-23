@@ -36,6 +36,9 @@ use weltgewebe_api::{
     telemetry::{BuildInfo, Metrics},
 };
 
+#[path = "db_node_conversations/standalone.rs"]
+mod standalone;
+
 const AUTHOR_ID: &str = "61000000-0000-4000-8000-000000000001";
 const OTHER_ID: &str = "61000000-0000-4000-8000-000000000002";
 const ADMIN_ID: &str = "61000000-0000-4000-8000-000000000003";

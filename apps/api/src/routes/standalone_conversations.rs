@@ -25,9 +25,9 @@ use crate::{
 use super::{
     conversations::{
         account_id, begin_consistent_conversation_read, conversation_from_row, database_error,
-        idempotency_conflict, load_conversation, message_request_fingerprint, parse_conversation_id,
-        parse_idempotency_key, request_fingerprint, require_conversation_read_access, require_pool,
-        reserve_conversation_pool_capacity,
+        idempotency_conflict, load_conversation, message_request_fingerprint,
+        parse_conversation_id, parse_idempotency_key, request_fingerprint,
+        require_conversation_read_access, require_pool, reserve_conversation_pool_capacity,
         timestamp, validate_author_title, validate_content, ConversationApiError, ConversationRow,
         ConversationView, CONVERSATION_COLUMNS, CONVERSATION_JOINS,
     },
@@ -622,8 +622,7 @@ pub async fn update_conversation(
     if let Some(Some(node_id)) = &related_node_id {
         lock_public_node(&mut tx, node_id).await?;
     }
-    let (_, is_creator) =
-        lock_own_or_moderated_conversation(&mut tx, &id, &auth, &headers).await?;
+    let (_, is_creator) = lock_own_or_moderated_conversation(&mut tx, &id, &auth, &headers).await?;
     // A moderated heading must not stay comparable through the old request.
     let moderated = title.is_some() && !is_creator;
     sqlx::query(
