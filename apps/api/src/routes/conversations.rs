@@ -1,4 +1,8 @@
-//! Public node conversations backed exclusively by PostgreSQL.
+//! The canonical conversation model, backed exclusively by PostgreSQL.
+//!
+//! Conversations may belong to a node, a center or a proposal, connect two
+//! accounts, or stand on their own (see [`super::standalone_conversations`]).
+//! All of them share the message handlers in this module.
 //!
 //! Every PostgreSQL node owns exactly one conversation through the migration
 //! trigger. Active private or hidden nodes restrict conversation reads to
@@ -24,6 +28,7 @@ use axum::{
 use chrono::{DateTime, SecondsFormat, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Postgres, Transaction};
 use tokio::sync::SemaphorePermit;
 use uuid::Uuid;
@@ -48,18 +53,70 @@ const MESSAGE_RATE_LIMIT_PER_MINUTE: i64 = 10;
 const DIRECT_MESSAGE_RATE_LIMIT_PER_MINUTE: i64 = 30;
 const DIRECT_CONVERSATION_CREATE_LIMIT_PER_HOUR: i64 = 20;
 
-type ConversationRow = (
-    String,
-    Option<String>,
-    Option<String>,
-    Option<String>,
-    String,
-    String,
-    DateTime<Utc>,
-    DateTime<Utc>,
-    Option<DateTime<Utc>>,
-    Option<DateTime<Utc>>,
-);
+#[derive(Debug, sqlx::FromRow)]
+pub(super) struct ConversationRow {
+    pub(super) id: String,
+    conversation_type: String,
+    title: Option<String>,
+    title_moderated: bool,
+    node_id: Option<String>,
+    node_id_snapshot: Option<String>,
+    node_title_snapshot: Option<String>,
+    webgemeindezentrum_id: Option<String>,
+    proposal_id: Option<String>,
+    related_node_id: Option<String>,
+    related_node_title: Option<String>,
+    created_by_account_id: Option<String>,
+    created_by_title: Option<String>,
+    visibility: String,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+    archived_at: Option<DateTime<Utc>>,
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+/// One projection for every conversation kind. `title` is the heading a reader
+/// sees: its own for standalone conversations, otherwise the current one of the
+/// node, center or proposal.
+pub(super) const CONVERSATION_COLUMNS: &str = "\
+    conversation.id::text AS id,
+    conversation.conversation_type,
+    CASE conversation.conversation_type
+        WHEN 'standalone' THEN conversation.title
+        WHEN 'node' THEN COALESCE(subject_node.title, conversation.node_title_snapshot)
+        WHEN 'webgemeindezentrum' THEN subject_center.name
+        WHEN 'governance_proposal' THEN subject_proposal.title
+    END AS title,
+    conversation.title_moderated,
+    conversation.node_id,
+    conversation.node_id_snapshot,
+    conversation.node_title_snapshot,
+    conversation.webgemeindezentrum_id,
+    conversation.proposal_id::text AS proposal_id,
+    related_node.id AS related_node_id,
+    related_node.title AS related_node_title,
+    conversation.created_by_account_id,
+    conversation.created_by_title,
+    conversation.visibility,
+    conversation.created_at,
+    conversation.updated_at,
+    conversation.archived_at,
+    conversation.deleted_at";
+
+/// `$1` binds the reading account. A referenced node stays invisible to anyone
+/// who may not read it now, even if it was public when it was referenced.
+pub(super) const CONVERSATION_JOINS: &str = "\
+    FROM domain_conversations AS conversation
+    LEFT JOIN domain_nodes AS subject_node ON subject_node.id = conversation.node_id
+    LEFT JOIN webgemeindezentren AS subject_center
+      ON subject_center.id = conversation.webgemeindezentrum_id
+    LEFT JOIN governance_proposals AS subject_proposal
+      ON subject_proposal.id = conversation.proposal_id
+    LEFT JOIN domain_nodes AS related_node
+      ON related_node.id = conversation.related_node_id
+     AND weltgewebe_node_readable_to(
+             related_node.id, related_node.search_visibility,
+             weltgewebe_search_node_owner_account_id(related_node.payload), $1::text)";
 
 type MessageRow = (
     String,
@@ -142,9 +199,20 @@ pub struct ConversationView {
     pub id: String,
     pub conversation_type: String,
     pub lifecycle_state: String,
+    /// Heading for people; null for private conversations and Weber proposals.
+    pub title: Option<String>,
+    /// An administrator replaced the title chosen by the creator.
+    pub title_moderated: bool,
     pub node_id: Option<String>,
     pub node_id_snapshot: Option<String>,
     pub node_title_snapshot: Option<String>,
+    pub webgemeindezentrum_id: Option<String>,
+    pub proposal_id: Option<String>,
+    /// Optional map reference of a standalone conversation.
+    pub related_node_id: Option<String>,
+    pub related_node_title: Option<String>,
+    pub created_by_account_id: Option<String>,
+    pub created_by_title: Option<String>,
     pub visibility: String,
     pub created_at: String,
     pub updated_at: String,
@@ -206,7 +274,7 @@ pub struct ConversationApiError {
 }
 
 impl ConversationApiError {
-    fn new(status: StatusCode, code: &'static str, message: &'static str) -> Self {
+    pub(super) fn new(status: StatusCode, code: &'static str, message: &'static str) -> Self {
         Self {
             status,
             code,
@@ -216,12 +284,16 @@ impl ConversationApiError {
         }
     }
 
-    fn current(mut self, message: &MessageView) -> Self {
-        self.current = Some(json!(message));
+    fn current(self, message: &MessageView) -> Self {
+        self.current_value(json!(message))
+    }
+
+    pub(super) fn current_value(mut self, current: Value) -> Self {
+        self.current = Some(current);
         self
     }
 
-    fn retry_after(mut self, seconds: u64) -> Self {
+    pub(super) fn retry_after(mut self, seconds: u64) -> Self {
         self.retry_after_seconds = Some(seconds);
         self
     }
@@ -247,28 +319,36 @@ impl IntoResponse for ConversationApiError {
     }
 }
 
-fn timestamp(value: DateTime<Utc>) -> String {
+pub(super) fn timestamp(value: DateTime<Utc>) -> String {
     value.to_rfc3339_opts(SecondsFormat::AutoSi, true)
 }
 
-fn conversation_from_row(row: ConversationRow) -> ConversationView {
-    let lifecycle_state = if row.8.is_some() {
+pub(super) fn conversation_from_row(row: ConversationRow) -> ConversationView {
+    let lifecycle_state = if row.archived_at.is_some() {
         "archived"
     } else {
         "active"
     };
     ConversationView {
-        id: row.0,
-        conversation_type: row.4,
+        id: row.id,
+        conversation_type: row.conversation_type,
         lifecycle_state: lifecycle_state.to_string(),
-        node_id: row.1,
-        node_id_snapshot: row.2,
-        node_title_snapshot: row.3,
-        visibility: row.5,
-        created_at: timestamp(row.6),
-        updated_at: timestamp(row.7),
-        archived_at: row.8.map(timestamp),
-        deleted_at: row.9.map(timestamp),
+        title: row.title,
+        title_moderated: row.title_moderated,
+        node_id: row.node_id,
+        node_id_snapshot: row.node_id_snapshot,
+        node_title_snapshot: row.node_title_snapshot,
+        webgemeindezentrum_id: row.webgemeindezentrum_id,
+        proposal_id: row.proposal_id,
+        related_node_id: row.related_node_id,
+        related_node_title: row.related_node_title,
+        created_by_account_id: row.created_by_account_id,
+        created_by_title: row.created_by_title,
+        visibility: row.visibility,
+        created_at: timestamp(row.created_at),
+        updated_at: timestamp(row.updated_at),
+        archived_at: row.archived_at.map(timestamp),
+        deleted_at: row.deleted_at.map(timestamp),
     }
 }
 
@@ -309,7 +389,7 @@ fn direct_pair_key(left: &str, right: &str) -> String {
     format!("{}:{first}{second}", first.len())
 }
 
-fn database_error(context: &'static str, error: sqlx::Error) -> ConversationApiError {
+pub(super) fn database_error(context: &'static str, error: sqlx::Error) -> ConversationApiError {
     tracing::error!(%error, context, "node conversation database operation failed");
     ConversationApiError::new(
         StatusCode::INTERNAL_SERVER_ERROR,
@@ -324,7 +404,7 @@ fn database_error(context: &'static str, error: sqlx::Error) -> ConversationApiE
 // waiters hold all remaining connections and prevent a fenced GET's handler
 // from releasing its generation FOR SHARE lock. Keep read-only snapshot
 // transactions outside this helper: their outer fence already reserves slots.
-async fn reserve_conversation_pool_capacity(
+pub(super) async fn reserve_conversation_pool_capacity(
     context: &'static str,
 ) -> Result<SemaphorePermit<'static>, ConversationApiError> {
     crate::state::reserve_postgres_domain_operation()
@@ -332,7 +412,7 @@ async fn reserve_conversation_pool_capacity(
         .map_err(|error| database_error(context, error))
 }
 
-fn require_pool(state: &ApiState) -> Result<&PgPool, ConversationApiError> {
+pub(super) fn require_pool(state: &ApiState) -> Result<&PgPool, ConversationApiError> {
     if state.config.domain_read_source != DomainReadSource::Postgres {
         return Err(ConversationApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
@@ -349,7 +429,7 @@ fn require_pool(state: &ApiState) -> Result<&PgPool, ConversationApiError> {
     })
 }
 
-fn account_id(auth: &AuthContext) -> Result<&str, ConversationApiError> {
+pub(super) fn account_id(auth: &AuthContext) -> Result<&str, ConversationApiError> {
     auth.account_id.as_deref().ok_or_else(|| {
         ConversationApiError::new(
             StatusCode::UNAUTHORIZED,
@@ -442,7 +522,29 @@ async fn project_message_participation_faden(
     }
 }
 
-fn validate_content(content: &str) -> Result<String, ConversationApiError> {
+/// Digest of the request an Idempotency-Key stands for, independent of later edits.
+pub(super) fn request_fingerprint(request: &Value) -> String {
+    digest_fingerprint(request.to_string().as_bytes())
+}
+
+/// Must equal the SQL expression that [`update_message`] uses for older rows.
+pub(super) fn message_request_fingerprint(content: &str) -> String {
+    digest_fingerprint(content.as_bytes())
+}
+
+fn digest_fingerprint(bytes: &[u8]) -> String {
+    format!("v1:{}", hex::encode(Sha256::digest(bytes)))
+}
+
+pub(super) fn idempotency_conflict() -> ConversationApiError {
+    ConversationApiError::new(
+        StatusCode::CONFLICT,
+        "idempotency_key_conflict",
+        "the Idempotency-Key was already used for a different request",
+    )
+}
+
+pub(super) fn validate_content(content: &str) -> Result<String, ConversationApiError> {
     let content = content.trim();
     let length = content.chars().count();
     if length == 0 || length > MAX_MESSAGE_LENGTH {
@@ -455,7 +557,7 @@ fn validate_content(content: &str) -> Result<String, ConversationApiError> {
     Ok(content.to_string())
 }
 
-fn validate_author_title(title: &str) -> Result<String, ConversationApiError> {
+pub(super) fn validate_author_title(title: &str) -> Result<String, ConversationApiError> {
     let title = title.trim();
     let length = title.chars().count();
     if length == 0 || length > 200 {
@@ -468,7 +570,7 @@ fn validate_author_title(title: &str) -> Result<String, ConversationApiError> {
     Ok(title.to_string())
 }
 
-fn parse_conversation_id(value: &str) -> Result<String, ConversationApiError> {
+pub(super) fn parse_conversation_id(value: &str) -> Result<String, ConversationApiError> {
     Uuid::parse_str(value)
         .map(|id| id.to_string())
         .map_err(|_| {
@@ -492,7 +594,7 @@ fn parse_message_id(value: &str) -> Result<String, ConversationApiError> {
         })
 }
 
-fn parse_idempotency_key(headers: &HeaderMap) -> Result<String, ConversationApiError> {
+pub(super) fn parse_idempotency_key(headers: &HeaderMap) -> Result<String, ConversationApiError> {
     let raw = headers
         .get("Idempotency-Key")
         .and_then(|value| value.to_str().ok())
@@ -539,7 +641,7 @@ fn check_precondition(
 // Authorization and response projection MUST observe one PostgreSQL snapshot.
 // Otherwise a node can become private and receive a new message between the
 // public authorization query and the later message-page query.
-async fn begin_consistent_conversation_read(
+pub(super) async fn begin_consistent_conversation_read(
     pool: &PgPool,
 ) -> Result<Transaction<'_, Postgres>, ConversationApiError> {
     let mut tx = pool
@@ -553,7 +655,7 @@ async fn begin_consistent_conversation_read(
     Ok(tx)
 }
 
-async fn require_conversation_read_access(
+pub(super) async fn require_conversation_read_access(
     tx: &mut Transaction<'_, Postgres>,
     conversation_id: &str,
     auth: &AuthContext,
@@ -659,7 +761,7 @@ async fn require_conversation_read_access(
 
 fn conversation_is_writable(conversation_type: &str, governance_source: Option<&str>) -> bool {
     match conversation_type {
-        "node" | "direct" | "webgemeindezentrum" => true,
+        "node" | "direct" | "webgemeindezentrum" | "standalone" => true,
         "governance_proposal" => governance_source == Some("canonical"),
         _ => false,
     }
@@ -961,7 +1063,7 @@ async fn require_conversation_writable(
         };
     }
 
-    if observed_type == "webgemeindezentrum" {
+    if matches!(observed_type.as_str(), "webgemeindezentrum" | "standalone") {
         let locked_target: Option<(String, Option<String>, Option<DateTime<Utc>>)> =
             sqlx::query_as(
                 "SELECT conversation_type, webgemeindezentrum_id, archived_at \
@@ -971,11 +1073,12 @@ async fn require_conversation_writable(
             .bind(conversation_id)
             .fetch_optional(&mut **tx)
             .await
-            .map_err(|error| database_error("lock center conversation write target", error))?;
+            .map_err(|error| database_error("lock public conversation write target", error))?;
 
         return match locked_target {
-            Some((conversation_type, Some(_), None))
-                if conversation_type == "webgemeindezentrum" =>
+            Some((conversation_type, center_id, None))
+                if conversation_type == observed_type
+                    && (observed_type == "standalone" || center_id.is_some()) =>
             {
                 Ok(())
             }
@@ -1209,6 +1312,30 @@ fn require_author_or_admin(
     ))
 }
 
+/// Load one conversation for display. The caller has already authorized reading.
+pub(super) async fn load_conversation(
+    tx: &mut Transaction<'_, Postgres>,
+    conversation_id: &str,
+    auth: &AuthContext,
+) -> Result<ConversationView, ConversationApiError> {
+    let row: Option<ConversationRow> = sqlx::query_as(&format!(
+        "SELECT {CONVERSATION_COLUMNS} {CONVERSATION_JOINS}
+         WHERE conversation.id = $2::uuid AND conversation.deleted_at IS NULL"
+    ))
+    .bind(reader_account_id(Some(auth)))
+    .bind(conversation_id)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|error| database_error("load conversation", error))?;
+    row.map(conversation_from_row).ok_or_else(|| {
+        ConversationApiError::new(
+            StatusCode::NOT_FOUND,
+            "conversation_not_found",
+            "the conversation does not exist",
+        )
+    })
+}
+
 pub async fn get_node_conversation(
     State(state): State<ApiState>,
     Path(node_id): Path<String>,
@@ -1216,28 +1343,27 @@ pub async fn get_node_conversation(
 ) -> Result<Json<ConversationView>, ConversationApiError> {
     let pool = require_pool(&state)?;
     let mut tx = begin_consistent_conversation_read(pool).await?;
-    let row: Option<ConversationRow> = sqlx::query_as(
-        "SELECT id::text, node_id, node_id_snapshot, node_title_snapshot, \
-                conversation_type, visibility, created_at, updated_at, archived_at, deleted_at \
-         FROM domain_conversations WHERE node_id = $1 AND deleted_at IS NULL",
+    let id: Option<String> = sqlx::query_scalar(
+        "SELECT id::text FROM domain_conversations WHERE node_id = $1 AND deleted_at IS NULL",
     )
     .bind(node_id)
     .fetch_optional(&mut *tx)
     .await
     .map_err(|error| database_error("get node conversation", error))?;
 
-    let row = row.ok_or_else(|| {
+    let id = id.ok_or_else(|| {
         ConversationApiError::new(
             StatusCode::NOT_FOUND,
             "conversation_not_found",
             "the node conversation does not exist",
         )
     })?;
-    require_conversation_read_access(&mut tx, &row.0, &auth).await?;
+    require_conversation_read_access(&mut tx, &id, &auth).await?;
+    let view = load_conversation(&mut tx, &id, &auth).await?;
     tx.commit()
         .await
         .map_err(|error| database_error("commit node conversation read snapshot", error))?;
-    Ok(Json(conversation_from_row(row)))
+    Ok(Json(view))
 }
 
 pub async fn get_conversation(
@@ -1249,23 +1375,7 @@ pub async fn get_conversation(
     let id = parse_conversation_id(&id)?;
     let mut tx = begin_consistent_conversation_read(pool).await?;
     require_conversation_read_access(&mut tx, &id, &auth).await?;
-    let row: Option<ConversationRow> = sqlx::query_as(
-        "SELECT id::text, node_id, node_id_snapshot, node_title_snapshot, \
-                conversation_type, visibility, created_at, updated_at, archived_at, deleted_at \
-         FROM domain_conversations WHERE id = $1::uuid AND deleted_at IS NULL",
-    )
-    .bind(id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(|error| database_error("get conversation", error))?;
-
-    let view = row.map(conversation_from_row).ok_or_else(|| {
-        ConversationApiError::new(
-            StatusCode::NOT_FOUND,
-            "conversation_not_found",
-            "the node conversation does not exist",
-        )
-    })?;
+    let view = load_conversation(&mut tx, &id, &auth).await?;
     tx.commit()
         .await
         .map_err(|error| database_error("commit conversation read snapshot", error))?;
@@ -1407,6 +1517,7 @@ pub async fn create_message(
     let author_account_id = account_id(&auth)?.to_string();
     let idempotency_key = parse_idempotency_key(&headers)?;
     let content = validate_content(&request.content)?;
+    let fingerprint = message_request_fingerprint(&content);
     let conversation_id = parse_conversation_id(&conversation_id)?;
 
     let _conversation_budget =
@@ -1468,12 +1579,24 @@ pub async fn create_message(
 
     if let Some(existing) = existing {
         let existing = message_from_row(existing);
-        if existing.content.as_deref() != Some(content.as_str()) || existing.deleted_at.is_some() {
-            return Err(ConversationApiError::new(
-                StatusCode::CONFLICT,
-                "idempotency_key_conflict",
-                "the Idempotency-Key was already used for a different message",
-            ));
+        let stored_fingerprint: Option<String> = sqlx::query_scalar(
+            "SELECT request_fingerprint FROM domain_messages WHERE id = $1::uuid",
+        )
+        .bind(&existing.id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|error| database_error("load message request fingerprint", error))?;
+        // The key stands for the original request, so a later edit or removal
+        // still answers with the current message and never creates a second one.
+        // A removed message keeps neither its text nor anything comparable.
+        let removed = existing.deleted_at.is_some();
+        let same_request = removed
+            || match stored_fingerprint {
+                Some(stored) => stored == fingerprint,
+                None => existing.content.as_deref() == Some(content.as_str()),
+            };
+        if !same_request {
+            return Err(idempotency_conflict());
         }
         let message_id = existing.id.clone();
         tx.commit()
@@ -1481,6 +1604,9 @@ pub async fn create_message(
             .map_err(|error| database_error("commit idempotent message replay", error))?;
         // The post-commit Faden projection acquires the same shared budget.
         drop(_conversation_budget);
+        if removed {
+            return Ok((StatusCode::OK, Json(existing)));
+        }
         project_message_participation_faden(
             &state,
             &auth,
@@ -1558,10 +1684,10 @@ pub async fn create_message(
          )
          INSERT INTO domain_messages (
              id, conversation_id, author_account_id, author_title, content, idempotency_key,
-             created_at, updated_at
+             created_at, updated_at, request_fingerprint
          )
          SELECT $1::uuid, $2::uuid, $3, $4, $5, $6::uuid,
-                message_stamp.value, message_stamp.value
+                message_stamp.value, message_stamp.value, $8
          FROM message_stamp
          RETURNING id::text, conversation_id::text, author_account_id, author_title, content,
                    created_at, updated_at, deleted_at",
@@ -1573,6 +1699,7 @@ pub async fn create_message(
     .bind(&content)
     .bind(&idempotency_key)
     .bind(conversation_type == "direct")
+    .bind(&fingerprint)
     .fetch_one(&mut *tx)
     .await
     .map_err(|error| database_error("insert message", error))?;
@@ -1634,6 +1761,11 @@ pub async fn update_message(
     let row: MessageRow = sqlx::query_as(
         "UPDATE domain_messages
          SET content = $1,
+             -- Messages from before request fingerprints still know their
+             -- original text until this first edit.
+             request_fingerprint = COALESCE(request_fingerprint, CASE
+                 WHEN updated_at = created_at
+                 THEN 'v1:' || encode(sha256(convert_to(content, 'UTF8')), 'hex') END),
              updated_at = GREATEST(NOW(), updated_at + INTERVAL '1 microsecond')
          WHERE id = $2::uuid
          RETURNING id::text, conversation_id::text, author_account_id, author_title, content,
@@ -2123,6 +2255,7 @@ mod tests {
     fn conversation_write_cutover_keeps_governance_on_legacy_until_canonical() {
         assert!(conversation_is_writable("node", Some("legacy")));
         assert!(conversation_is_writable("direct", None));
+        assert!(conversation_is_writable("standalone", None));
         assert!(!conversation_is_writable(
             "governance_proposal",
             Some("legacy")
@@ -2144,23 +2277,42 @@ mod tests {
         assert_ne!(direct_pair_key("ab", "c"), direct_pair_key("a", "bc"));
     }
 
+    fn empty_conversation_row(at: DateTime<Utc>) -> ConversationRow {
+        ConversationRow {
+            id: String::new(),
+            node_id: None,
+            node_id_snapshot: None,
+            node_title_snapshot: None,
+            conversation_type: String::new(),
+            visibility: "public".to_string(),
+            created_at: at,
+            updated_at: at,
+            archived_at: None,
+            deleted_at: None,
+            title: None,
+            title_moderated: false,
+            webgemeindezentrum_id: None,
+            proposal_id: None,
+            related_node_id: None,
+            related_node_title: None,
+            created_by_account_id: None,
+            created_by_title: None,
+        }
+    }
+
     #[test]
     fn conversation_view_exposes_active_node_lifecycle() {
         let created_at = DateTime::parse_from_rfc3339("2026-07-27T08:00:00Z")
             .unwrap()
             .with_timezone(&Utc);
-        let view = conversation_from_row((
-            Uuid::new_v4().to_string(),
-            Some("active-node".to_string()),
-            None,
-            None,
-            "node".to_string(),
-            "public".to_string(),
+        let view = conversation_from_row(ConversationRow {
+            id: Uuid::new_v4().to_string(),
+            node_id: Some("active-node".to_string()),
+            conversation_type: "node".to_string(),
             created_at,
-            created_at,
-            None,
-            None,
-        ));
+            updated_at: created_at,
+            ..empty_conversation_row(created_at)
+        });
 
         assert_eq!(view.lifecycle_state, "active");
         assert_eq!(view.node_id.as_deref(), Some("active-node"));
@@ -2176,18 +2328,14 @@ mod tests {
         let updated_at = DateTime::parse_from_rfc3339("2026-07-22T12:00:01Z")
             .unwrap()
             .with_timezone(&Utc);
-        let view = conversation_from_row((
-            Uuid::new_v4().to_string(),
-            None,
-            None,
-            None,
-            "governance_proposal".to_string(),
-            "public".to_string(),
+        let view = conversation_from_row(ConversationRow {
+            id: Uuid::new_v4().to_string(),
+            node_id: None,
+            conversation_type: "governance_proposal".to_string(),
             created_at,
             updated_at,
-            None,
-            None,
-        ));
+            ..empty_conversation_row(created_at)
+        });
 
         assert_eq!(view.conversation_type, "governance_proposal");
         assert_eq!(view.lifecycle_state, "active");
@@ -2204,18 +2352,17 @@ mod tests {
         let archived_at = DateTime::parse_from_rfc3339("2026-07-27T09:05:00Z")
             .unwrap()
             .with_timezone(&Utc);
-        let view = conversation_from_row((
-            Uuid::new_v4().to_string(),
-            None,
-            Some("deleted-node".to_string()),
-            Some("Gelöschter Knoten".to_string()),
-            "node".to_string(),
-            "public".to_string(),
+        let view = conversation_from_row(ConversationRow {
+            id: Uuid::new_v4().to_string(),
+            node_id: None,
+            node_id_snapshot: Some("deleted-node".to_string()),
+            node_title_snapshot: Some("Gelöschter Knoten".to_string()),
+            conversation_type: "node".to_string(),
             created_at,
-            archived_at,
-            Some(archived_at),
-            None,
-        ));
+            updated_at: archived_at,
+            archived_at: Some(archived_at),
+            ..empty_conversation_row(created_at)
+        });
 
         assert_eq!(view.lifecycle_state, "archived");
         assert_eq!(view.node_id, None);

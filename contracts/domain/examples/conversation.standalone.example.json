@@ -1,0 +1,21 @@
+{
+  "id": "5f0c2a5e-4a35-4c0f-9a50-0d2f4c1b7e11",
+  "conversation_type": "standalone",
+  "lifecycle_state": "active",
+  "title": "Wie misst man den Nutzen geteilter Werkstätten?",
+  "title_moderated": false,
+  "node_id": null,
+  "node_id_snapshot": null,
+  "node_title_snapshot": null,
+  "webgemeindezentrum_id": null,
+  "proposal_id": null,
+  "related_node_id": null,
+  "related_node_title": null,
+  "created_by_account_id": "account-example-weber",
+  "created_by_title": "Beispielweberin",
+  "visibility": "public",
+  "created_at": "2026-12-23T12:00:00Z",
+  "updated_at": "2026-12-23T12:00:00Z",
+  "archived_at": null,
+  "deleted_at": null
+}

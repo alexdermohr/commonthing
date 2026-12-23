@@ -322,6 +322,11 @@ Die Oberfläche bietet:
   **Aufhebung beantragen** sowie sichtbare Verweise zwischen ursprünglichem
   Beschluss und laufendem oder angenommenem Aufhebungsverfahren.
 
+`POST /api/proposals` nimmt freiwillig einen `Idempotency-Key`. Eine Wiederholung
+derselben Anfrage liefert den vorhandenen Antrag in seinem heutigen Stand, auch
+wenn die antragstellende Garnrolle inzwischen eine andere Rolle hat. Derselbe
+Schlüssel mit anderem Inhalt wird mit `409` abgewiesen.
+
 `GET /api/proposals` liefert für jeden Antrag `message_count`. Solange die
 Governance-Gespräche noch nicht auf die kanonische Release-B-Konversation
 umgeschaltet sind, stammt dieser Zähler aus `governance_messages`, der derzeit
