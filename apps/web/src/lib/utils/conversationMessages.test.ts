@@ -25,7 +25,7 @@ function message(
   };
 }
 const ids = (messages: ConversationMessage[]) => messages.map(({ id }) => id);
-const everything = { aspect: null, complete: true };
+const everything = { aspect: null, from: null };
 
 describe("mergeMessages", () => {
   it("keeps reading order and never goes back to an older state", () => {
@@ -48,7 +48,10 @@ describe("applyMessageChanges", () => {
     const changes = [message(2), message(12)];
     expect(
       ids(
-        applyMessageChanges(loaded, changes, { aspect: null, complete: false }),
+        applyMessageChanges(loaded, changes, {
+          aspect: null,
+          from: loaded[0],
+        }),
       ),
     ).toEqual(["beitrag-10", "beitrag-11", "beitrag-12"]);
     expect(ids(applyMessageChanges(loaded, changes, everything))).toEqual([
@@ -57,6 +60,28 @@ describe("applyMessageChanges", () => {
       "beitrag-11",
       "beitrag-12",
     ]);
+  });
+
+  it("still takes changes after the loaded start when that one is hidden", () => {
+    const start = message(10, { purpose: "frage" });
+    const last = message(20, { purpose: "frage" });
+    const view = { aspect: "frage" as const, from: start };
+    const later = { updated_at: "2026-12-23T11:00:00Z" };
+    const without = applyMessageChanges(
+      [start, last],
+      [message(10, later)],
+      view,
+    );
+    expect(ids(without)).toEqual(["beitrag-20"]);
+    const next = applyMessageChanges(
+      without,
+      [
+        message(15, { purpose: "frage", ...later }),
+        message(5, { purpose: "frage", ...later }),
+      ],
+      view,
+    );
+    expect(ids(next)).toEqual(["beitrag-15", "beitrag-20"]);
   });
 
   it("removes a quoted passage together with its contribution", () => {
@@ -94,7 +119,7 @@ describe("applyMessageChanges", () => {
   });
 
   it("keeps a narrowed view narrow", () => {
-    const view = { aspect: "frage" as const, complete: true };
+    const view = { aspect: "frage" as const, from: null };
     const question = message(1, { purpose: "frage" });
     const next = applyMessageChanges(
       [question],

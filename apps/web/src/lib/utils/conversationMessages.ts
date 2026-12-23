@@ -13,6 +13,16 @@ export function hasAspect(
     : message.purpose === aspect;
 }
 
+function inReadingOrder(
+  left: ConversationMessage,
+  right: ConversationMessage,
+): number {
+  return (
+    compareApiTimestamps(left.created_at, right.created_at) ||
+    left.id.localeCompare(right.id)
+  );
+}
+
 /** Joins two lists in reading order; the later state of a message wins. */
 export function mergeMessages(
   messages: ConversationMessage[],
@@ -27,34 +37,31 @@ export function mergeMessages(
     )
       merged.set(message.id, message);
   }
-  return [...merged.values()].sort(
-    (left, right) =>
-      compareApiTimestamps(left.created_at, right.created_at) ||
-      left.id.localeCompare(right.id),
-  );
+  return [...merged.values()].sort(inReadingOrder);
 }
 
 /**
- * Applies reported changes to the loaded part of a conversation. Without the
- * complete history, a change further back would leave a hole and is left out.
+ * Applies reported changes to the loaded part of a conversation. It starts at
+ * `from`, the oldest contribution the server returned, even when that one is no
+ * longer shown; without `from` everything is loaded. A change further back
+ * would leave a hole and is left out until its page is read.
  */
 export function applyMessageChanges(
   messages: ConversationMessage[],
   changes: ConversationMessage[],
-  view: { aspect: ConversationAspect | null; complete: boolean },
+  view: {
+    aspect: ConversationAspect | null;
+    from: ConversationMessage | null;
+  },
 ): ConversationMessage[] {
   if (!changes.length) return messages;
-  const { aspect, complete } = view;
+  const { aspect, from } = view;
   const known = new Set(messages.map((message) => message.id));
-  const oldest = messages[0];
   const merged = mergeMessages(
     messages,
     changes.filter(
       (message) =>
-        known.has(message.id) ||
-        complete ||
-        !oldest ||
-        compareApiTimestamps(message.created_at, oldest.created_at) >= 0,
+        !from || known.has(message.id) || inReadingOrder(message, from) >= 0,
     ),
   );
   const changed = new Map(changes.map((message) => [message.id, message]));

@@ -55,6 +55,8 @@
   let conversation = $state<PublicConversation | null>(null);
   let messages: ConversationMessage[] = $state([]);
   let olderCursor: string | null = $state(null);
+  // The oldest contribution read so far; null once there is nothing before it.
+  let loadedFrom: ConversationMessage | null = null;
   // Where the next question for changes continues; empty before the first page.
   let changeCursor = "";
   let aspect = $state<ConversationAspect | null>(null);
@@ -180,6 +182,11 @@
     return "Das konnte nicht gespeichert werden. Dein Entwurf bleibt erhalten.";
   }
 
+  function setLoaded(page: MessagePage) {
+    olderCursor = page.page.next_cursor;
+    loadedFrom = olderCursor ? page.items[0] : null;
+  }
+
   async function loadLatest(request: AbortSignal) {
     const page = await listConversationMessages(
       conversationId,
@@ -190,7 +197,7 @@
     if (request.aborted) return;
     messages = page.items;
     composer?.follow(page.items);
-    olderCursor = page.page.next_cursor;
+    setLoaded(page);
     changeCursor = page.change_cursor;
     aspects = page.aspects;
     loading = false;
@@ -214,7 +221,7 @@
       composer?.follow(changes.items);
       messages = applyMessageChanges(messages, changes.items, {
         aspect,
-        complete: !olderCursor,
+        from: loadedFrom,
       });
       changeCursor = changes.next_since;
       aspects = changes.aspects;
@@ -315,7 +322,7 @@
     } while (known !== changeCursor);
     const fromEnd = document.documentElement.scrollHeight - window.scrollY;
     messages = mergeMessages(messages, page.items);
-    olderCursor = page.page.next_cursor;
+    setLoaded(page);
     if (!keepPosition) return;
     await tick();
     window.scrollTo({ top: document.documentElement.scrollHeight - fromEnd });
@@ -380,7 +387,7 @@
     composer?.follow([message]);
     messages = applyMessageChanges(messages, [message], {
       aspect,
-      complete: false,
+      from: loadedFrom,
     });
   }
 
