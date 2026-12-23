@@ -28,6 +28,8 @@ verifies_with:
   - apps/api/tests/db_node_conversations/standalone.rs
   - contracts/domain/conversation.schema.json
   - contracts/machine/operations.json
+attention_source_status: none
+attention_source_rationale: "Öffentliche Gespräche werden gesucht und gelesen; sie erzeugen selbst keine persönliche Neuheit."
 ---
 
 # Gesprächsräume

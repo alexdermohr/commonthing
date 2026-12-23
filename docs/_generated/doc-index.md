@@ -201,6 +201,7 @@ Generated automatically. Do not edit.
 | specs.auth-ui | Auth UI Spec | reference | active | docs/specs/auth-ui.md |
 | specs.contract | Historischer Entwurf: Tombstone und Key-Erase | reference | active | docs/specs/contract.md |
 | specs.garnrolle-knoten-faden | Garnrolle, Knoten und Faden | specification | canonical | docs/specs/garnrolle-knoten-faden.md |
+| specs.gespraechsraeume | Gesprächsräume | specification | canonical | docs/specs/gespraechsraeume.md |
 | specs.governance-antraege | Anträge, Konsent, Veto und Abstimmung | specification | canonical | docs/specs/governance-antraege.md |
 | specs.knoten-gewebe-visualisierung | Knoten-Gewebevisualisierung | specification | canonical | docs/specs/knoten-gewebe-visualisierung.md |
 | specs.knotenarten | Knotenarten – fachlicher Katalog v2 | specification | canonical | docs/specs/knotenarten.md |
