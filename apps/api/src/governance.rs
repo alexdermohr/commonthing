@@ -186,6 +186,46 @@ pub struct FinalizationOutcome {
     pub promoted: bool,
 }
 
+/// Schlüssel und Fingerabdruck einer Antragsanfrage. Der Fingerabdruck hält die
+/// ursprüngliche Anfrage fest, damit eine Wiederholung keinen zweiten Antrag
+/// erzeugt und eine fremde Wiederverwendung des Schlüssels auffällt.
+#[derive(Clone, Debug)]
+pub struct ProposalIdempotency {
+    pub key: String,
+    pub fingerprint: String,
+}
+
+/// Schlägt mit [`CreateProposalError::AlreadyCreated`] fehl, wenn der Account
+/// diesen Schlüssel schon für denselben Antrag verwendet hat.
+pub async fn reject_replayed_proposal<'e, E>(
+    executor: E,
+    applicant_account_id: &str,
+    idempotency: Option<&ProposalIdempotency>,
+) -> Result<(), CreateProposalError>
+where
+    E: sqlx::PgExecutor<'e>,
+{
+    let Some(idempotency) = idempotency else {
+        return Ok(());
+    };
+    let existing: Option<(String, String)> = sqlx::query_as(
+        "SELECT id::text, create_request_fingerprint FROM governance_proposals \
+         WHERE applicant_account_id = $1 AND create_idempotency_key = $2::uuid",
+    )
+    .bind(applicant_account_id)
+    .bind(&idempotency.key)
+    .fetch_optional(executor)
+    .await
+    .map_err(CreateProposalError::Database)?;
+    match existing {
+        None => Ok(()),
+        Some((id, fingerprint)) if fingerprint == idempotency.fingerprint => {
+            Err(CreateProposalError::AlreadyCreated(id))
+        }
+        Some(_) => Err(CreateProposalError::IdempotencyConflict),
+    }
+}
+
 #[derive(Debug, thiserror::Error)]
 pub enum CreateProposalError {
     /// Der Account hat bereits einen offenen Antrag dieser Art (Doppelantrag).
@@ -200,6 +240,12 @@ pub enum CreateProposalError {
     CenterUnavailable,
     #[error("the target node does not exist")]
     TargetNodeNotFound,
+    /// Derselbe Idempotency-Key gehört bereits zu diesem Antrag.
+    #[error("the proposal {0} was already created by this request")]
+    AlreadyCreated(String),
+    /// Derselbe Idempotency-Key gehört zu einem anderen Antragsinhalt.
+    #[error("the Idempotency-Key was already used for a different proposal")]
+    IdempotencyConflict,
     #[error("failed to persist proposal: {0}")]
     Database(#[source] sqlx::Error),
 }
@@ -391,6 +437,7 @@ pub async fn create_weber_proposal(
         summary,
         None,
         now,
+        None,
     )
     .await
 }
@@ -405,6 +452,7 @@ pub async fn create_weber_proposal_at_center(
     summary: Option<&str>,
     requested_center_id: Option<&str>,
     now: DateTime<Utc>,
+    idempotency: Option<&ProposalIdempotency>,
 ) -> Result<ProposalWithCounts, CreateProposalError> {
     let id = Uuid::new_v4().to_string();
     let consent_until = now + Duration::days(CONSENT_PHASE_DAYS);
@@ -424,6 +472,7 @@ pub async fn create_weber_proposal_at_center(
     .fetch_optional(&mut *tx)
     .await
     .map_err(CreateProposalError::Database)?;
+    reject_replayed_proposal(&mut *tx, applicant_account_id, idempotency).await?;
     if applicant_role.as_deref() != Some("gast") {
         return Err(CreateProposalError::NotGuest);
     }
@@ -436,8 +485,8 @@ pub async fn create_weber_proposal_at_center(
     sqlx::query(
         "INSERT INTO governance_proposals \
              (id, kind, webgemeindezentrum_id, applicant_account_id, applicant_title, summary, status, \
-              created_at, consent_until) \
-         VALUES ($1::uuid, 'weberantrag', $2, $3, $4, $5, 'consent', $6, $7)",
+              created_at, consent_until, create_idempotency_key, create_request_fingerprint) \
+         VALUES ($1::uuid, 'weberantrag', $2, $3, $4, $5, 'consent', $6, $7, $8::uuid, $9)",
     )
     .bind(&id)
     .bind(&webgemeindezentrum_id)
@@ -446,6 +495,8 @@ pub async fn create_weber_proposal_at_center(
     .bind(summary)
     .bind(now)
     .bind(consent_until)
+    .bind(idempotency.map(|idempotency| &idempotency.key))
+    .bind(idempotency.map(|idempotency| &idempotency.fingerprint))
     .execute(&mut *tx)
     .await
     .map_err(|error| {
@@ -507,6 +558,7 @@ pub async fn create_sach_proposal(
         None,
         target_node_id,
         now,
+        None,
     )
     .await
 }
@@ -523,6 +575,7 @@ pub async fn create_sach_proposal_at_center(
     requested_center_id: Option<&str>,
     target_node_id: Option<&str>,
     now: DateTime<Utc>,
+    idempotency: Option<&ProposalIdempotency>,
 ) -> Result<ProposalWithCounts, CreateProposalError> {
     let id = Uuid::new_v4().to_string();
     let consent_until = now + Duration::days(CONSENT_PHASE_DAYS);
@@ -542,6 +595,7 @@ pub async fn create_sach_proposal_at_center(
     .fetch_optional(&mut *tx)
     .await
     .map_err(CreateProposalError::Database)?;
+    reject_replayed_proposal(&mut *tx, applicant_account_id, idempotency).await?;
     if !matches!(applicant_role.as_deref(), Some("weber" | "admin")) {
         return Err(CreateProposalError::NotSachApplicant);
     }
@@ -577,8 +631,10 @@ pub async fn create_sach_proposal_at_center(
     sqlx::query(
         "INSERT INTO governance_proposals \
              (id, kind, webgemeindezentrum_id, title, target_node_id, target_node_title, \
-              applicant_account_id, applicant_title, summary, status, created_at, consent_until) \
-         VALUES ($1::uuid, 'sachantrag', $2, $3, $4, $5, $6, $7, $8, 'consent', $9, $10)",
+              applicant_account_id, applicant_title, summary, status, created_at, consent_until, \
+              create_idempotency_key, create_request_fingerprint) \
+         VALUES ($1::uuid, 'sachantrag', $2, $3, $4, $5, $6, $7, $8, 'consent', $9, $10, \
+                 $11::uuid, $12)",
     )
     .bind(&id)
     .bind(&webgemeindezentrum_id)
@@ -590,6 +646,8 @@ pub async fn create_sach_proposal_at_center(
     .bind(summary)
     .bind(now)
     .bind(consent_until)
+    .bind(idempotency.map(|idempotency| &idempotency.key))
+    .bind(idempotency.map(|idempotency| &idempotency.fingerprint))
     .execute(&mut *tx)
     .await
     .map_err(CreateProposalError::Database)?;

@@ -12,7 +12,7 @@
 
 use axum::{
     extract::{Path, State},
-    http::{header, StatusCode},
+    http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     Extension, Json,
 };
@@ -36,8 +36,8 @@ use crate::config::{
     DomainAccountWriteSource, DomainEdgeWriteSource, DomainNodeWriteSource, DomainReadSource,
 };
 use crate::governance::{
-    self, CreateProposalError, GuestExitError, MessageError, ProposalListEntry, ProposalMessage,
-    ProposalStatus, ProposalWithCounts, Veto, VetoError, VoteChoice, VoteError, VoteWriteOutcome,
+    self, CreateProposalError, GuestExitError, MessageError, ProposalIdempotency, ProposalListEntry,
+    ProposalMessage, ProposalStatus, ProposalWithCounts, Veto, VetoError, VoteChoice, VoteError, VoteWriteOutcome,
     MESSAGE_BODY_MAX_CHARS, PROPOSAL_TITLE_MAX_CHARS, SUMMARY_MAX_CHARS, VETO_REASON_MAX_CHARS,
 };
 use crate::middleware::auth::AuthContext;
@@ -223,6 +223,67 @@ async fn committed_proposal_response(
         }
     }
     (status, private_no_store_json(proposal_view(proposal, now))).into_response()
+}
+
+fn proposal_key_conflict() -> ApiError {
+    (
+        StatusCode::CONFLICT,
+        "the Idempotency-Key was already used for a different proposal".to_string(),
+    )
+}
+
+/// Ein Antrag darf ohne Schlüssel gestellt werden. Mit `Idempotency-Key` liefert
+/// jede Wiederholung derselben Anfrage den vorhandenen Antrag.
+fn proposal_idempotency(
+    headers: &HeaderMap,
+    normalized_request: &Value,
+) -> Result<Option<ProposalIdempotency>, ApiError> {
+    let Some(raw) = headers.get("Idempotency-Key") else {
+        return Ok(None);
+    };
+    let key = raw
+        .to_str()
+        .ok()
+        .and_then(|raw| uuid::Uuid::parse_str(raw).ok())
+        .ok_or_else(|| bad_request("Idempotency-Key must be a UUID"))?;
+    Ok(Some(ProposalIdempotency {
+        key: key.to_string(),
+        fingerprint: super::conversations::request_fingerprint(normalized_request),
+    }))
+}
+
+/// Antwort auf eine Wiederholung: der bestehende Antrag in seinem heutigen Stand.
+async fn replayed_proposal_response(
+    state: &ApiState,
+    auth: &AuthContext,
+    pool: &PgPool,
+    proposal_id: &str,
+) -> Result<Response, ApiError> {
+    finalize_due(state, pool).await?;
+    let proposal = governance::get_proposal(pool, proposal_id)
+        .await
+        .map_err(internal_error("get_replayed_proposal"))?
+        .ok_or((StatusCode::NOT_FOUND, "proposal not found".to_string()))?;
+    // The first attempt may have been lost between its commit and this
+    // derived projection.
+    if let Err((status, error)) = repair_webgemeindezentrum_activity_faden(
+        state,
+        auth,
+        &proposal.webgemeindezentrum_id,
+        super::edges::FadenType::Proposal,
+        &proposal.id,
+    )
+    .await
+    {
+        tracing::error!(
+            event = "governance.proposal_faden_projection.failed",
+            proposal_id = %proposal.id,
+            %status,
+            %error,
+            "Replayed proposal remains durable; its derived center Faden is missing"
+        );
+    }
+    Ok(committed_proposal_response(pool, proposal, StatusCode::OK, Utc::now()).await)
 }
 
 fn require_account_id(auth: &AuthContext) -> Result<String, ApiError> {
@@ -574,6 +635,7 @@ fn required_trimmed_text(
 pub async fn create_proposal(
     State(state): State<ApiState>,
     Extension(auth): Extension<AuthContext>,
+    headers: HeaderMap,
     Json(payload): Json<Value>,
 ) -> Result<Response, ApiError> {
     let account_id = require_account_id(&auth)?;
@@ -610,6 +672,32 @@ pub async fn create_proposal(
         128,
     )?;
 
+    let title = optional_trimmed_text(object.get("title"), "title", PROPOSAL_TITLE_MAX_CHARS)?;
+    let target_node_id =
+        optional_trimmed_text(object.get("target_node_id"), "target_node_id", 200)?;
+    let idempotency = proposal_idempotency(
+        &headers,
+        &serde_json::json!({
+            "kind": kind,
+            "title": title,
+            "summary": summary,
+            "webgemeindezentrum_id": webgemeindezentrum_id,
+            "target_node_id": target_node_id,
+        }),
+    )?;
+    // Resolve a replay before the role checks: an accepted applicant is no
+    // longer a guest, yet the lost answer of the first request still counts.
+    match governance::reject_replayed_proposal(pool, &account_id, idempotency.as_ref()).await {
+        Err(CreateProposalError::AlreadyCreated(id)) => {
+            return replayed_proposal_response(&state, &auth, pool, &id).await;
+        }
+        Err(CreateProposalError::IdempotencyConflict) => return Err(proposal_key_conflict()),
+        Err(CreateProposalError::Database(error)) => {
+            return Err(internal_error("find_replayed_proposal")(error));
+        }
+        _ => {}
+    }
+
     let applicant_title = account_title(&state, &account_id).await;
     let proposal_result = match kind {
         "weberantrag" => {
@@ -626,6 +714,7 @@ pub async fn create_proposal(
                 summary.as_deref(),
                 webgemeindezentrum_id.as_deref(),
                 Utc::now(),
+                idempotency.as_ref(),
             )
             .await
         }
@@ -638,8 +727,6 @@ pub async fn create_proposal(
             }
             let title =
                 required_trimmed_text(object.get("title"), "title", PROPOSAL_TITLE_MAX_CHARS)?;
-            let target_node_id =
-                optional_trimmed_text(object.get("target_node_id"), "target_node_id", 200)?;
             governance::create_sach_proposal_at_center(
                 pool,
                 &account_id,
@@ -649,12 +736,19 @@ pub async fn create_proposal(
                 webgemeindezentrum_id.as_deref(),
                 target_node_id.as_deref(),
                 Utc::now(),
+                idempotency.as_ref(),
             )
             .await
         }
         _ => unreachable!("kind was validated above"),
     };
+    if let Err(CreateProposalError::AlreadyCreated(id)) = &proposal_result {
+        return replayed_proposal_response(&state, &auth, pool, id).await;
+    }
     let proposal = proposal_result.map_err(|error| match error {
+        CreateProposalError::AlreadyCreated(_) | CreateProposalError::IdempotencyConflict => {
+            proposal_key_conflict()
+        }
         CreateProposalError::AlreadyOpen => (
             StatusCode::CONFLICT,
             "an open proposal of this kind already exists for this account".to_string(),

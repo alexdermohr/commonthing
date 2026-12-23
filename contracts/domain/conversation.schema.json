@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://weltgewebe.org/schemas/domain/conversation.schema.json",
   "title": "Conversation",
-  "description": "A public node/governance conversation, participants-only direct conversation, or private account-owned system-event inbox.",
+  "description": "A public node, center, proposal or standalone conversation, a participants-only direct conversation, or a private account-owned system-event inbox.",
   "type": "object",
   "properties": {
     "id": {
@@ -11,33 +11,115 @@
     },
     "conversation_type": {
       "type": "string",
-      "enum": ["node", "governance_proposal", "direct", "account_event"]
+      "enum": [
+        "node",
+        "governance_proposal",
+        "webgemeindezentrum",
+        "standalone",
+        "direct",
+        "account_event"
+      ]
     },
     "account_event_owner_id": {
       "description": "Only account_event conversations have a private mailbox owner. NULL denotes a retired, inaccessible mailbox.",
-      "type": ["string", "null"],
+      "type": [
+        "string",
+        "null"
+      ],
       "minLength": 1
     },
     "lifecycle_state": {
       "type": "string",
-      "enum": ["active", "archived"]
+      "enum": [
+        "active",
+        "archived"
+      ]
+    },
+    "title": {
+      "description": "Heading for people. Standalone conversations own it; others derive it from their node, center or proposal.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "maxLength": 200
+    },
+    "title_moderated": {
+      "description": "An administrator replaced the title chosen by the creator.",
+      "type": "boolean"
+    },
+    "webgemeindezentrum_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1
+    },
+    "proposal_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "format": "uuid"
+    },
+    "related_node_id": {
+      "description": "Optional map reference of a standalone conversation. NULL when unset, removed or not readable by the caller.",
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1
+    },
+    "related_node_title": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1
+    },
+    "created_by_account_id": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1
+    },
+    "created_by_title": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "minLength": 1,
+      "maxLength": 200
     },
     "node_id": {
-      "type": ["string", "null"],
+      "type": [
+        "string",
+        "null"
+      ],
       "minLength": 1
     },
     "node_id_snapshot": {
-      "type": ["string", "null"],
+      "type": [
+        "string",
+        "null"
+      ],
       "minLength": 1
     },
     "node_title_snapshot": {
-      "type": ["string", "null"],
+      "type": [
+        "string",
+        "null"
+      ],
       "minLength": 1,
       "maxLength": 200
     },
     "visibility": {
       "type": "string",
-      "enum": ["public", "participants"]
+      "enum": [
+        "public",
+        "participants"
+      ]
     },
     "created_at": {
       "type": "string",
@@ -48,11 +130,17 @@
       "format": "date-time"
     },
     "archived_at": {
-      "type": ["string", "null"],
+      "type": [
+        "string",
+        "null"
+      ],
       "format": "date-time"
     },
     "deleted_at": {
-      "type": ["string", "null"],
+      "type": [
+        "string",
+        "null"
+      ],
       "format": "date-time"
     }
   },
@@ -72,95 +160,267 @@
   "allOf": [
     {
       "if": {
-        "required": ["conversation_type", "lifecycle_state"],
+        "required": [
+          "conversation_type",
+          "lifecycle_state"
+        ],
         "properties": {
-          "conversation_type": { "const": "node" },
-          "lifecycle_state": { "const": "active" }
+          "conversation_type": {
+            "const": "node"
+          },
+          "lifecycle_state": {
+            "const": "active"
+          }
         }
       },
       "then": {
         "properties": {
-          "node_id": { "type": "string", "minLength": 1 },
-          "node_id_snapshot": { "type": "null" },
-          "node_title_snapshot": { "type": "null" },
-          "archived_at": { "type": "null" },
-          "visibility": { "const": "public" }
+          "node_id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "node_id_snapshot": {
+            "type": "null"
+          },
+          "node_title_snapshot": {
+            "type": "null"
+          },
+          "archived_at": {
+            "type": "null"
+          },
+          "visibility": {
+            "const": "public"
+          }
         }
       }
     },
     {
       "if": {
-        "required": ["conversation_type", "lifecycle_state"],
+        "required": [
+          "conversation_type",
+          "lifecycle_state"
+        ],
         "properties": {
-          "conversation_type": { "const": "node" },
-          "lifecycle_state": { "const": "archived" }
+          "conversation_type": {
+            "const": "node"
+          },
+          "lifecycle_state": {
+            "const": "archived"
+          }
         }
       },
       "then": {
         "properties": {
-          "node_id": { "type": "null" },
-          "node_id_snapshot": { "type": "string", "minLength": 1 },
+          "node_id": {
+            "type": "null"
+          },
+          "node_id_snapshot": {
+            "type": "string",
+            "minLength": 1
+          },
           "node_title_snapshot": {
             "type": "string",
             "minLength": 1,
             "maxLength": 200
           },
-          "archived_at": { "type": "string", "format": "date-time" },
-          "visibility": { "const": "public" }
+          "archived_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "visibility": {
+            "const": "public"
+          }
         }
       }
     },
     {
       "if": {
-        "required": ["conversation_type"],
+        "required": [
+          "conversation_type"
+        ],
         "properties": {
-          "conversation_type": { "const": "governance_proposal" }
+          "conversation_type": {
+            "const": "governance_proposal"
+          }
         }
       },
       "then": {
         "properties": {
-          "lifecycle_state": { "const": "active" },
-          "node_id": { "type": "null" },
-          "node_id_snapshot": { "type": "null" },
-          "node_title_snapshot": { "type": "null" },
-          "archived_at": { "type": "null" },
-          "visibility": { "const": "public" }
+          "lifecycle_state": {
+            "const": "active"
+          },
+          "node_id": {
+            "type": "null"
+          },
+          "node_id_snapshot": {
+            "type": "null"
+          },
+          "node_title_snapshot": {
+            "type": "null"
+          },
+          "archived_at": {
+            "type": "null"
+          },
+          "visibility": {
+            "const": "public"
+          }
         }
       }
     },
     {
       "if": {
-        "required": ["conversation_type"],
+        "required": [
+          "conversation_type"
+        ],
         "properties": {
-          "conversation_type": { "const": "direct" }
+          "conversation_type": {
+            "const": "webgemeindezentrum"
+          }
         }
       },
       "then": {
         "properties": {
-          "lifecycle_state": { "const": "active" },
-          "node_id": { "type": "null" },
-          "node_id_snapshot": { "type": "null" },
-          "node_title_snapshot": { "type": "null" },
-          "visibility": { "const": "participants" },
-          "archived_at": { "type": "null" }
+          "lifecycle_state": {
+            "const": "active"
+          },
+          "node_id": {
+            "type": "null"
+          },
+          "node_id_snapshot": {
+            "type": "null"
+          },
+          "node_title_snapshot": {
+            "type": "null"
+          },
+          "archived_at": {
+            "type": "null"
+          },
+          "visibility": {
+            "const": "public"
+          }
         }
       }
     },
     {
       "if": {
-        "required": ["conversation_type"],
+        "required": [
+          "conversation_type"
+        ],
         "properties": {
-          "conversation_type": { "const": "account_event" }
+          "conversation_type": {
+            "const": "standalone"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "title",
+          "title_moderated",
+          "created_by_title"
+        ],
+        "properties": {
+          "lifecycle_state": {
+            "const": "active"
+          },
+          "node_id": {
+            "type": "null"
+          },
+          "node_id_snapshot": {
+            "type": "null"
+          },
+          "node_title_snapshot": {
+            "type": "null"
+          },
+          "archived_at": {
+            "type": "null"
+          },
+          "visibility": {
+            "const": "public"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "webgemeindezentrum_id": {
+            "type": "null"
+          },
+          "proposal_id": {
+            "type": "null"
+          },
+          "created_by_title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "conversation_type"
+        ],
+        "properties": {
+          "conversation_type": {
+            "const": "direct"
+          }
         }
       },
       "then": {
         "properties": {
-          "lifecycle_state": { "const": "active" },
-          "node_id": { "type": "null" },
-          "node_id_snapshot": { "type": "null" },
-          "node_title_snapshot": { "type": "null" },
-          "visibility": { "const": "participants" },
-          "archived_at": { "type": "null" }
+          "lifecycle_state": {
+            "const": "active"
+          },
+          "node_id": {
+            "type": "null"
+          },
+          "node_id_snapshot": {
+            "type": "null"
+          },
+          "node_title_snapshot": {
+            "type": "null"
+          },
+          "visibility": {
+            "const": "participants"
+          },
+          "archived_at": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "conversation_type"
+        ],
+        "properties": {
+          "conversation_type": {
+            "const": "account_event"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "lifecycle_state": {
+            "const": "active"
+          },
+          "node_id": {
+            "type": "null"
+          },
+          "node_id_snapshot": {
+            "type": "null"
+          },
+          "node_title_snapshot": {
+            "type": "null"
+          },
+          "visibility": {
+            "const": "participants"
+          },
+          "archived_at": {
+            "type": "null"
+          }
         }
       }
     }

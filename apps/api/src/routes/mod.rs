@@ -15,6 +15,7 @@ pub mod nodes;
 pub mod personal_events;
 mod query;
 pub mod search;
+pub mod standalone_conversations;
 pub mod webgemeindezentren;
 
 use std::collections::HashMap;
@@ -67,6 +68,9 @@ use self::{
     nodes::{get_node, list_nodes},
     personal_events::{list_personal_events, mark_personal_event_read},
     search::search_nodes,
+    standalone_conversations::{
+        create_conversation, delete_conversation, list_conversations, update_conversation,
+    },
     webgemeindezentren::{
         get_ortsweberei, get_webgemeindezentrum, list_ortswebereien, list_webgemeindezentren,
     },
@@ -233,7 +237,19 @@ pub fn api_router() -> Router<ApiState> {
                 .route_layer(from_fn(require_authenticated)),
         )
         .route("/nodes/{id}/conversation", get(get_node_conversation))
-        .route("/conversations/{id}", get(get_conversation))
+        .route(
+            "/conversations",
+            get(list_conversations)
+                .merge(post(create_conversation).route_layer(from_fn(require_authenticated))),
+        )
+        .route(
+            "/conversations/{id}",
+            get(get_conversation).merge(
+                axum::routing::patch(update_conversation)
+                    .delete(delete_conversation)
+                    .route_layer(from_fn(require_authenticated)),
+            ),
+        )
         .route(
             "/conversations/{id}/messages",
             get(list_messages)

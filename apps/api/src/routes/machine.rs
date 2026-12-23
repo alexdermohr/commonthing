@@ -481,8 +481,17 @@ fn openapi_operation(operation: &ApiOperation) -> Value {
             "name": "If-Match",
             "in": "header",
             "required": true,
-            "description": "Current node ETag. Prevents lost updates.",
+            "description": "Current ETag or quoted updated_at of the target. Prevents lost updates.",
             "schema": { "type": "string" }
+        }));
+    }
+    if operation.write_safety.starts_with("idempotency_key_") {
+        parameters.push(json!({
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": operation.write_safety == "idempotency_key_required",
+            "description": "Client-chosen UUID. Repeating the same request returns the existing result; another request with the same key fails with 409.",
+            "schema": { "type": "string", "format": "uuid" }
         }));
     }
     if !parameters.is_empty() {
