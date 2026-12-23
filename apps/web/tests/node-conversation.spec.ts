@@ -5,6 +5,7 @@ import {
   type Page,
   type Route,
 } from "@playwright/test";
+import { countAspects, PLAIN } from "./fixtures/conversationMessages";
 import { mockApiResponses } from "./fixtures/mockApi";
 
 const CONVERSATION_ID = "d3a6c9b1-8c4f-4e6b-a02a-2c9d6a5b6c3a";
@@ -88,12 +89,13 @@ async function installConversationApi(
       });
     }
 
+    const changes = path === `/api/conversations/${CONVERSATION_ID}/changes`;
     if (
-      path === `/api/conversations/${CONVERSATION_ID}/messages` &&
+      (changes || path === `/api/conversations/${CONVERSATION_ID}/messages`) &&
       method === "GET"
     ) {
       listRequests += 1;
-      const snapshot = messages.map((message) => ({ ...message }));
+      const snapshot = messages.map((message) => ({ ...PLAIN, ...message }));
       // The panel preview and the opened room each ask once before the first poll.
       if (options.delayFirstPoll && listRequests === 3) {
         delayedListStarted = true;
@@ -106,7 +108,13 @@ async function installConversationApi(
         contentType: "application/json",
         body: JSON.stringify({
           items: snapshot,
-          page: { limit: 50, next_cursor: null, has_more: false },
+          aspects: countAspects(snapshot),
+          ...(changes
+            ? { next_since: "stand", has_more: false }
+            : {
+                page: { limit: 50, next_cursor: null, has_more: false },
+                change_cursor: "stand",
+              }),
         }),
       });
     }
@@ -143,7 +151,7 @@ async function installConversationApi(
       return route.fulfill({
         status: 201,
         contentType: "application/json",
-        body: JSON.stringify(created),
+        body: JSON.stringify({ ...PLAIN, ...created }),
       });
     }
 
@@ -168,7 +176,7 @@ async function installConversationApi(
       return route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: JSON.stringify(message),
+        body: JSON.stringify({ ...PLAIN, ...message }),
       });
     }
 

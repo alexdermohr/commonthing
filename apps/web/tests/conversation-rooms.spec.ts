@@ -1,4 +1,6 @@
 import { expect, test, type Page, type Route } from "@playwright/test";
+import type { ConversationMessage } from "../src/lib/api/nodeConversation";
+import { countAspects, PLAIN } from "./fixtures/conversationMessages";
 import { mockApiResponses } from "./fixtures/mockApi";
 
 const ROOM_ID = "c1a6c9b1-8c4f-4e6b-a02a-2c9d6a5b6c3a";
@@ -25,7 +27,7 @@ function room(overrides: Record<string, unknown> = {}) {
   };
 }
 
-function contribution(index: number) {
+function contribution(index: number): ConversationMessage {
   const time = new Date(Date.UTC(2026, 11, 20, 10, index)).toISOString();
   return {
     id: `a0000000-0000-4000-8000-${String(index).padStart(12, "0")}`,
@@ -36,6 +38,7 @@ function contribution(index: number) {
     created_at: time,
     updated_at: time,
     deleted_at: null,
+    ...PLAIN,
   };
 }
 
@@ -44,7 +47,7 @@ async function serveRoom(
   page: Page,
   state: {
     conversation: ReturnType<typeof room>;
-    messages: ReturnType<typeof contribution>[];
+    messages: ConversationMessage[];
   },
 ) {
   const seen = {
@@ -117,6 +120,15 @@ async function serveRoom(
       return json(route, {
         items: state.messages,
         page: { limit: 50, next_cursor: null, has_more: false },
+        change_cursor: "stand",
+        aspects: countAspects(state.messages),
+      });
+    if (url.pathname === `/api/conversations/${ROOM_ID}/changes`)
+      return json(route, {
+        items: state.messages,
+        next_since: "stand",
+        has_more: false,
+        aspects: countAspects(state.messages),
       });
     return json(route, { code: "conversation_not_found", message: "" }, 404);
   });
@@ -319,6 +331,8 @@ test("Verspätete ältere Beiträge verschieben die nächste Seite nicht", async
             next_cursor: older ? null : "aelter",
             has_more: !older,
           },
+          change_cursor: "stand",
+          aspects: countAspects([]),
         },
       });
     },

@@ -9,6 +9,7 @@ pub mod edges;
 pub mod governance;
 pub mod health;
 pub mod machine;
+pub mod message_history;
 pub mod meta;
 pub mod node_audience;
 pub mod nodes;
@@ -64,6 +65,7 @@ use self::{
         create_proposal, exit_own_account, get_proposal, list_proposal_messages, list_proposals,
         post_proposal_message, request_repeal, veto_proposal, vote_proposal, withdraw_proposal,
     },
+    message_history::{get_message, list_message_changes, list_message_revisions},
     node_audience::{get_node_audience, set_node_audience},
     nodes::{get_node, list_nodes},
     personal_events::{list_personal_events, mark_personal_event_read},
@@ -257,10 +259,17 @@ pub fn api_router() -> Router<ApiState> {
         )
         .route(
             "/conversations/{conversation_id}/messages/{message_id}",
-            axum::routing::patch(update_message)
-                .delete(delete_message)
-                .route_layer(from_fn(require_authenticated)),
+            get(get_message).merge(
+                axum::routing::patch(update_message)
+                    .delete(delete_message)
+                    .route_layer(from_fn(require_authenticated)),
+            ),
         )
+        .route(
+            "/conversations/{conversation_id}/messages/{message_id}/revisions",
+            get(list_message_revisions),
+        )
+        .route("/conversations/{id}/changes", get(list_message_changes))
         .route("/edges", get(list_edges))
         .route("/edges/{id}", get(get_edge))
         .route("/ortswebereien", get(list_ortswebereien))

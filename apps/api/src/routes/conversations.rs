@@ -17,7 +17,7 @@
 //! second allowance or becomes spuriously rate-limited.
 
 use axum::{
-    extract::{Path, Query, State},
+    extract::{rejection::JsonRejection, Path, Query, State},
     http::{
         header::{IF_MATCH, RETRY_AFTER},
         HeaderMap, HeaderValue, StatusCode,
@@ -39,6 +39,7 @@ use crate::{
 };
 
 use super::{
+    message_history::{self, MessageReferenceInput},
     nodes::{ensure_node_activity_faden, reader_account_id, repair_node_activity_faden},
     query::{decode_cursor, encode_cursor},
     webgemeindezentren::{
@@ -49,6 +50,7 @@ use super::{
 const DEFAULT_MESSAGE_PAGE_SIZE: usize = 20;
 const MAX_MESSAGE_PAGE_SIZE: usize = 50;
 const MAX_MESSAGE_LENGTH: usize = 4_000;
+const MAX_MESSAGE_REVISIONS: i32 = 100;
 const MESSAGE_RATE_LIMIT_PER_MINUTE: i64 = 10;
 const DIRECT_MESSAGE_RATE_LIMIT_PER_MINUTE: i64 = 30;
 const DIRECT_CONVERSATION_CREATE_LIMIT_PER_HOUR: i64 = 20;
@@ -118,16 +120,61 @@ pub(super) const CONVERSATION_JOINS: &str = "\
              related_node.id, related_node.search_visibility,
              weltgewebe_search_node_owner_account_id(related_node.payload), $1::text)";
 
-type MessageRow = (
-    String,
-    String,
-    Option<String>,
-    String,
-    Option<String>,
-    DateTime<Utc>,
-    DateTime<Utc>,
-    Option<DateTime<Utc>>,
-);
+#[derive(Debug, sqlx::FromRow)]
+pub(super) struct MessageRow {
+    id: String,
+    conversation_id: String,
+    author_account_id: Option<String>,
+    author_title: String,
+    content: Option<String>,
+    revision: i32,
+    revised_at: Option<DateTime<Utc>>,
+    purpose: Option<String>,
+    removed_by: Option<String>,
+    references: sqlx::types::Json<Vec<MessageReferenceView>>,
+    created_at: DateTime<Utc>,
+    updated_at: DateTime<Utc>,
+    deleted_at: Option<DateTime<Utc>>,
+}
+
+/// One projection for every read of a message aliased as `message`.
+///
+/// A reference names the version it was written against. Its excerpt is that
+/// version's text and disappears together with the removed contribution.
+pub(super) const MESSAGE_COLUMNS: &str = "\
+    message.id::text AS id,
+    message.conversation_id::text AS conversation_id,
+    message.author_account_id,
+    message.author_title,
+    message.content,
+    message.revision,
+    message.revised_at,
+    message.purpose,
+    message.removed_by,
+    (
+        SELECT COALESCE(jsonb_agg(jsonb_build_object(
+                   'kind', reference.kind,
+                   'message_id', target.id,
+                   'revision', reference.target_revision,
+                   'state', CASE
+                       WHEN target.deleted_at IS NOT NULL THEN 'removed'
+                       WHEN target.revision <> reference.target_revision THEN 'changed'
+                       ELSE 'current' END,
+                   'author_title', target.author_title,
+                   'excerpt', left(CASE
+                       WHEN target.deleted_at IS NOT NULL THEN NULL
+                       WHEN target.revision = reference.target_revision THEN target.content
+                       ELSE earlier.content END, 160)
+               ) ORDER BY reference.kind DESC, target.created_at, target.id), '[]'::jsonb)
+        FROM domain_message_references AS reference
+        JOIN domain_messages AS target ON target.id = reference.target_message_id
+        LEFT JOIN domain_message_revisions AS earlier
+          ON earlier.message_id = target.id AND earlier.revision = reference.target_revision
+        WHERE reference.message_id = message.id
+    ) AS \"references\",
+    message.created_at,
+    message.updated_at,
+    message.deleted_at";
 
 type DirectConversationRow = (
     String,
@@ -227,15 +274,41 @@ pub struct MessageView {
     pub author_account_id: Option<String>,
     pub author_title: String,
     pub content: Option<String>,
+    /// Number of the current text, starting at 1.
+    pub revision: i32,
+    pub revised_at: Option<String>,
+    /// Optional mark chosen by the author: `frage` or `quelle`.
+    pub purpose: Option<String>,
+    /// Who removed the contribution: `author` or `administration`. Null for
+    /// removals from before this was recorded.
+    pub removed_by: Option<String>,
+    pub references: Vec<MessageReferenceView>,
     pub created_at: String,
     pub updated_at: String,
     pub deleted_at: Option<String>,
+}
+
+/// An optional reference to one version of an earlier contribution.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MessageReferenceView {
+    /// `verweist_auf` or `wendet_ein_gegen`.
+    pub kind: String,
+    pub message_id: String,
+    pub revision: i32,
+    /// `current`, `changed` since then, or `removed`.
+    pub state: String,
+    pub author_title: String,
+    /// First 160 characters of the referenced version, if it is still kept.
+    pub excerpt: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
 pub struct MessagePage {
     pub items: Vec<MessageView>,
     pub page: MessagePageMeta,
+    /// Continue here with `GET /conversations/{id}/changes`.
+    pub change_cursor: String,
+    pub aspects: super::message_history::ConversationAspects,
 }
 
 #[derive(Debug, Serialize)]
@@ -352,16 +425,21 @@ pub(super) fn conversation_from_row(row: ConversationRow) -> ConversationView {
     }
 }
 
-fn message_from_row(row: MessageRow) -> MessageView {
+pub(super) fn message_from_row(row: MessageRow) -> MessageView {
     MessageView {
-        id: row.0,
-        conversation_id: row.1,
-        author_account_id: row.2,
-        author_title: row.3,
-        content: row.4,
-        created_at: timestamp(row.5),
-        updated_at: timestamp(row.6),
-        deleted_at: row.7.map(timestamp),
+        id: row.id,
+        conversation_id: row.conversation_id,
+        author_account_id: row.author_account_id,
+        author_title: row.author_title,
+        content: row.content,
+        revision: row.revision,
+        revised_at: row.revised_at.map(timestamp),
+        purpose: row.purpose,
+        removed_by: row.removed_by,
+        references: row.references.0,
+        created_at: timestamp(row.created_at),
+        updated_at: timestamp(row.updated_at),
+        deleted_at: row.deleted_at.map(timestamp),
     }
 }
 
@@ -536,6 +614,27 @@ fn digest_fingerprint(bytes: &[u8]) -> String {
     format!("v1:{}", hex::encode(Sha256::digest(bytes)))
 }
 
+pub(super) fn json_body<T>(
+    payload: Result<Json<T>, JsonRejection>,
+) -> Result<T, ConversationApiError> {
+    payload.map(|Json(value)| value).map_err(|error| {
+        tracing::debug!(%error, "rejected conversation request body");
+        ConversationApiError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_request_body",
+            "the request body must be JSON with exactly the documented fields",
+        )
+    })
+}
+
+/// Tells an absent field apart from an explicit `null`.
+pub(super) fn distinguish_null<'de, D>(deserializer: D) -> Result<Option<Option<String>>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    Option::<String>::deserialize(deserializer).map(Some)
+}
+
 pub(super) fn idempotency_conflict() -> ConversationApiError {
     ConversationApiError::new(
         StatusCode::CONFLICT,
@@ -582,7 +681,7 @@ pub(super) fn parse_conversation_id(value: &str) -> Result<String, ConversationA
         })
 }
 
-fn parse_message_id(value: &str) -> Result<String, ConversationApiError> {
+pub(super) fn parse_message_id(value: &str) -> Result<String, ConversationApiError> {
     Uuid::parse_str(value)
         .map(|id| id.to_string())
         .map_err(|_| {
@@ -1256,18 +1355,32 @@ async fn load_message_for_update(
     conversation_id: &str,
     message_id: &str,
 ) -> Result<MessageView, ConversationApiError> {
-    let row: Option<MessageRow> = sqlx::query_as(
-        "SELECT id::text, conversation_id::text, author_account_id, author_title, content, \
-                created_at, updated_at, deleted_at \
-         FROM domain_messages \
-         WHERE id = $1::uuid AND conversation_id = $2::uuid \
-         FOR UPDATE",
+    sqlx::query(
+        "SELECT 1 FROM domain_messages \
+         WHERE id = $1::uuid AND conversation_id = $2::uuid FOR UPDATE",
     )
+    .bind(message_id)
+    .bind(conversation_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|error| database_error("lock message for update", error))?;
+    load_message(tx, conversation_id, message_id).await
+}
+
+pub(super) async fn load_message(
+    tx: &mut Transaction<'_, Postgres>,
+    conversation_id: &str,
+    message_id: &str,
+) -> Result<MessageView, ConversationApiError> {
+    let row: Option<MessageRow> = sqlx::query_as(&format!(
+        "SELECT {MESSAGE_COLUMNS} FROM domain_messages AS message \
+         WHERE message.id = $1::uuid AND message.conversation_id = $2::uuid"
+    ))
     .bind(message_id)
     .bind(conversation_id)
     .fetch_optional(&mut **tx)
     .await
-    .map_err(|error| database_error("load message for update", error))?;
+    .map_err(|error| database_error("load message", error))?;
 
     row.map(message_from_row).ok_or_else(|| {
         ConversationApiError::new(
@@ -1386,6 +1499,8 @@ pub async fn get_conversation(
 pub struct MessageListQuery {
     limit: Option<usize>,
     cursor: Option<String>,
+    /// Only contributions of one kind: `frage`, `quelle` or `einwand`.
+    aspect: Option<String>,
 }
 
 pub async fn list_messages(
@@ -1409,6 +1524,8 @@ pub async fn list_messages(
         ));
     }
 
+    let aspect = message_history::parse_aspect(query.aspect.as_deref())?;
+
     let cursor_id = match query.cursor.as_deref() {
         Some(token) if !token.is_empty() => {
             let decoded = decode_cursor(token).map_err(|_| {
@@ -1430,8 +1547,8 @@ pub async fn list_messages(
         _ => None,
     };
 
-    let rows: Vec<MessageRow> = if let Some(cursor_id) = cursor_id {
-        let cursor_position: Option<(DateTime<Utc>, String)> = sqlx::query_as(
+    let boundary: Option<(DateTime<Utc>, String)> = if let Some(cursor_id) = cursor_id {
+        let position = sqlx::query_as(
             "SELECT created_at, id::text FROM domain_messages \
              WHERE id = $1::uuid AND conversation_id = $2::uuid",
         )
@@ -1440,41 +1557,38 @@ pub async fn list_messages(
         .fetch_optional(&mut *tx)
         .await
         .map_err(|error| database_error("resolve message cursor", error))?;
-        let (cursor_created_at, cursor_id) = cursor_position.ok_or_else(|| {
+        Some(position.ok_or_else(|| {
             ConversationApiError::new(
                 StatusCode::BAD_REQUEST,
                 "invalid_cursor",
                 "cursor is malformed or does not belong to this conversation",
             )
-        })?;
-        sqlx::query_as(
-            "SELECT id::text, conversation_id::text, author_account_id, author_title, content, \
-                    created_at, updated_at, deleted_at \
-             FROM domain_messages \
-             WHERE conversation_id = $1::uuid \
-               AND (created_at, id) < ($2, $3::uuid) \
-             ORDER BY created_at DESC, id DESC LIMIT $4",
-        )
-        .bind(&conversation_id)
-        .bind(cursor_created_at)
-        .bind(cursor_id)
-        .bind((limit + 1) as i64)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(|error| database_error("list messages after cursor", error))?
+        })?)
     } else {
-        sqlx::query_as(
-            "SELECT id::text, conversation_id::text, author_account_id, author_title, content, \
-                    created_at, updated_at, deleted_at \
-             FROM domain_messages WHERE conversation_id = $1::uuid \
-             ORDER BY created_at DESC, id DESC LIMIT $2",
-        )
-        .bind(&conversation_id)
-        .bind((limit + 1) as i64)
-        .fetch_all(&mut *tx)
-        .await
-        .map_err(|error| database_error("list messages", error))?
+        None
     };
+    let (boundary_at, boundary_id) = boundary.unzip();
+    let rows: Vec<MessageRow> = sqlx::query_as(&format!(
+        "SELECT {MESSAGE_COLUMNS} FROM domain_messages AS message \
+         WHERE message.conversation_id = $1::uuid \
+           AND ($2::timestamptz IS NULL OR (message.created_at, message.id) < ($2, $3::uuid)) \
+           AND ($4::text IS NULL OR message.purpose = $4 \
+                OR ($4 = 'einwand' AND EXISTS ( \
+                    SELECT 1 FROM domain_message_references AS objection \
+                    WHERE objection.message_id = message.id \
+                      AND objection.kind = 'wendet_ein_gegen'))) \
+         ORDER BY message.created_at DESC, message.id DESC LIMIT $5"
+    ))
+    .bind(&conversation_id)
+    .bind(boundary_at)
+    .bind(boundary_id)
+    .bind(aspect)
+    .bind((limit + 1) as i64)
+    .fetch_all(&mut *tx)
+    .await
+    .map_err(|error| database_error("list messages", error))?;
+    let change_cursor = message_history::current_change_cursor(&mut tx, &conversation_id).await?;
+    let aspects = message_history::load_aspects(&mut tx, &conversation_id).await?;
 
     tx.commit()
         .await
@@ -1497,6 +1611,8 @@ pub async fn list_messages(
             next_cursor,
             has_more,
         },
+        change_cursor,
+        aspects,
     }))
 }
 
@@ -1504,6 +1620,9 @@ pub async fn list_messages(
 #[serde(deny_unknown_fields)]
 pub struct CreateMessageRequest {
     content: String,
+    purpose: Option<String>,
+    #[serde(default)]
+    references: Vec<MessageReferenceInput>,
 }
 
 pub async fn create_message(
@@ -1511,13 +1630,24 @@ pub async fn create_message(
     Path(conversation_id): Path<String>,
     Extension(auth): Extension<AuthContext>,
     headers: HeaderMap,
-    Json(request): Json<CreateMessageRequest>,
+    payload: Result<Json<CreateMessageRequest>, JsonRejection>,
 ) -> Result<(StatusCode, Json<MessageView>), ConversationApiError> {
     let pool = require_pool(&state)?;
     let author_account_id = account_id(&auth)?.to_string();
     let idempotency_key = parse_idempotency_key(&headers)?;
+    let request = json_body(payload)?;
     let content = validate_content(&request.content)?;
-    let fingerprint = message_request_fingerprint(&content);
+    let purpose = message_history::parse_purpose(request.purpose.as_deref())?;
+    let references = message_history::validate_references(request.references)?;
+    let fingerprint = if purpose.is_none() && references.is_empty() {
+        message_request_fingerprint(&content)
+    } else {
+        request_fingerprint(&json!({
+            "content": content,
+            "purpose": purpose,
+            "references": references,
+        }))
+    };
     let conversation_id = parse_conversation_id(&conversation_id)?;
 
     let _conversation_budget =
@@ -1562,14 +1692,13 @@ pub async fn create_message(
         .await
         .map_err(|error| database_error("lock message rate window", error))?;
 
-    let existing: Option<MessageRow> = sqlx::query_as(
-        "SELECT id::text, conversation_id::text, author_account_id, author_title, content,
-                created_at, updated_at, deleted_at
-         FROM domain_messages
-         WHERE conversation_id = $1::uuid
-           AND author_account_id = $2
-           AND idempotency_key = $3::uuid",
-    )
+    let existing: Option<MessageRow> = sqlx::query_as(&format!(
+        "SELECT {MESSAGE_COLUMNS}
+         FROM domain_messages AS message
+         WHERE message.conversation_id = $1::uuid
+           AND message.author_account_id = $2
+           AND message.idempotency_key = $3::uuid"
+    ))
     .bind(&conversation_id)
     .bind(&author_account_id)
     .bind(&idempotency_key)
@@ -1677,22 +1806,22 @@ pub async fn create_message(
         .retry_after(60));
     }
 
+    message_history::require_reference_targets(&mut tx, &conversation_id, &references).await?;
+
     let message_id = Uuid::new_v4().to_string();
-    let row: MessageRow = sqlx::query_as(
+    sqlx::query(
         "WITH message_stamp AS (
              SELECT CASE WHEN $7 THEN clock_timestamp() ELSE NOW() END AS value
          )
          INSERT INTO domain_messages (
              id, conversation_id, author_account_id, author_title, content, idempotency_key,
-             created_at, updated_at, request_fingerprint
+             created_at, updated_at, request_fingerprint, purpose
          )
          SELECT $1::uuid, $2::uuid, $3, $4, $5, $6::uuid,
-                message_stamp.value, message_stamp.value, $8
-         FROM message_stamp
-         RETURNING id::text, conversation_id::text, author_account_id, author_title, content,
-                   created_at, updated_at, deleted_at",
+                message_stamp.value, message_stamp.value, $8, $9
+         FROM message_stamp",
     )
-    .bind(message_id)
+    .bind(&message_id)
     .bind(&conversation_id)
     .bind(&author_account_id)
     .bind(&author_title)
@@ -1700,10 +1829,12 @@ pub async fn create_message(
     .bind(&idempotency_key)
     .bind(conversation_type == "direct")
     .bind(&fingerprint)
-    .fetch_one(&mut *tx)
+    .bind(purpose)
+    .execute(&mut *tx)
     .await
     .map_err(|error| database_error("insert message", error))?;
-    let message = message_from_row(row);
+    message_history::insert_references(&mut tx, &message_id, &references).await?;
+    let message = load_message(&mut tx, &conversation_id, &message_id).await?;
 
     tx.commit()
         .await
@@ -1723,10 +1854,13 @@ pub async fn create_message(
     Ok((StatusCode::CREATED, Json(message)))
 }
 
+/// Absent fields stay as they are; `"purpose": null` clears the mark.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct UpdateMessageRequest {
-    content: String,
+    content: Option<String>,
+    #[serde(default, deserialize_with = "distinguish_null")]
+    purpose: Option<Option<String>>,
 }
 
 pub async fn update_message(
@@ -1734,10 +1868,26 @@ pub async fn update_message(
     Path((conversation_id, message_id)): Path<(String, String)>,
     Extension(auth): Extension<AuthContext>,
     headers: HeaderMap,
-    Json(request): Json<UpdateMessageRequest>,
+    payload: Result<Json<UpdateMessageRequest>, JsonRejection>,
 ) -> Result<Json<MessageView>, ConversationApiError> {
     let pool = require_pool(&state)?;
-    let content = validate_content(&request.content)?;
+    let request = json_body(payload)?;
+    let content = request
+        .content
+        .as_deref()
+        .map(validate_content)
+        .transpose()?;
+    let purpose = request
+        .purpose
+        .map(|purpose| message_history::parse_purpose(purpose.as_deref()))
+        .transpose()?;
+    if content.is_none() && purpose.is_none() {
+        return Err(ConversationApiError::new(
+            StatusCode::BAD_REQUEST,
+            "invalid_request_body",
+            "at least one of content and purpose is required",
+        ));
+    }
     let conversation_id = parse_conversation_id(&conversation_id)?;
     let message_id = parse_message_id(&message_id)?;
     let _conversation_budget =
@@ -1757,29 +1907,49 @@ pub async fn update_message(
             "a tombstoned message cannot be edited",
         ));
     }
+    let new_text = content.is_some() && content != current.content;
+    let new_purpose = purpose
+        .as_ref()
+        .is_some_and(|purpose| *purpose != current.purpose.as_deref());
+    // Nothing new keeps its version token, so no reader needs to hear of it.
+    if !new_text && !new_purpose {
+        tx.commit()
+            .await
+            .map_err(|error| database_error("commit unchanged message", error))?;
+        return Ok(Json(current));
+    }
+    if current.revision >= MAX_MESSAGE_REVISIONS && new_text {
+        return Err(ConversationApiError::new(
+            StatusCode::CONFLICT,
+            "message_revision_limit",
+            "this message reached its 100 versions; write a new contribution instead",
+        ));
+    }
 
-    let row: MessageRow = sqlx::query_as(
+    sqlx::query(
         "UPDATE domain_messages
-         SET content = $1,
+         SET content = COALESCE($1, content),
+             purpose = CASE WHEN $3 THEN $4 ELSE purpose END,
              -- Messages from before request fingerprints still know their
              -- original text until this first edit.
              request_fingerprint = COALESCE(request_fingerprint, CASE
                  WHEN updated_at = created_at
                  THEN 'v1:' || encode(sha256(convert_to(content, 'UTF8')), 'hex') END),
              updated_at = GREATEST(NOW(), updated_at + INTERVAL '1 microsecond')
-         WHERE id = $2::uuid
-         RETURNING id::text, conversation_id::text, author_account_id, author_title, content,
-                   created_at, updated_at, deleted_at",
+         WHERE id = $2::uuid",
     )
     .bind(content)
-    .bind(message_id)
-    .fetch_one(&mut *tx)
+    .bind(&message_id)
+    .bind(purpose.is_some())
+    .bind(purpose.flatten())
+    .execute(&mut *tx)
     .await
     .map_err(|error| database_error("update message", error))?;
+    let message = load_message(&mut tx, &conversation_id, &message_id).await?;
     tx.commit()
         .await
         .map_err(|error| database_error("commit message update", error))?;
-    Ok(Json(message_from_row(row)))
+    Ok(Json(message))
 }
 
 pub async fn delete_message(
@@ -1819,23 +1989,30 @@ pub async fn delete_message(
         return Ok(Json(current));
     }
 
-    let row: MessageRow = sqlx::query_as(
+    // Removing one's own contribution is a withdrawal, also for administrators.
+    let removed_by = if require_author(&auth, &current).is_ok() {
+        "author"
+    } else {
+        "administration"
+    };
+    sqlx::query(
         "UPDATE domain_messages
          SET content = NULL,
+             removed_by = $2,
              deleted_at = GREATEST(NOW(), updated_at + INTERVAL '1 microsecond'),
              updated_at = GREATEST(NOW(), updated_at + INTERVAL '1 microsecond')
-         WHERE id = $1::uuid
-         RETURNING id::text, conversation_id::text, author_account_id, author_title, content,
-                   created_at, updated_at, deleted_at",
+         WHERE id = $1::uuid",
     )
-    .bind(message_id)
-    .fetch_one(&mut *tx)
+    .bind(&message_id)
+    .bind(removed_by)
+    .execute(&mut *tx)
     .await
     .map_err(|error| database_error("tombstone message", error))?;
+    let message = load_message(&mut tx, &conversation_id, &message_id).await?;
     tx.commit()
         .await
         .map_err(|error| database_error("commit message tombstone", error))?;
-    Ok(Json(message_from_row(row)))
+    Ok(Json(message))
 }
 
 async fn load_direct_conversation_for_account(
@@ -2382,6 +2559,11 @@ mod tests {
             author_account_id: Some("account-a".to_string()),
             author_title: "A".to_string(),
             content: Some("Hallo".to_string()),
+            revision: 1,
+            revised_at: None,
+            purpose: None,
+            removed_by: None,
+            references: Vec::new(),
             created_at: "2026-07-19T12:00:00Z".to_string(),
             updated_at: "2026-07-19T12:00:00.123456Z".to_string(),
             deleted_at: None,

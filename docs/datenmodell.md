@@ -231,6 +231,11 @@ Tombstones. Ein gewöhnliches SQL-`DELETE` ist nicht der fachliche Löschpfad un
 wird abgewiesen. Rückzug und Moderation setzen `content = NULL` sowie
 `deleted_at`; die Message-ID, Gesprächszuordnung und Zeitspur bleiben erhalten.
 
+`revision` zählt die Textfassungen, `purpose` hält eine freiwillige
+Kennzeichnung (`frage`, `quelle`) und `removed_by`, ob Autorschaft oder
+Administration entfernt hat. `change_position` ordnet jede Änderung eines
+Gesprächs lückenlos.
+
 `request_fingerprint` hält die ursprüngliche Anfrage eines `Idempotency-Key`
 fest. Eine Wiederholung bleibt dadurch auch nach einer Bearbeitung erkennbar.
 Ein Datenbanktrigger löscht den Fingerabdruck, sobald der Beitrag entfernt wird.
@@ -246,6 +251,20 @@ In einem Archiv gelten folgende Regeln:
 
 Der Autorenname bleibt als öffentlicher Snapshot bestehen. Eine später
 wiederverwendete Account-ID kann damit keine alten Beiträge übernehmen.
+
+### `domain_message_revisions` und `domain_message_references`
+
+`domain_message_revisions` bewahrt abgelöste Texte öffentlicher Beiträge.
+Private Gespräche zählen Fassungen, speichern frühere Texte aber nicht.
+`domain_message_references` verbindet Beiträge desselben Gesprächs mit
+`verweist_auf` oder `wendet_ein_gegen` und nennt die gemeinte Fassung. Beim
+Entfernen eines Beitrags löscht ein Trigger alle seine Fassungen, seine
+Kennzeichnung und seine Bezüge in derselben Transaktion.
+
+### `domain_conversation_change_counters`
+
+Je Gespräch eine Zeile mit der letzten `change_position`. Sie liegt außerhalb
+von `domain_conversations`, weil Schreibende das Gespräch nur geteilt sperren.
 
 ## JSONL-Modell
 

@@ -22,11 +22,15 @@ relations:
     target: docs/specs/objektlebenszyklen-und-loeschwirkungen.md
 verifies_with:
   - apps/api/migrations/20261223000001_standalone_conversations.up.sql
+  - apps/api/migrations/20261223000002_message_versions_references.up.sql
   - apps/api/src/routes/standalone_conversations.rs
+  - apps/api/src/routes/message_history.rs
   - apps/api/src/routes/conversations.rs
   - apps/api/tests/db_node_conversations.rs
   - apps/api/tests/db_node_conversations/standalone.rs
+  - apps/api/tests/db_node_conversations/versions.rs
   - contracts/domain/conversation.schema.json
+  - contracts/domain/message.schema.json
   - contracts/machine/operations.json
   - apps/web/src/lib/components/conversation/ConversationRoom.svelte
   - apps/web/tests/conversation-rooms.spec.ts
@@ -98,6 +102,11 @@ liegen hinter dem Titel.
 - Entwürfe bleiben nach einem Fehler erhalten. Ein erneuter Versuch sendet
   denselben `Idempotency-Key`, solange der Text gleich ist.
 - Archivierte Gespräche bleiben lesbar und nehmen nichts mehr an.
+- Wer angemeldet ist, kann auf jeden Beitrag antworten, einen Einwand erheben
+  oder den Link dorthin kopieren. `&beitrag=…` öffnet das Gespräch an dieser
+  Stelle.
+- „bearbeitet“ zeigt die früheren Fassungen. Vor dem Speichern einer Änderung
+  steht dabei, dass die bisherige Fassung lesbar bleibt.
 - „Zurück“ führt an die Herkunft innerhalb von commonThing, bei einem direkt
   geöffneten Link in die Übersicht.
 
@@ -127,10 +136,59 @@ Zum Vergleich speichert die API einen Fingerabdruck der Anfrage. Wird ein
 Beitrag entfernt, löscht die Datenbank den Fingerabdruck in derselben Änderung.
 Entfernter Text bleibt so auch nicht über Raten rekonstruierbar.
 
+## Fassungen und Entfernung
+
+Jede Textänderung eines öffentlichen Beitrags erzeugt eine neue Fassung mit
+fortlaufender Nummer. Frühere Fassungen bleiben für alle lesbar, die den
+Beitrag heute lesen dürfen. Ein Beitrag hat höchstens 100 Fassungen. Fassungen
+aus der Zeit vor dieser Regel sind unbekannt und werden nicht behauptet.
+
+Wer einen Beitrag entfernt, entfernt alle seine Fassungen, seine Kennzeichnung
+und seine Bezüge. Zurück bleibt eine Marke mit `removed_by`, die zwischen
+Rückzug durch die Autorschaft und Entfernung durch die Administration
+unterscheidet. Wer entfernen darf, ändert sich dadurch nicht.
+
+Private Nachrichten zählen Fassungen, bewahren frühere Texte aber nicht auf.
+
+## Kennzeichnungen und Bezüge
+
+Ein Beitrag braucht keine Einordnung. Wer möchte, kennzeichnet ihn als `frage`
+oder `quelle`, auch nachträglich. Beiträge können bis zu fünf andere Beiträge
+desselben Gesprächs nennen:
+
+- `verweist_auf`: nimmt Bezug,
+- `wendet_ein_gegen`: erhebt einen Einwand.
+
+Ein Bezug nennt immer die gelesene Fassung. Ändert sich der genannte Beitrag,
+zeigt der Bezug weiter den gemeinten Wortlaut und den Zustand `changed`. Ist
+der Beitrag entfernt, bleibt nur `removed` ohne Text. Bezüge werden nach dem
+Veröffentlichen nicht mehr geändert.
+
+`aspect=frage|quelle|einwand` filtert die Beiträge. Die Anzahl je Bereich steht
+in `aspects`. Die Oberfläche zeigt einen Bereich erst, wenn es dort etwas gibt.
+
+## Änderungen abfragen
+
+`GET /conversations/{id}/changes?since=…` liefert den heutigen Stand aller
+Beiträge, die seit einer bekannten Position geschrieben, bearbeitet oder
+entfernt wurden. Der Startwert steht als `change_cursor` in der Beitragsliste,
+die Fortsetzung als `next_since` in jeder Antwort. Positionen werden in der
+Reihenfolge sichtbar, in der sie vergeben wurden. Wer ihnen folgt, verpasst
+auch bei gleichzeitigem Schreiben nichts.
+
+Gemeldet wird nur der Beitrag, der sich selbst geändert hat. Bezüge anderer
+Beiträge auf ihn gelten damit als `changed` oder `removed`. Wer sie anzeigt,
+verwirft bei `removed` auch den zitierten Wortlaut.
+
+Antwortet die API mit `410`, kennt sie die Position nicht mehr, etwa nach einer
+Wiederherstellung. Dann wird das Gespräch neu gelesen.
+
 ## Gleichzeitige Änderungen
 
 Änderungen verlangen `If-Match` mit dem zuletzt gelesenen `updated_at`. Ist der
 Stand veraltet, antwortet die API mit `412` und liefert den aktuellen Stand mit.
+Wer genau das speichert, was schon da steht, ändert nichts: Kennzeichen und
+Reihenfolge bleiben, und die Änderungsabfrage meldet nichts.
 
 ## Zugang
 

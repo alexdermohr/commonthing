@@ -53,6 +53,24 @@ export type NodeConversation =
   | ActiveNodeConversation
   | ArchivedNodeConversation;
 
+/** Optional marks an author gives a contribution. */
+export type MessagePurpose = "frage" | "quelle";
+/** What a reader can narrow a conversation to. */
+export type ConversationAspect = MessagePurpose | "einwand";
+export type ReferenceKind = "verweist_auf" | "wendet_ein_gegen";
+
+export interface MessageReferenceInput {
+  kind: ReferenceKind;
+  message_id: string;
+  revision: number;
+}
+
+export interface MessageReference extends MessageReferenceInput {
+  state: "current" | "changed" | "removed";
+  author_title: string;
+  excerpt: string | null;
+}
+
 export interface ConversationMessage {
   id: string;
   conversation_id: string;
@@ -62,7 +80,14 @@ export interface ConversationMessage {
   created_at: string;
   updated_at: string;
   deleted_at: string | null;
+  revision: number;
+  revised_at: string | null;
+  purpose: MessagePurpose | null;
+  removed_by: "author" | "administration" | null;
+  references: MessageReference[];
 }
+
+export type AspectCounts = Record<ConversationAspect, number>;
 
 export interface MessagePage {
   items: ConversationMessage[];
@@ -71,6 +96,21 @@ export interface MessagePage {
     next_cursor: string | null;
     has_more: boolean;
   };
+  change_cursor: string;
+  aspects: AspectCounts;
+}
+
+export interface MessageChanges {
+  items: ConversationMessage[];
+  next_since: string;
+  has_more: boolean;
+  aspects: AspectCounts;
+}
+
+export interface MessageRevision {
+  revision: number;
+  content: string;
+  created_at: string;
 }
 
 interface ErrorPayload {
@@ -155,12 +195,36 @@ export function listConversationMessages(
   conversationId: string,
   cursor?: string | null,
   signal?: AbortSignal,
+  aspect?: ConversationAspect | null,
 ): Promise<MessagePage> {
   const query = new URLSearchParams({ limit: "50" });
   if (cursor) query.set("cursor", cursor);
+  if (aspect) query.set("aspect", aspect);
   return conversationRequest<MessagePage>(
     `/api/conversations/${encodeURIComponent(conversationId)}/messages?${query}`,
     { signal },
+  );
+}
+
+/** Everything written, edited or removed since a known position. */
+export function listMessageChanges(
+  conversationId: string,
+  since: string,
+  signal?: AbortSignal,
+): Promise<MessageChanges> {
+  const query = new URLSearchParams({ since });
+  return conversationRequest<MessageChanges>(
+    `/api/conversations/${encodeURIComponent(conversationId)}/changes?${query}`,
+    { signal },
+  );
+}
+
+export function listMessageRevisions(
+  conversationId: string,
+  messageId: string,
+): Promise<{ items: MessageRevision[]; message: ConversationMessage }> {
+  return conversationRequest(
+    `/api/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}/revisions`,
   );
 }
 
@@ -168,13 +232,17 @@ export function createConversationMessage(
   conversationId: string,
   content: string,
   idempotencyKey: string,
+  options: {
+    purpose?: MessagePurpose;
+    references?: MessageReferenceInput[];
+  } = {},
 ): Promise<ConversationMessage> {
   return conversationRequest<ConversationMessage>(
     `/api/conversations/${encodeURIComponent(conversationId)}/messages`,
     {
       method: "POST",
       headers: { "Idempotency-Key": idempotencyKey },
-      body: JSON.stringify({ content }),
+      body: JSON.stringify({ content, ...options }),
     },
   );
 }
@@ -182,7 +250,7 @@ export function createConversationMessage(
 export function updateConversationMessage(
   conversationId: string,
   messageId: string,
-  content: string,
+  changes: string | { purpose: MessagePurpose | null },
   updatedAt: string,
 ): Promise<ConversationMessage> {
   return conversationRequest<ConversationMessage>(
@@ -190,7 +258,9 @@ export function updateConversationMessage(
     {
       method: "PATCH",
       headers: { "If-Match": `"${updatedAt}"` },
-      body: JSON.stringify({ content }),
+      body: JSON.stringify(
+        typeof changes === "string" ? { content: changes } : changes,
+      ),
     },
   );
 }

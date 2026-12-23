@@ -38,6 +38,8 @@ use weltgewebe_api::{
 
 #[path = "db_node_conversations/standalone.rs"]
 mod standalone;
+#[path = "db_node_conversations/versions.rs"]
+mod versions;
 
 const AUTHOR_ID: &str = "61000000-0000-4000-8000-000000000001";
 const OTHER_ID: &str = "61000000-0000-4000-8000-000000000002";

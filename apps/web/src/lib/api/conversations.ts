@@ -23,8 +23,10 @@ export interface NodeReference {
   title: string;
 }
 
-export function conversationHref(id: string): string {
-  return `/gespraeche?id=${encodeURIComponent(id)}`;
+export function conversationHref(id: string, messageId?: string): string {
+  const query = new URLSearchParams({ id });
+  if (messageId) query.set("beitrag", messageId);
+  return `/gespraeche?${query}`;
 }
 
 export function newConversationHref(node?: NodeReference): string {
