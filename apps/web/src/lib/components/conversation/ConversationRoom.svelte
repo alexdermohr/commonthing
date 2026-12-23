@@ -75,6 +75,8 @@
   let proposing = $state<{ message: ConversationMessage | null } | null>(null);
   let proposingSource: HTMLElement | null = null;
   let messages: ConversationMessage[] = $state([]);
+  // Kept apart from the messages, which a chosen area narrows down.
+  let removedIds = $state<string[]>([]);
   let olderCursor: string | null = $state(null);
   // The oldest contribution read so far; null once there is nothing before it.
   let loadedFrom: ConversationMessage | null = null;
@@ -257,6 +259,8 @@
       const known = new Set(messages.map((message) => message.id));
       const follow = nearEnd();
       composer?.follow(changes.items);
+      const removed = changes.items.filter((item) => item.deleted_at);
+      removedIds.push(...removed.map((item) => item.id));
       messages = applyMessageChanges(messages, changes.items, {
         aspect,
         from: loadedFrom,
@@ -934,7 +938,10 @@
     <ProposeDialog
       {conversationId}
       message={proposing.message}
-      known={messages}
+      {removedIds}
+      centerId={conversation?.webgemeindezentrum_id ??
+        proposal?.webgemeindezentrum_id ??
+        null}
       nodeId={place?.id ?? null}
       onclose={proposingClosed}
     />

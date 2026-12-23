@@ -55,7 +55,11 @@ const MESSAGES = [
 ];
 
 /** A room and the proposals that come from it. */
-async function open(page: Page, role: "weber" | "gast" = "weber") {
+async function open(
+  page: Page,
+  role: "weber" | "gast" = "weber",
+  centerId: string | null = null,
+) {
   const posts: { key: string; body: Record<string, unknown> }[] = [];
   const state = {
     created: false,
@@ -113,6 +117,7 @@ async function open(page: Page, role: "weber" | "gast" = "weber") {
         id: ROOM_ID,
         conversation_type: "standalone",
         node_id: null,
+        webgemeindezentrum_id: centerId,
         title: TITLE,
         title_moderated: false,
         created_by_account_id: "e2e-other",
@@ -294,6 +299,49 @@ test("Was während des Schreibens entfernt wird, zeigt und nennt der Antrag nich
     conversation_id: ROOM_ID,
     references: [{ message_id: idOf(3), revision: 1 }],
   });
+});
+
+test("Ein entfernter Einwand verschwindet auch, wenn der Raum nur einen Bereich zeigt", async ({
+  page,
+}) => {
+  const state = await open(page);
+  await page.getByRole("button", { name: /^Einwände/ }).click();
+  await expect(page.locator(`[id="beitrag-${idOf(1)}"]`)).toHaveCount(0);
+  await actions(page, 3).click();
+  await page.getByRole("button", { name: "Als Antrag stellen" }).click();
+  const dialog = page.getByRole("dialog", { name: "Sachantrag stellen" });
+  await expect(dialog.getByRole("checkbox")).toHaveCount(1);
+  await dialog.getByLabel("Was soll gelten?").fill("Sonntags öffnen");
+  state.removed = [
+    {
+      ...MESSAGES[3],
+      content: null,
+      references: [],
+      deleted_at: "2026-12-20T13:00:00Z",
+      updated_at: "2026-12-20T13:00:00Z",
+    },
+  ];
+
+  await expect(dialog.getByRole("checkbox")).toHaveCount(0, { timeout: 8_000 });
+  await dialog.getByRole("button", { name: "Antrag stellen" }).click();
+  await expect(page).toHaveURL(`/antraege?id=${PROPOSAL_ID}`);
+  expect(state.posts[0].body.source).toEqual({
+    conversation_id: ROOM_ID,
+    references: [{ message_id: idOf(3), revision: 1 }],
+  });
+});
+
+test("Ein Antrag aus dem Gespräch eines Zentrums geht an dieses Zentrum", async ({
+  page,
+}) => {
+  const state = await open(page, "weber", "zentrum-nord");
+  await actions(page, 4).click();
+  await page.getByRole("button", { name: "Als Antrag stellen" }).click();
+  const dialog = page.getByRole("dialog", { name: "Sachantrag stellen" });
+  await dialog.getByLabel("Was soll gelten?").fill("Sonntags öffnen");
+  await dialog.getByRole("button", { name: "Antrag stellen" }).click();
+  await expect(page).toHaveURL(`/antraege?id=${PROPOSAL_ID}`);
+  expect(state.posts[0].body.webgemeindezentrum_id).toBe("zentrum-nord");
 });
 
 test("Ein offener Raum zeigt einen Antrag, den jemand anderes stellt", async ({

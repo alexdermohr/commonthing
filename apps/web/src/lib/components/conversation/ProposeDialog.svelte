@@ -16,14 +16,23 @@
     conversationId: string;
     /** The contribution the proposal takes up, if it starts from one. */
     message: ConversationMessage | null;
-    /** What the room knows by now; a removal there counts here as well. */
-    known: ConversationMessage[];
+    /** Contributions removed while the room is open, whatever it shows. */
+    removedIds: string[];
+    /** The center that decides, where the conversation belongs to one. */
+    centerId: string | null;
     /** The entry on the map that the conversation belongs to. */
     nodeId: string | null;
     onclose: () => void;
   }
 
-  let { conversationId, message, known, nodeId, onclose }: Props = $props();
+  let {
+    conversationId,
+    message,
+    removedIds,
+    centerId,
+    nodeId,
+    onclose,
+  }: Props = $props();
 
   // The API accepts 20 contributions; one of them is the contribution itself.
   const MAX_OBJECTIONS = 19;
@@ -37,9 +46,7 @@
   let objectionsMissing = $state(false);
   let submitting = $state(false);
   let error = $state("");
-  let removed = $derived(
-    new Set(known.filter((item) => item.deleted_at).map((item) => item.id)),
-  );
+  let removed = $derived(new Set(removedIds));
   let messageRemoved = $derived(!!message && removed.has(message.id));
   let offered = $derived(objections.filter((item) => !removed.has(item.id)));
   const keyFor = repeatableKeys();
@@ -114,10 +121,10 @@
       created = await createSachProposal(
         title,
         summary,
-        undefined,
+        centerId ?? undefined,
         nodeId ?? undefined,
         source,
-        keyFor([title.trim(), summary.trim(), nodeId, source]),
+        keyFor([title.trim(), summary.trim(), centerId, nodeId, source]),
       );
     } catch (cause) {
       error = describe(cause);
