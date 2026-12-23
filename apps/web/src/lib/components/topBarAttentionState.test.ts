@@ -52,6 +52,7 @@ function viewer(
 function proposal(overrides: Partial<Proposal> = {}): Proposal {
   return {
     id: "proposal-1",
+    conversation_id: "conversation-1",
     kind: "sachantrag",
     webgemeindezentrum_id: "wgz-test",
     title: "Parkbank",

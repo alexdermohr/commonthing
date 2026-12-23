@@ -115,6 +115,8 @@ pub enum VoteWriteOutcome {
 #[derive(Clone, Debug)]
 pub struct ProposalWithCounts {
     pub id: String,
+    /// Das öffentliche Gespräch dieses Antrags.
+    pub conversation_id: String,
     pub kind: String,
     pub webgemeindezentrum_id: String,
     pub title: Option<String>,
@@ -331,17 +333,6 @@ pub enum GuestExitError {
     Database(#[from] sqlx::Error),
 }
 
-#[derive(Debug, thiserror::Error)]
-pub enum MessageError {
-    #[error("proposal not found")]
-    NotFound,
-    /// Beiträge sind nur zulässig, solange der Antrag offen ist.
-    #[error("proposal is no longer open for conversation")]
-    WrongPhase,
-    #[error("failed to persist message: {0}")]
-    Database(#[source] sqlx::Error),
-}
-
 // ---------------------------------------------------------------------------
 // Reine Entscheidungslogik (ohne Datenbank testbar)
 // ---------------------------------------------------------------------------
@@ -482,11 +473,12 @@ pub async fn create_weber_proposal_at_center(
         .map_err(CreateProposalError::Database)?
         .ok_or(CreateProposalError::CenterUnavailable)?;
 
-    sqlx::query(
+    let conversation_id: String = sqlx::query_scalar(
         "INSERT INTO governance_proposals \
              (id, kind, webgemeindezentrum_id, applicant_account_id, applicant_title, summary, status, \
               created_at, consent_until, create_idempotency_key, create_request_fingerprint) \
-         VALUES ($1::uuid, 'weberantrag', $2, $3, $4, $5, 'consent', $6, $7, $8::uuid, $9)",
+         VALUES ($1::uuid, 'weberantrag', $2, $3, $4, $5, 'consent', $6, $7, $8::uuid, $9) \
+         RETURNING weltgewebe_governance_proposal_conversation_id(id)::text",
     )
     .bind(&id)
     .bind(&webgemeindezentrum_id)
@@ -497,7 +489,7 @@ pub async fn create_weber_proposal_at_center(
     .bind(consent_until)
     .bind(idempotency.map(|idempotency| &idempotency.key))
     .bind(idempotency.map(|idempotency| &idempotency.fingerprint))
-    .execute(&mut *tx)
+    .fetch_one(&mut *tx)
     .await
     .map_err(|error| {
         if is_unique_violation(&error, ONE_OPEN_PROPOSAL_INDEX) {
@@ -510,6 +502,7 @@ pub async fn create_weber_proposal_at_center(
 
     Ok(ProposalWithCounts {
         id,
+        conversation_id,
         kind: "weberantrag".to_string(),
         webgemeindezentrum_id,
         title: None,
@@ -628,13 +621,14 @@ pub async fn create_sach_proposal_at_center(
         None
     };
 
-    sqlx::query(
+    let conversation_id: String = sqlx::query_scalar(
         "INSERT INTO governance_proposals \
              (id, kind, webgemeindezentrum_id, title, target_node_id, target_node_title, \
               applicant_account_id, applicant_title, summary, status, created_at, consent_until, \
               create_idempotency_key, create_request_fingerprint) \
          VALUES ($1::uuid, 'sachantrag', $2, $3, $4, $5, $6, $7, $8, 'consent', $9, $10, \
-                 $11::uuid, $12)",
+                 $11::uuid, $12) \
+         RETURNING weltgewebe_governance_proposal_conversation_id(id)::text",
     )
     .bind(&id)
     .bind(&webgemeindezentrum_id)
@@ -648,13 +642,14 @@ pub async fn create_sach_proposal_at_center(
     .bind(consent_until)
     .bind(idempotency.map(|idempotency| &idempotency.key))
     .bind(idempotency.map(|idempotency| &idempotency.fingerprint))
-    .execute(&mut *tx)
+    .fetch_one(&mut *tx)
     .await
     .map_err(CreateProposalError::Database)?;
     tx.commit().await.map_err(CreateProposalError::Database)?;
 
     Ok(ProposalWithCounts {
         id,
+        conversation_id,
         kind: "sachantrag".to_string(),
         webgemeindezentrum_id,
         title: Some(title.to_string()),
@@ -1089,77 +1084,6 @@ pub async fn upsert_vote(
     Ok(outcome)
 }
 
-/// Ergänze einen Gesprächsraum-Beitrag. Zulässig, solange der Antrag offen ist.
-pub async fn add_message(
-    pool: &PgPool,
-    proposal_id: &str,
-    author_account_id: &str,
-    author_title: &str,
-    body: &str,
-    now: DateTime<Utc>,
-) -> Result<ProposalMessage, MessageError> {
-    // Reserve before checking out any PostgreSQL connection or taking account
-    // and proposal locks. Otherwise an exiting guest and a fenced GET can be
-    // starved by several unrelated lock-waiting governance transactions.
-    let _pool_budget = crate::state::reserve_postgres_domain_operation()
-        .await
-        .map_err(MessageError::Database)?;
-    let mut tx = pool.begin().await.map_err(MessageError::Database)?;
-
-    // Guest exit and proposal finalization use account -> proposal ordering.
-    // Lock the message author first as well so the FK insert cannot create the
-    // inverse proposal -> account dependency and deadlock with guest exit.
-    let active_author: Option<String> = sqlx::query_scalar(
-        "SELECT id FROM domain_accounts WHERE id = $1 AND disabled = FALSE FOR UPDATE",
-    )
-    .bind(author_account_id)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(MessageError::Database)?;
-    if active_author.is_none() {
-        return Err(MessageError::Database(sqlx::Error::RowNotFound));
-    }
-
-    let (status, _, consent_until, voting_until) = lock_proposal_phase(&mut tx, proposal_id)
-        .await
-        .map_err(MessageError::Database)?
-        .ok_or(MessageError::NotFound)?;
-    let conversation_open = match status {
-        ProposalStatus::Consent => now < consent_until,
-        ProposalStatus::Voting => voting_until.is_some_and(|until| now < until),
-        ProposalStatus::Accepted | ProposalStatus::Rejected | ProposalStatus::Withdrawn => false,
-    };
-    if !conversation_open {
-        return Err(MessageError::WrongPhase);
-    }
-
-    let id = Uuid::new_v4().to_string();
-    sqlx::query(
-        "INSERT INTO governance_messages \
-             (id, proposal_id, author_account_id, author_title, body, created_at) \
-         VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6)",
-    )
-    .bind(&id)
-    .bind(proposal_id)
-    .bind(author_account_id)
-    .bind(author_title)
-    .bind(body)
-    .bind(now)
-    .execute(&mut *tx)
-    .await
-    .map_err(MessageError::Database)?;
-
-    tx.commit().await.map_err(MessageError::Database)?;
-
-    Ok(ProposalMessage {
-        id,
-        author_account_id: Some(author_account_id.to_string()),
-        author_title: author_title.to_string(),
-        body: body.to_string(),
-        created_at: now,
-    })
-}
-
 /// Lösche ein Gastkonto aus der kanonischen PostgreSQL-Wahrheit, ohne bereits
 /// gemeinschaftlich sichtbare Beiträge oder Knoten zu vernichten.
 ///
@@ -1300,7 +1224,8 @@ pub async fn delete_guest_account(pool: &PgPool, account_id: &str) -> Result<(),
 // Lesepfade
 // ---------------------------------------------------------------------------
 
-const PROPOSAL_WITH_COUNTS_SELECT: &str = "SELECT p.id::text AS id, p.kind, \
+const PROPOSAL_WITH_COUNTS_SELECT: &str = "SELECT p.id::text AS id, \
+        weltgewebe_governance_proposal_conversation_id(p.id)::text AS conversation_id, p.kind, \
         p.webgemeindezentrum_id, p.title, \
         CASE WHEN public_target.id IS NOT NULL THEN p.target_node_id END AS target_node_id, \
         CASE WHEN public_target.id IS NOT NULL THEN p.target_node_title END AS target_node_title, \
@@ -1326,15 +1251,18 @@ const PROPOSAL_WITH_COUNTS_SELECT: &str = "SELECT p.id::text AS id, p.kind, \
             END, \
             COALESCE((SELECT max(v.created_at) FROM governance_vetoes v \
                 WHERE v.proposal_id = p.id), p.created_at), \
-            COALESCE((SELECT max(gm.created_at) FROM governance_messages gm \
-                WHERE gm.proposal_id = p.id), p.created_at), \
+            COALESCE((SELECT max(message.created_at) FROM domain_conversations conversation \
+                JOIN domain_messages message ON message.conversation_id = conversation.id \
+                WHERE conversation.proposal_id = p.id AND message.deleted_at IS NULL), \
+                p.created_at), \
             COALESCE((SELECT max(gv.updated_at) FROM governance_votes gv \
                 WHERE gv.proposal_id = p.id), p.created_at) \
         ) AS last_activity_at, \
         (SELECT count(*) FROM governance_vetoes v \
             WHERE v.proposal_id = p.id) AS veto_count, \
-        (SELECT count(*) FROM governance_messages gm \
-            WHERE gm.proposal_id = p.id) AS message_count, \
+        (SELECT count(*) FROM domain_conversations conversation \
+            JOIN domain_messages message ON message.conversation_id = conversation.id \
+            WHERE conversation.proposal_id = p.id AND message.deleted_at IS NULL) AS message_count, \
         (SELECT count(*) FROM governance_votes gv \
             WHERE gv.proposal_id = p.id AND gv.choice = 'ja') AS yes_votes, \
         (SELECT count(*) FROM governance_votes gv \
@@ -1349,6 +1277,7 @@ const PROPOSAL_WITH_COUNTS_SELECT: &str = "SELECT p.id::text AS id, p.kind, \
 fn proposal_from_row(row: &sqlx::postgres::PgRow) -> Result<ProposalWithCounts, sqlx::Error> {
     Ok(ProposalWithCounts {
         id: row.try_get("id")?,
+        conversation_id: row.try_get("conversation_id")?,
         kind: row.try_get("kind")?,
         webgemeindezentrum_id: row.try_get("webgemeindezentrum_id")?,
         title: row.try_get("title")?,
@@ -1466,15 +1395,29 @@ pub async fn get_own_vote(
     row.map(|row| row.try_get("choice")).transpose()
 }
 
-/// Alle Beiträge des Gesprächsraums, älteste zuerst.
+/// Das kanonische Gespräch eines Antrags.
+pub async fn conversation_id(
+    pool: &PgPool,
+    proposal_id: &str,
+) -> Result<Option<String>, sqlx::Error> {
+    sqlx::query_scalar("SELECT id::text FROM domain_conversations WHERE proposal_id = $1::uuid")
+        .bind(proposal_id)
+        .fetch_optional(pool)
+        .await
+}
+
+/// Alle sichtbaren Beiträge des Gesprächsraums, älteste zuerst.
 pub async fn list_messages(
     pool: &PgPool,
     proposal_id: &str,
 ) -> Result<Vec<ProposalMessage>, sqlx::Error> {
     let rows = sqlx::query(
-        "SELECT id::text AS id, author_account_id, author_title, body, created_at \
-         FROM governance_messages WHERE proposal_id = $1::uuid \
-         ORDER BY created_at, id",
+        "SELECT message.id::text AS id, message.author_account_id, message.author_title, \
+                message.content AS body, message.created_at \
+         FROM domain_conversations conversation \
+         JOIN domain_messages message ON message.conversation_id = conversation.id \
+         WHERE conversation.proposal_id = $1::uuid AND message.deleted_at IS NULL \
+         ORDER BY message.created_at, message.id",
     )
     .bind(proposal_id)
     .fetch_all(pool)
@@ -1854,7 +1797,7 @@ mod tests {
 
     #[test]
     fn proposal_list_projects_canonical_message_counts() {
-        assert!(PROPOSAL_WITH_COUNTS_SELECT.contains("FROM governance_messages gm"));
+        assert!(!PROPOSAL_WITH_COUNTS_SELECT.contains("governance_messages"));
         assert!(PROPOSAL_WITH_COUNTS_SELECT.contains("AS message_count"));
     }
 
@@ -1862,7 +1805,7 @@ mod tests {
     fn proposal_list_projects_canonical_last_activity() {
         assert!(PROPOSAL_WITH_COUNTS_SELECT.contains("AS last_activity_at"));
         assert!(PROPOSAL_WITH_COUNTS_SELECT.contains("max(v.created_at)"));
-        assert!(PROPOSAL_WITH_COUNTS_SELECT.contains("max(gm.created_at)"));
+        assert!(PROPOSAL_WITH_COUNTS_SELECT.contains("max(message.created_at)"));
         assert!(PROPOSAL_WITH_COUNTS_SELECT.contains("max(gv.updated_at)"));
         assert!(
             PROPOSAL_WITH_COUNTS_SELECT.contains("WHEN p.status = 'voting' THEN p.consent_until")

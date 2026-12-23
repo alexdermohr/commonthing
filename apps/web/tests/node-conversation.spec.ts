@@ -81,6 +81,7 @@ async function installConversationApi(
           conversation_type: "node",
           node_id: "fake-id",
           title: "Fahrradwerkstatt",
+          lifecycle_state: "active",
           visibility: "public",
           created_at: "2026-07-19T10:00:00Z",
           updated_at: "2026-07-19T10:00:00Z",

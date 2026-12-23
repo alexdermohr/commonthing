@@ -29,9 +29,11 @@
       "minLength": 1
     },
     "lifecycle_state": {
+      "description": "active takes contributions. closed belongs to a decided proposal and archived to a removed node; both stay readable.",
       "type": "string",
       "enum": [
         "active",
+        "closed",
         "archived"
       ]
     },
@@ -161,6 +163,25 @@
     {
       "if": {
         "required": [
+          "lifecycle_state"
+        ],
+        "properties": {
+          "lifecycle_state": {
+            "const": "closed"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "conversation_type": {
+            "const": "governance_proposal"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
           "conversation_type",
           "lifecycle_state"
         ],
@@ -247,7 +268,10 @@
       "then": {
         "properties": {
           "lifecycle_state": {
-            "const": "active"
+            "enum": [
+              "active",
+              "closed"
+            ]
           },
           "node_id": {
             "type": "null"

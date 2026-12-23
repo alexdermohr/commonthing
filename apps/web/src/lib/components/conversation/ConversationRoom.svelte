@@ -2,6 +2,7 @@
   import { onDestroy, onMount, tick } from "svelte";
   import { goto } from "$app/navigation";
   import { authStore } from "$lib/auth/store";
+  import { invalidateAccountAttention } from "$lib/accountAttention";
   import SiteMenu from "$lib/components/SiteMenu.svelte";
   import { backToPrevious, navigateSiteLink } from "$lib/stores/siteNavigation";
   import {
@@ -25,6 +26,12 @@
     type MessagePage,
     type PublicConversation,
   } from "$lib/api/nodeConversation";
+  import {
+    formatRemaining,
+    getProposal,
+    proposalStatusLabel,
+    type ProposalDetail,
+  } from "$lib/api/governance";
   import { dayKey, formatDay } from "$lib/utils/conversationTime";
   import {
     applyMessageChanges,
@@ -44,6 +51,8 @@
   let { conversationId, messageId = null }: Props = $props();
 
   const POLL_INTERVAL_MS = 5_000;
+  // A decision changes far less often than a conversation grows.
+  const PROPOSAL_INTERVAL_MS = 30_000;
   // Contributions of one author within this span read as one passage.
   const PASSAGE_MS = 10 * 60_000;
   const ASPECTS: [ConversationAspect, string][] = [
@@ -53,6 +62,9 @@
   ];
 
   let conversation = $state<PublicConversation | null>(null);
+  // The decision this conversation belongs to, if there is one.
+  let proposal = $state<ProposalDetail | null>(null);
+  let proposalAskedAt = 0;
   let messages: ConversationMessage[] = $state([]);
   let olderCursor: string | null = $state(null);
   // The oldest contribution read so far; null once there is nothing before it.
@@ -66,6 +78,7 @@
   let missing = $state(false);
   let loadError = $state("");
   let composer: RoomComposer | undefined = $state();
+  let drafted = $state(false);
   let mutationError = $state("");
   let busyId = $state("");
   let removalCandidate = $state<ConversationMessage | null>(null);
@@ -88,6 +101,9 @@
 
   let title = $derived(conversation?.title ?? "Gespräch");
   let archived = $derived(conversation?.lifecycle_state === "archived");
+  let readOnly = $derived(
+    !!conversation && conversation.lifecycle_state !== "active",
+  );
   let place = $derived.by((): NodeReference | null => {
     if (conversation?.conversation_type === "node" && conversation.node_id)
       return { id: conversation.node_id, title };
@@ -176,6 +192,8 @@
           return "Zu viele neue Beiträge in kurzer Zeit. Bitte versuche es in einer Minute erneut.";
         case "conversation_archived":
           return "Das Gespräch wurde archiviert. Du kannst es weiter lesen.";
+        case "conversation_closed":
+          return "Über den Antrag ist inzwischen entschieden. Du kannst das Gespräch weiter lesen.";
       }
       if (cause.status === 401) return "Bitte melde dich erneut an.";
       if (cause.status === 403)
@@ -245,10 +263,14 @@
     controller?.abort();
     const { signal } = (controller = new AbortController());
     try {
-      if (reloadConversation || !conversation) {
+      const proposalDue =
+        !!conversation?.proposal_id &&
+        Date.now() - proposalAskedAt >= PROPOSAL_INTERVAL_MS;
+      if (reloadConversation || !conversation || proposalDue) {
         const loaded = await getConversation(conversationId, signal);
         if (signal.aborted) return;
         conversation = loaded;
+        void loadProposal(loaded.proposal_id);
       }
       if (!changeCursor) await loadLatest(signal);
       else
@@ -279,6 +301,18 @@
     }
   }
 
+  /** The conversation stays usable when its proposal cannot be shown. */
+  async function loadProposal(id: string | null) {
+    if (!id) return;
+    const asked = (proposalAskedAt = Date.now());
+    try {
+      const loaded = await getProposal(id);
+      if (asked === proposalAskedAt) proposal = loaded;
+    } catch (cause) {
+      console.error(cause);
+    }
+  }
+
   async function poll(current: number, reloadConversation: boolean) {
     await refresh(reloadConversation);
     if (current !== generation || missing) return;
@@ -301,10 +335,10 @@
    * not shown itself: it may arrive after a later change that was already read,
    * and would then bring back what someone removed.
    */
-  async function catchUp() {
+  async function catchUp(reloadConversation = false) {
     stopPolling();
     const current = generation;
-    await refresh(false);
+    await refresh(reloadConversation);
     if (
       current === generation &&
       !left &&
@@ -312,6 +346,15 @@
       document.visibilityState === "visible"
     )
       pollTimer = setTimeout(() => void poll(current, false), POLL_INTERVAL_MS);
+  }
+
+  /** What was open a moment ago may be changed, decided or archived by now. */
+  async function followFailure(cause: unknown) {
+    if (!(cause instanceof NodeConversationApiError)) return;
+    const closed =
+      cause.code === "conversation_closed" ||
+      cause.code === "conversation_archived";
+    if (closed || cause.current) await catchUp(closed);
   }
 
   /** Narrows the room to one kind of contribution, or opens it fully again. */
@@ -402,9 +445,11 @@
       if (aspect && !hasAspect(message, aspect)) await show(null);
       else await catchUp();
       await scrollToEnd();
+      if (conversation?.proposal_id) invalidateAccountAttention();
       return true;
     } catch (cause) {
       mutationError = describe(cause);
+      await followFailure(cause);
       return false;
     }
   }
@@ -422,8 +467,7 @@
       return true;
     } catch (cause) {
       mutationError = describe(cause);
-      if (cause instanceof NodeConversationApiError && cause.current)
-        await catchUp();
+      await followFailure(cause);
       return false;
     } finally {
       busyId = "";
@@ -621,6 +665,9 @@
               {#if archived}
                 Dieses Gespräch ist archiviert. Du kannst es lesen, aber nicht
                 mehr darin schreiben.
+              {:else if readOnly}
+                Über diesen Antrag ist entschieden. Das Gespräch bleibt lesbar,
+                nimmt aber keine Beiträge mehr an.
               {:else}
                 Alle können mitlesen. Schreiben kann jede angemeldete Garnrolle.
               {/if}
@@ -661,6 +708,25 @@
           <p class="notice" role="status">{detailsNotice}</p>
         </div>
       </section>
+    {/if}
+    {#if conversation?.proposal_id}
+      {@const href = `/antraege?id=${encodeURIComponent(conversation.proposal_id)}`}
+      <a
+        class="proposal"
+        data-testid="room-proposal"
+        {href}
+        onclick={(event) => void navigateSiteLink(event, href)}
+      >
+        {#if proposal}
+          <span
+            ><strong>{proposalStatusLabel(proposal)}</strong>
+            {#if proposal.remaining_seconds !== undefined}
+              Noch {formatRemaining(proposal.remaining_seconds)}
+            {/if}</span
+          >
+        {/if}
+        <span class="open">Zum Antrag</span>
+      </a>
     {/if}
     {#if aspect || ASPECTS.some(([key]) => aspects[key])}
       <div class="aspects" role="group" aria-label="Ansicht des Gesprächs">
@@ -727,7 +793,7 @@
                 {message}
                 {continues}
                 own={isOwn(message)}
-                mayWrite={!archived}
+                mayWrite={!readOnly}
                 mayRemove={isOwn(message) || isAdmin}
                 signedIn={$authStore.authenticated}
                 busy={busyId === message.id}
@@ -761,7 +827,7 @@
     </div>
   </main>
 
-  {#if conversation && (!archived || mutationError)}
+  {#if conversation && (!readOnly || drafted || mutationError)}
     <footer class="composer">
       {#if unseen}
         <button
@@ -774,11 +840,14 @@
         {#if mutationError}<p class="error" role="alert">
             {mutationError}
           </p>{/if}
-        {#if archived}
-          <!-- Only the message above: an archive takes no contributions. -->
-        {:else if $authStore.authenticated}
-          <RoomComposer bind:this={composer} onpost={post} />
-        {:else}
+        {#if $authStore.authenticated && (!readOnly || drafted)}
+          <RoomComposer
+            bind:this={composer}
+            bind:drafted
+            {readOnly}
+            onpost={post}
+          />
+        {:else if !readOnly}
           <p class="join">
             <a href="/login">Melde dich an</a>, um mitzuschreiben.
           </p>
@@ -961,6 +1030,29 @@
   .detail-actions .danger,
   .error {
     color: var(--danger);
+  }
+  .proposal {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 0 1rem;
+    min-height: 44px;
+    padding: 0.35rem 1rem;
+    border-bottom: 1px solid var(--panel-border);
+    background: var(--panel-solid);
+    color: var(--text);
+    font-size: 0.92rem;
+    text-decoration: none;
+  }
+  .proposal .open {
+    color: var(--accent);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
+  }
+  .proposal:focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: -3px;
   }
   .aspects {
     display: flex;

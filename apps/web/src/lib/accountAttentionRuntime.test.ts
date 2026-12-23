@@ -2,7 +2,7 @@ import { get } from "svelte/store";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { accountAttentionInvalidation } from "$lib/accountAttention";
 import type { DirectConversation } from "$lib/api/directMessages";
-import { postProposalMessage, type Proposal } from "$lib/api/governance";
+import { submitVote, type Proposal } from "$lib/api/governance";
 import type { AuthStatus } from "$lib/auth/store";
 import {
   createAccountAttentionController,
@@ -366,6 +366,7 @@ describe("accountAttentionRuntime", () => {
   it("reprojects retained governance immediately when a role loses collective participation", () => {
     const proposal: Proposal = {
       id: "collective",
+      conversation_id: "conversation-collective",
       kind: "sachantrag",
       webgemeindezentrum_id: "wgz-test",
       title: "Parkbank",
@@ -422,6 +423,7 @@ describe("accountAttentionRuntime", () => {
       async (): Promise<Proposal[]> => [
         {
           id: "deadline-vote",
+          conversation_id: "conversation-deadline-vote",
           kind: "sachantrag",
           webgemeindezentrum_id: "wgz-test",
           title: "Parkbank",
@@ -471,6 +473,7 @@ describe("accountAttentionRuntime", () => {
     const current = authenticated("account-a");
     const baseProposal: Proposal = {
       id: "phase-change",
+      conversation_id: "conversation-phase-change",
       kind: "sachantrag",
       webgemeindezentrum_id: "wgz-test",
       title: "Parkbank",
@@ -543,6 +546,7 @@ describe("accountAttentionRuntime", () => {
     });
     const acceptedApplication: Proposal = {
       id: "guest-promotion",
+      conversation_id: "conversation-guest-promotion",
       kind: "weberantrag",
       webgemeindezentrum_id: "wgz-test",
       applicant_account_id: "guest-a",
@@ -570,7 +574,7 @@ describe("accountAttentionRuntime", () => {
     expect(checkAuth).not.toHaveBeenCalled();
   });
 
-  it("invalidates account attention after a successful governance message", async () => {
+  it("invalidates account attention after a successful vote", async () => {
     const revisions: number[] = [];
     const unsubscribe = accountAttentionInvalidation.subscribe((value) =>
       revisions.push(value),
@@ -579,22 +583,16 @@ describe("accountAttentionRuntime", () => {
       "fetch",
       vi.fn(
         async () =>
-          new Response(
-            JSON.stringify({
-              id: "message-1",
-              author_account_id: "account-a",
-              author_title: "Anna",
-              body: "Neu",
-              created_at: "2026-08-23T08:00:00Z",
-            }),
-            { status: 200, headers: { "Content-Type": "application/json" } },
-          ),
+          new Response(JSON.stringify({ choice: "ja" }), {
+            status: 200,
+            headers: { "Content-Type": "application/json" },
+          }),
       ),
     );
 
     try {
       const before = revisions.at(-1) ?? 0;
-      await postProposalMessage("proposal-1", "Neu");
+      await submitVote("proposal-1", "ja");
       expect(revisions.at(-1)).toBe(before + 1);
     } finally {
       unsubscribe();

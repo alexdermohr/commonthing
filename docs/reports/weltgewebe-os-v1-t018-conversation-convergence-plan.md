@@ -34,6 +34,33 @@ relations:
 
 # WELTGEWEBE-OS-V1-T018: Gesprächsmodelle kontrolliert konvergieren
 
+## 0. Umsetzungsstand am 23. Dezember 2026
+
+| Stufe | Stand |
+|---|---|
+| Release A | Schema, Gesprächsanlage und Marke umgesetzt; die adaptive Quellenwahl der alten Adresse entfällt |
+| Release B | umgesetzt mit Migration `20261223000003`; produktiv erst nach Sicherung, Freigabe und Readback |
+| Release C, Oberfläche | umgesetzt: Anträge öffnen denselben Gesprächsraum wie alle anderen Gespräche |
+| Release C, Rückbau von `governance_messages` | offen, eigene Migration nach dem Produktionsnachweis |
+
+Die Umsetzung weicht in drei Punkten vom Plan ab:
+
+- **Ein Schritt statt zwei:** Kopie, Mengen- und Hashvergleich und Umschaltung
+  laufen in einer Migrationstransaktion. Jede Abweichung bricht sie ab, und die
+  alte Tabelle bleibt maßgeblich. Eine noch laufende ältere API kann danach
+  keine Beiträge mehr in die alte Tabelle schreiben, ein Trigger weist sie ab.
+  Neu starten kann sie mit dieser Migration nicht.
+- **Kein Summenereignis in der Outbox:** Die Kopie meldet keine Aktivität, weil
+  die Beiträge vorher schon öffentlich waren. Kein Projektor braucht das
+  Ereignis. Mengen und Hash belegt die Migration selbst.
+- **Entfernte Beiträge:** Wer einen übernommenen Beitrag entfernt, entfernt auch
+  dessen Belegkopie. Sonst bliebe der Text in der alten Tabelle erhalten.
+
+Vor dem Ausrollen ist `governance_messages` rein lesend zu prüfen. Zeilen, die
+die Regeln von `domain_messages` verletzen, etwa ein leerer Text, brechen die
+Migration ab, und die neue API startet nicht. Zurückschalten lässt sich nur,
+solange beide Seiten noch identisch sind. Danach gilt Abschnitt 10.
+
 ## 1. Entscheidung in einem Satz
 
 commonThing erweitert das bestehende kanonische Modell

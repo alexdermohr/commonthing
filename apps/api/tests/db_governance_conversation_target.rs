@@ -22,6 +22,10 @@ const CENTER_HUB_DOWN_MIGRATION: &str =
     include_str!("../migrations/20260802000002_webgemeindezentrum_governance_hub.down.sql");
 const DIRECT_DOWN_MIGRATION: &str =
     include_str!("../migrations/20260730000001_private_direct_conversations.down.sql");
+const CUTOVER_UP_MIGRATION: &str =
+    include_str!("../migrations/20261223000003_governance_conversation_cutover.up.sql");
+const CUTOVER_DOWN_MIGRATION: &str =
+    include_str!("../migrations/20261223000003_governance_conversation_cutover.down.sql");
 const DOWN_MIGRATION: &str =
     include_str!("../migrations/20260722000005_governance_conversation_target.down.sql");
 
@@ -341,6 +345,13 @@ async fn governance_conversation_target_is_additive_deterministic_and_reversible
     seed_account(&pool, ACCOUNT_ID, "T018 Antragsteller").await;
     seed_account(&pool, SECOND_ACCOUNT_ID, "T018 Zweitantragsteller").await;
 
+    // Release A is proven on its own terms: undo the later, still unused switch.
+    pool.execute("UPDATE domain_conversation_cutover_state SET governance_source = 'canonical' WHERE singleton")
+        .await
+        .expect("start from the switched state");
+    pool.execute(CUTOVER_DOWN_MIGRATION)
+        .await
+        .expect("undo the unused governance cutover");
     let cutover_source: String = sqlx::query_scalar(
         "SELECT governance_source
          FROM domain_conversation_cutover_state
@@ -780,5 +791,8 @@ async fn governance_conversation_target_is_additive_deterministic_and_reversible
     down_tx.rollback().await.expect("restore latest schema");
 
     cleanup(&pool).await;
+    pool.execute(CUTOVER_UP_MIGRATION)
+        .await
+        .expect("restore the canonical governance conversations");
     pool.close().await;
 }

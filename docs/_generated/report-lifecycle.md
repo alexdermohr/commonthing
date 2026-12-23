@@ -160,7 +160,7 @@ Schema: `contracts/audit-report-truth.schema.json`
     "The report reflects repository files only and does not execute product runtime checks."
   ],
   "schema_version": 2,
-  "source_snapshot_sha256": "256ede0425752dabdb75fc91fc8432168f2b323b84df419187417f5e25807bb0",
+  "source_snapshot_sha256": "f2258ccc7ff22be9d060f6f77aa648d375218cd0826ca48df5d44c9664d144d6",
   "sources": [
     {
       "path": "docs/reports/agent-readiness-audit.md",
@@ -368,7 +368,7 @@ Schema: `contracts/audit-report-truth.schema.json`
     },
     {
       "path": "docs/reports/weltgewebe-os-v1-t018-conversation-convergence-plan.md",
-      "sha256": "8971b15c7e9a8d0297e3c26c4721f392709927e8f69547a91f13691ec7376c16"
+      "sha256": "0517e583adc9afe4aa3887c355582fad4f47c807bddb3e8ef33bda4741cdace6"
     }
   ],
   "status": "pass"

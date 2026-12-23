@@ -36,6 +36,8 @@ use weltgewebe_api::{
     telemetry::{BuildInfo, Metrics},
 };
 
+#[path = "db_node_conversations/proposals.rs"]
+mod proposals;
 #[path = "db_node_conversations/standalone.rs"]
 mod standalone;
 #[path = "db_node_conversations/versions.rs"]
@@ -2200,10 +2202,10 @@ async fn governance_conversation_write_gate_blocks_legacy_and_allows_canonical_h
 
     // CI provides a fresh disposable PostgreSQL database. Historical conversation and message
     // fixtures intentionally remain because the production contract forbids physical cleanup.
-    sqlx::query("UPDATE domain_conversation_cutover_state SET governance_source = 'legacy', updated_at = NOW() WHERE singleton")
+    sqlx::query("UPDATE domain_conversation_cutover_state SET governance_source = 'canonical', updated_at = NOW() WHERE singleton")
         .execute(&pool)
         .await
-        .expect("restore legacy governance source");
+        .expect("keep the canonical governance source");
     database.cleanup().await;
 }
 

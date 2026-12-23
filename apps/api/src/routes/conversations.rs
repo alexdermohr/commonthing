@@ -34,7 +34,7 @@ use tokio::sync::SemaphorePermit;
 use uuid::Uuid;
 
 use crate::{
-    advisory_lock::node_mutation_lock_key, auth::role::Role, config::DomainReadSource,
+    advisory_lock::node_mutation_lock_key, auth::role::Role, config::DomainReadSource, governance,
     middleware::auth::AuthContext, state::ApiState,
 };
 
@@ -74,6 +74,7 @@ pub(super) struct ConversationRow {
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
     archived_at: Option<DateTime<Utc>>,
+    closed: bool,
     deleted_at: Option<DateTime<Utc>>,
 }
 
@@ -87,7 +88,9 @@ pub(super) const CONVERSATION_COLUMNS: &str = "\
         WHEN 'standalone' THEN conversation.title
         WHEN 'node' THEN COALESCE(subject_node.title, conversation.node_title_snapshot)
         WHEN 'webgemeindezentrum' THEN subject_center.name
-        WHEN 'governance_proposal' THEN subject_proposal.title
+        WHEN 'governance_proposal' THEN left(COALESCE(
+            subject_proposal.title,
+            'Weberstatus für ' || subject_proposal.applicant_title), 200)
     END AS title,
     conversation.title_moderated,
     conversation.node_id,
@@ -103,6 +106,7 @@ pub(super) const CONVERSATION_COLUMNS: &str = "\
     conversation.created_at,
     conversation.updated_at,
     conversation.archived_at,
+    COALESCE(subject_proposal.status NOT IN ('consent', 'voting'), FALSE) AS closed,
     conversation.deleted_at";
 
 /// `$1` binds the reading account. A referenced node stays invisible to anyone
@@ -245,8 +249,10 @@ const DIRECT_CONVERSATION_PROJECTION: &str = "\
 pub struct ConversationView {
     pub id: String,
     pub conversation_type: String,
+    /// `active` takes contributions. `closed` belongs to a decided proposal and
+    /// `archived` to a removed node; both stay readable.
     pub lifecycle_state: String,
-    /// Heading for people; null for private conversations and Weber proposals.
+    /// Heading for people; null for private conversations.
     pub title: Option<String>,
     /// An administrator replaced the title chosen by the creator.
     pub title_moderated: bool,
@@ -357,6 +363,11 @@ impl ConversationApiError {
         }
     }
 
+    /// For routes that still answer with a status and a plain text.
+    pub(super) fn into_plain(self) -> (StatusCode, String) {
+        (self.status, self.message.to_string())
+    }
+
     fn current(self, message: &MessageView) -> Self {
         self.current_value(json!(message))
     }
@@ -399,6 +410,8 @@ pub(super) fn timestamp(value: DateTime<Utc>) -> String {
 pub(super) fn conversation_from_row(row: ConversationRow) -> ConversationView {
     let lifecycle_state = if row.archived_at.is_some() {
         "archived"
+    } else if row.closed {
+        "closed"
     } else {
         "active"
     };
@@ -517,16 +530,24 @@ pub(super) fn account_id(auth: &AuthContext) -> Result<&str, ConversationApiErro
     })
 }
 
+/// What a contribution belongs to, as far as its Faden needs to know.
+#[derive(Debug, sqlx::FromRow)]
+struct ConversationSubject {
+    conversation_type: String,
+    node_id: Option<String>,
+    webgemeindezentrum_id: Option<String>,
+    /// The proposal for its own conversation, otherwise the conversation.
+    activity_id: String,
+}
+
 async fn project_message_participation_faden(
     state: &ApiState,
     auth: &AuthContext,
-    node_id: Option<&str>,
-    webgemeindezentrum_id: Option<&str>,
-    conversation_id: &str,
+    subject: &ConversationSubject,
     message_id: &str,
     projection_mode: super::edges::FadenProjectionMode,
 ) {
-    if let Some(node_id) = node_id {
+    if let Some(node_id) = subject.node_id.as_deref() {
         let projection = match projection_mode {
             super::edges::FadenProjectionMode::Reactivate => {
                 ensure_node_activity_faden(
@@ -534,7 +555,7 @@ async fn project_message_participation_faden(
                     auth,
                     node_id,
                     super::edges::FadenType::Conversation,
-                    conversation_id,
+                    &subject.activity_id,
                     message_id,
                 )
                 .await
@@ -545,7 +566,7 @@ async fn project_message_participation_faden(
                     auth,
                     node_id,
                     super::edges::FadenType::Conversation,
-                    conversation_id,
+                    &subject.activity_id,
                     message_id,
                 )
                 .await
@@ -564,7 +585,7 @@ async fn project_message_participation_faden(
         return;
     }
 
-    if let Some(center_id) = webgemeindezentrum_id {
+    if let Some(center_id) = subject.webgemeindezentrum_id.as_deref() {
         let projection = match projection_mode {
             super::edges::FadenProjectionMode::Reactivate => {
                 ensure_webgemeindezentrum_activity_faden(
@@ -572,7 +593,7 @@ async fn project_message_participation_faden(
                     auth,
                     center_id,
                     super::edges::FadenType::Conversation,
-                    conversation_id,
+                    &subject.activity_id,
                 )
                 .await
             }
@@ -582,7 +603,7 @@ async fn project_message_participation_faden(
                     auth,
                     center_id,
                     super::edges::FadenType::Conversation,
-                    conversation_id,
+                    &subject.activity_id,
                 )
                 .await
             }
@@ -858,13 +879,8 @@ pub(super) async fn require_conversation_read_access(
     ))
 }
 
-fn conversation_is_writable(conversation_type: &str, governance_source: Option<&str>) -> bool {
-    match conversation_type {
-        "node" | "direct" | "webgemeindezentrum" | "standalone" => true,
-        "governance_proposal" => governance_source == Some("canonical"),
-        _ => false,
-    }
-}
+/// Answered while a proposal conversation accepts no further contributions.
+const CONVERSATION_CLOSED: &str = "conversation_closed";
 
 /// A private conversation only carries new messages while both sides are live.
 ///
@@ -1194,6 +1210,37 @@ async fn require_conversation_writable(
         };
     }
 
+    if observed_type == "governance_proposal" {
+        // Account exit and finalization lock account before proposal, too.
+        sqlx::query("SELECT id FROM domain_accounts WHERE id = $1 FOR SHARE")
+            .bind(account_id(auth)?)
+            .execute(&mut **tx)
+            .await
+            .map_err(|error| database_error("lock proposal message author", error))?;
+        let open: Option<bool> = sqlx::query_scalar(
+            "SELECT (proposal.status = 'consent' AND proposal.consent_until > NOW())
+                 OR (proposal.status = 'voting' AND proposal.voting_until > NOW())
+             FROM domain_conversations AS conversation
+             JOIN governance_proposals AS proposal ON proposal.id = conversation.proposal_id
+             WHERE conversation.id = $1::uuid
+             FOR SHARE OF proposal",
+        )
+        .bind(conversation_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|error| database_error("lock proposal phase for message", error))?;
+        require_canonical_governance_conversation(tx, conversation_id).await?;
+        return if open == Some(true) {
+            Ok(())
+        } else {
+            Err(ConversationApiError::new(
+                StatusCode::CONFLICT,
+                CONVERSATION_CLOSED,
+                "the proposal is decided; its conversation stays readable",
+            ))
+        };
+    }
+
     if observed_type == "direct" {
         let locked_target: Option<(String, String, Option<DateTime<Utc>>)> = sqlx::query_as(
             "SELECT conversation_type, visibility, archived_at \
@@ -1250,49 +1297,49 @@ async fn require_conversation_writable(
         return Ok(());
     }
 
-    // Governance writes use one lock order everywhere: cutover singleton first,
-    // conversation row second. This keeps the source stable through commit and
-    // prevents a rollback to legacy while an authorized canonical write is in flight.
+    Err(ConversationApiError::new(
+        StatusCode::NOT_FOUND,
+        "conversation_not_found",
+        "the conversation does not exist",
+    ))
+}
+
+/// Governance writes use one lock order everywhere: cutover singleton first,
+/// conversation row second. This keeps the source stable through commit and
+/// prevents a rollback to legacy while an authorized canonical write is in flight.
+async fn require_canonical_governance_conversation(
+    tx: &mut Transaction<'_, Postgres>,
+    conversation_id: &str,
+) -> Result<(), ConversationApiError> {
     let governance_source: Option<String> = sqlx::query_scalar(
         "SELECT governance_source FROM domain_conversation_cutover_state WHERE singleton FOR SHARE",
     )
     .fetch_optional(&mut **tx)
     .await
     .map_err(|error| database_error("lock conversation write cutover", error))?;
-
-    let conversation_type: Option<String> = sqlx::query_scalar(
-        "SELECT conversation_type FROM domain_conversations WHERE id = $1::uuid AND deleted_at IS NULL FOR SHARE",
+    let locked: Option<String> = sqlx::query_scalar(
+        "SELECT id::text FROM domain_conversations
+         WHERE id = $1::uuid AND deleted_at IS NULL FOR SHARE",
     )
     .bind(conversation_id)
     .fetch_optional(&mut **tx)
     .await
-    .map_err(|error| database_error("check conversation write target", error))?;
-
-    let conversation_type = conversation_type.ok_or_else(|| {
-        ConversationApiError::new(
+    .map_err(|error| database_error("lock governance conversation", error))?;
+    if locked.is_none() {
+        return Err(ConversationApiError::new(
             StatusCode::NOT_FOUND,
             "conversation_not_found",
             "the conversation does not exist",
-        )
-    })?;
-
-    if conversation_type != observed_type {
-        return Err(ConversationApiError::new(
-            StatusCode::CONFLICT,
-            "conversation_write_target_changed",
-            "the conversation write target changed while the request was in flight",
         ));
     }
-
-    if conversation_is_writable(&conversation_type, governance_source.as_deref()) {
-        return Ok(());
+    if governance_source.as_deref() != Some("canonical") {
+        return Err(ConversationApiError::new(
+            StatusCode::CONFLICT,
+            "conversation_write_not_active",
+            "governance conversation writes are not active before canonical cutover",
+        ));
     }
-
-    Err(ConversationApiError::new(
-        StatusCode::CONFLICT,
-        "conversation_write_not_active",
-        "governance conversation writes are not active before canonical cutover",
-    ))
+    Ok(())
 }
 
 async fn require_conversation_tombstone_allowed(
@@ -1345,6 +1392,11 @@ async fn require_conversation_tombstone_allowed(
             "conversation_not_found",
             "the conversation does not exist",
         ));
+    }
+
+    if conversation_type == "governance_proposal" {
+        // Withdrawing a contribution stays possible after the decision.
+        return require_canonical_governance_conversation(tx, conversation_id).await;
     }
 
     require_conversation_writable(tx, conversation_id, auth).await
@@ -1625,6 +1677,16 @@ pub struct CreateMessageRequest {
     references: Vec<MessageReferenceInput>,
 }
 
+impl CreateMessageRequest {
+    pub(super) fn text(content: String) -> Self {
+        Self {
+            content,
+            purpose: None,
+            references: Vec::new(),
+        }
+    }
+}
+
 pub async fn create_message(
     State(state): State<ApiState>,
     Path(conversation_id): Path<String>,
@@ -1632,10 +1694,26 @@ pub async fn create_message(
     headers: HeaderMap,
     payload: Result<Json<CreateMessageRequest>, JsonRejection>,
 ) -> Result<(StatusCode, Json<MessageView>), ConversationApiError> {
-    let pool = require_pool(&state)?;
-    let author_account_id = account_id(&auth)?.to_string();
+    require_pool(&state)?;
+    account_id(&auth)?;
     let idempotency_key = parse_idempotency_key(&headers)?;
     let request = json_body(payload)?;
+    let conversation_id = parse_conversation_id(&conversation_id)?;
+    let (status, message) =
+        post_message(&state, &auth, &conversation_id, idempotency_key, request).await?;
+    Ok((status, Json(message)))
+}
+
+/// The one way a contribution enters any conversation, whatever route asked.
+pub(super) async fn post_message(
+    state: &ApiState,
+    auth: &AuthContext,
+    conversation_id: &str,
+    idempotency_key: String,
+    request: CreateMessageRequest,
+) -> Result<(StatusCode, MessageView), ConversationApiError> {
+    let pool = require_pool(state)?;
+    let author_account_id = account_id(auth)?.to_string();
     let content = validate_content(&request.content)?;
     let purpose = message_history::parse_purpose(request.purpose.as_deref())?;
     let references = message_history::validate_references(request.references)?;
@@ -1648,27 +1726,45 @@ pub async fn create_message(
             "references": references,
         }))
     };
-    let conversation_id = parse_conversation_id(&conversation_id)?;
 
+    settle_due_proposal(state, pool, conversation_id).await?;
     let _conversation_budget =
         reserve_conversation_pool_capacity("reserve conversation transaction pool").await?;
     let mut tx = pool
         .begin()
         .await
         .map_err(|error| database_error("begin create message", error))?;
-    require_conversation_writable(&mut tx, &conversation_id, &auth).await?;
-    let (node_id, conversation_type, webgemeindezentrum_id): (
-        Option<String>,
-        String,
-        Option<String>,
-    ) = sqlx::query_as(
-        "SELECT node_id, conversation_type, webgemeindezentrum_id \
-         FROM domain_conversations WHERE id = $1::uuid",
+    if let Err(refusal) = require_conversation_writable(&mut tx, conversation_id, auth).await {
+        // The proposal may have closed between a lost answer and its retry.
+        if refusal.code == CONVERSATION_CLOSED {
+            let earlier = find_idempotent_message(
+                &mut tx,
+                conversation_id,
+                &author_account_id,
+                &idempotency_key,
+            )
+            .await?;
+            if let Some(earlier) = earlier {
+                return replayed_message(&mut tx, earlier, &fingerprint, &content)
+                    .await
+                    .map(|message| (StatusCode::OK, message));
+            }
+        }
+        return Err(refusal);
+    }
+    let subject: ConversationSubject = sqlx::query_as(
+        "SELECT conversation.conversation_type, conversation.node_id,
+                COALESCE(conversation.webgemeindezentrum_id, proposal.webgemeindezentrum_id)
+                    AS webgemeindezentrum_id,
+                COALESCE(conversation.proposal_id, conversation.id)::text AS activity_id
+         FROM domain_conversations AS conversation
+         LEFT JOIN governance_proposals AS proposal ON proposal.id = conversation.proposal_id
+         WHERE conversation.id = $1::uuid",
     )
-    .bind(&conversation_id)
+    .bind(conversation_id)
     .fetch_one(&mut *tx)
     .await
-    .map_err(|error| database_error("load conversation type for message create", error))?;
+    .map_err(|error| database_error("load conversation subject for message create", error))?;
 
     let author_title: Option<String> =
         sqlx::query_scalar("SELECT title FROM domain_accounts WHERE id = $1")
@@ -1692,71 +1788,41 @@ pub async fn create_message(
         .await
         .map_err(|error| database_error("lock message rate window", error))?;
 
-    let existing: Option<MessageRow> = sqlx::query_as(&format!(
-        "SELECT {MESSAGE_COLUMNS}
-         FROM domain_messages AS message
-         WHERE message.conversation_id = $1::uuid
-           AND message.author_account_id = $2
-           AND message.idempotency_key = $3::uuid"
-    ))
-    .bind(&conversation_id)
-    .bind(&author_account_id)
-    .bind(&idempotency_key)
-    .fetch_optional(&mut *tx)
-    .await
-    .map_err(|error| database_error("load idempotent message", error))?;
-
-    if let Some(existing) = existing {
-        let existing = message_from_row(existing);
-        let stored_fingerprint: Option<String> = sqlx::query_scalar(
-            "SELECT request_fingerprint FROM domain_messages WHERE id = $1::uuid",
-        )
-        .bind(&existing.id)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(|error| database_error("load message request fingerprint", error))?;
-        // The key stands for the original request, so a later edit or removal
-        // still answers with the current message and never creates a second one.
-        // A removed message keeps neither its text nor anything comparable.
-        let removed = existing.deleted_at.is_some();
-        let same_request = removed
-            || match stored_fingerprint {
-                Some(stored) => stored == fingerprint,
-                None => existing.content.as_deref() == Some(content.as_str()),
-            };
-        if !same_request {
-            return Err(idempotency_conflict());
-        }
-        let message_id = existing.id.clone();
+    if let Some(existing) = find_idempotent_message(
+        &mut tx,
+        conversation_id,
+        &author_account_id,
+        &idempotency_key,
+    )
+    .await?
+    {
+        let existing = replayed_message(&mut tx, existing, &fingerprint, &content).await?;
         tx.commit()
             .await
             .map_err(|error| database_error("commit idempotent message replay", error))?;
         // The post-commit Faden projection acquires the same shared budget.
         drop(_conversation_budget);
-        if removed {
-            return Ok((StatusCode::OK, Json(existing)));
+        if existing.deleted_at.is_none() {
+            project_message_participation_faden(
+                state,
+                auth,
+                &subject,
+                &existing.id,
+                super::edges::FadenProjectionMode::EnsureOnly,
+            )
+            .await;
         }
-        project_message_participation_faden(
-            &state,
-            &auth,
-            node_id.as_deref(),
-            webgemeindezentrum_id.as_deref(),
-            &conversation_id,
-            &message_id,
-            super::edges::FadenProjectionMode::EnsureOnly,
-        )
-        .await;
-        return Ok((StatusCode::OK, Json(existing)));
+        return Ok((StatusCode::OK, existing));
     }
 
-    if conversation_type == "direct" {
+    if subject.conversation_type == "direct" {
         let delivery_lock_key = format!("direct-conversation-delivery:{conversation_id}");
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
             .bind(&delivery_lock_key)
             .fetch_one(&mut *tx)
             .await
             .map_err(|error| database_error("lock private conversation delivery", error))?;
-        require_direct_message_send_allowed(&mut tx, &conversation_id).await?;
+        require_direct_message_send_allowed(&mut tx, conversation_id).await?;
         let global_rate_key = format!("direct-message-global-rate:{author_account_id}");
         sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
             .bind(&global_rate_key)
@@ -1792,7 +1858,7 @@ pub async fn create_message(
            AND author_account_id = $2
            AND created_at > NOW() - INTERVAL '1 minute'",
     )
-    .bind(&conversation_id)
+    .bind(conversation_id)
     .bind(&author_account_id)
     .fetch_one(&mut *tx)
     .await
@@ -1806,7 +1872,7 @@ pub async fn create_message(
         .retry_after(60));
     }
 
-    message_history::require_reference_targets(&mut tx, &conversation_id, &references).await?;
+    message_history::require_reference_targets(&mut tx, conversation_id, &references).await?;
 
     let message_id = Uuid::new_v4().to_string();
     sqlx::query(
@@ -1822,19 +1888,19 @@ pub async fn create_message(
          FROM message_stamp",
     )
     .bind(&message_id)
-    .bind(&conversation_id)
+    .bind(conversation_id)
     .bind(&author_account_id)
     .bind(&author_title)
     .bind(&content)
     .bind(&idempotency_key)
-    .bind(conversation_type == "direct")
+    .bind(subject.conversation_type == "direct")
     .bind(&fingerprint)
     .bind(purpose)
     .execute(&mut *tx)
     .await
     .map_err(|error| database_error("insert message", error))?;
     message_history::insert_references(&mut tx, &message_id, &references).await?;
-    let message = load_message(&mut tx, &conversation_id, &message_id).await?;
+    let message = load_message(&mut tx, conversation_id, &message_id).await?;
 
     tx.commit()
         .await
@@ -1842,16 +1908,92 @@ pub async fn create_message(
     // The post-commit Faden projection acquires the same shared budget.
     drop(_conversation_budget);
     project_message_participation_faden(
-        &state,
-        &auth,
-        node_id.as_deref(),
-        webgemeindezentrum_id.as_deref(),
-        &conversation_id,
+        state,
+        auth,
+        &subject,
         &message.id,
         super::edges::FadenProjectionMode::Reactivate,
     )
     .await;
-    Ok((StatusCode::CREATED, Json(message)))
+    Ok((StatusCode::CREATED, message))
+}
+
+async fn find_idempotent_message(
+    tx: &mut Transaction<'_, Postgres>,
+    conversation_id: &str,
+    author_account_id: &str,
+    idempotency_key: &str,
+) -> Result<Option<MessageView>, ConversationApiError> {
+    let row: Option<MessageRow> = sqlx::query_as(&format!(
+        "SELECT {MESSAGE_COLUMNS}
+         FROM domain_messages AS message
+         WHERE message.conversation_id = $1::uuid
+           AND message.author_account_id = $2
+           AND message.idempotency_key = $3::uuid"
+    ))
+    .bind(conversation_id)
+    .bind(author_account_id)
+    .bind(idempotency_key)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|error| database_error("load idempotent message", error))?;
+    Ok(row.map(message_from_row))
+}
+
+/// The key stands for the original request, so a later edit or removal still
+/// answers with the current message and never creates a second one. A removed
+/// message keeps neither its text nor anything comparable.
+async fn replayed_message(
+    tx: &mut Transaction<'_, Postgres>,
+    existing: MessageView,
+    fingerprint: &str,
+    content: &str,
+) -> Result<MessageView, ConversationApiError> {
+    let stored_fingerprint: Option<String> =
+        sqlx::query_scalar("SELECT request_fingerprint FROM domain_messages WHERE id = $1::uuid")
+            .bind(&existing.id)
+            .fetch_one(&mut **tx)
+            .await
+            .map_err(|error| database_error("load message request fingerprint", error))?;
+    let same_request = existing.deleted_at.is_some()
+        || match stored_fingerprint {
+            Some(stored) => stored == fingerprint,
+            None => existing.content.as_deref() == Some(content),
+        };
+    if same_request {
+        Ok(existing)
+    } else {
+        Err(idempotency_conflict())
+    }
+}
+
+/// A passed deadline changes the phase only once it is evaluated. Do that first,
+/// so that a conversation does not look closed between two proposal phases.
+async fn settle_due_proposal(
+    state: &ApiState,
+    pool: &PgPool,
+    conversation_id: &str,
+) -> Result<(), ConversationApiError> {
+    let due: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+             SELECT 1 FROM domain_conversations AS conversation
+             JOIN governance_proposals AS proposal ON proposal.id = conversation.proposal_id
+             WHERE conversation.id = $1::uuid
+               AND ((proposal.status = 'consent' AND proposal.consent_until <= NOW())
+                 OR (proposal.status = 'voting' AND proposal.voting_until <= NOW())))",
+    )
+    .bind(conversation_id)
+    .fetch_one(pool)
+    .await
+    .map_err(|error| database_error("check proposal deadline", error))?;
+    if !due {
+        return Ok(());
+    }
+    let outcomes = governance::finalize_due_proposals(pool, Utc::now())
+        .await
+        .map_err(|error| database_error("evaluate proposal deadline", error))?;
+    governance::apply_promotions_to_store(&state.accounts, &outcomes).await;
+    Ok(())
 }
 
 /// Absent fields stay as they are; `"purpose": null` clears the mark.
@@ -1890,6 +2032,7 @@ pub async fn update_message(
     }
     let conversation_id = parse_conversation_id(&conversation_id)?;
     let message_id = parse_message_id(&message_id)?;
+    settle_due_proposal(&state, pool, &conversation_id).await?;
     let _conversation_budget =
         reserve_conversation_pool_capacity("reserve conversation transaction pool").await?;
     let mut tx = pool
@@ -2429,23 +2572,6 @@ mod tests {
     }
 
     #[test]
-    fn conversation_write_cutover_keeps_governance_on_legacy_until_canonical() {
-        assert!(conversation_is_writable("node", Some("legacy")));
-        assert!(conversation_is_writable("direct", None));
-        assert!(conversation_is_writable("standalone", None));
-        assert!(!conversation_is_writable(
-            "governance_proposal",
-            Some("legacy")
-        ));
-        assert!(conversation_is_writable(
-            "governance_proposal",
-            Some("canonical")
-        ));
-        assert!(!conversation_is_writable("governance_proposal", None));
-        assert!(!conversation_is_writable("unknown", Some("canonical")));
-    }
-
-    #[test]
     fn direct_pair_key_is_symmetric_and_unambiguous() {
         assert_eq!(
             direct_pair_key("account-a", "account-b"),
@@ -2465,6 +2591,7 @@ mod tests {
             created_at: at,
             updated_at: at,
             archived_at: None,
+            closed: false,
             deleted_at: None,
             title: None,
             title_moderated: false,

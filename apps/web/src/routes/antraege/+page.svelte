@@ -15,7 +15,6 @@
   } from "$lib/api/governance";
 
   let proposals: Proposal[] = $state([]);
-  const localMessageCountFloors = new Map<string, number>();
   let loading = $state(true);
   let error = $state("");
   let summary = $state("");
@@ -34,49 +33,11 @@
   let requestedDetailProposalId: string | null = $state(null);
   let detailRebindVersion = 0;
 
-  function normalizeMessageCount(count: unknown): number {
-    return typeof count === "number" &&
-      Number.isFinite(count) &&
-      Number.isSafeInteger(count) &&
-      count >= 0
+  function proposalMessageCount(proposal: Proposal): number {
+    const count = proposal.message_count;
+    return typeof count === "number" && Number.isSafeInteger(count) && count > 0
       ? count
       : 0;
-  }
-
-  function proposalMessageCount(proposal: Proposal): number {
-    return normalizeMessageCount(proposal.message_count);
-  }
-
-  function updateProposalMessageCount(
-    event: CustomEvent<{ proposalId: string; messageCount: number }>,
-  ) {
-    const { proposalId, messageCount } = event.detail;
-    const currentProposal = proposals.find(
-      (proposal) => proposal.id === proposalId,
-    );
-    const nextCount = Math.max(
-      localMessageCountFloors.get(proposalId) ?? 0,
-      currentProposal ? proposalMessageCount(currentProposal) : 0,
-      normalizeMessageCount(messageCount),
-    );
-    localMessageCountFloors.set(proposalId, nextCount);
-    proposals = proposals.map((proposal) =>
-      proposal.id === proposalId
-        ? { ...proposal, message_count: nextCount }
-        : proposal,
-    );
-  }
-
-  function mergeLocalMessageCountFloors(listed: Proposal[]): Proposal[] {
-    return listed.map((proposal) => {
-      const floor = localMessageCountFloors.get(proposal.id);
-      if (floor === undefined) return proposal;
-      if (proposalMessageCount(proposal) >= floor) {
-        localMessageCountFloors.delete(proposal.id);
-        return proposal;
-      }
-      return { ...proposal, message_count: floor };
-    });
   }
 
   function describeError(cause: unknown): string {
@@ -93,7 +54,7 @@
     loading = true;
     error = "";
     try {
-      proposals = mergeLocalMessageCountFloors(await listProposals());
+      proposals = await listProposals();
     } catch (cause) {
       error = describeError(cause);
     } finally {
@@ -252,10 +213,7 @@
 
 {#if selectedProposalId}
   {#if ProposalDetail && detailProposalId}
-    <ProposalDetail
-      proposalId={detailProposalId}
-      on:messagecountchange={updateProposalMessageCount}
-    />
+    <ProposalDetail proposalId={detailProposalId} />
   {:else}
     <main class="wg-page wg-page--paper">
       <p class="wg-state wg-state--muted" role="status">Antrag wird geladen…</p>

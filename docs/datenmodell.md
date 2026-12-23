@@ -42,7 +42,7 @@ Produktionsfallback.
 | Fäden | JSONL lesen und anhängen | PostgreSQL lesen; fachliche Webungsaktionen schreiben serverseitig | `domain_edges` |
 | Sitzungen | In-Memory ohne `DATABASE_URL` | PostgreSQL bei verpflichtender `DATABASE_URL` | `sessions` |
 | Passkeys | In-Memory | PostgreSQL als Produktionsdefault | `passkey_credentials` |
-| Öffentliche Knotengespräche | kein JSONL-Pfad | PostgreSQL lesen und schreiben | `domain_conversations`, `domain_messages` |
+| Öffentliche Gespräche (eigenständig, Knoten, Zentren, Anträge) | kein JSONL-Pfad | PostgreSQL lesen und schreiben | `domain_conversations`, `domain_messages` |
 
 PostgreSQL-Schreiben verlangt PostgreSQL-Lesen. Die API verweigert ungültige
 Mischzustände, damit Änderungen nach einem Neustart nicht unsichtbar werden.
@@ -222,6 +222,11 @@ Knoten noch Zentrum oder Antrag. Nur dieser Typ trägt eigene Felder:
 | `related_node_id` | optionaler Verweis auf einen Knoten; dessen Entfernung setzt ihn auf `NULL` |
 | `create_idempotency_key`, `create_request_fingerprint` | Wiederholungsschutz der Eröffnung |
 
+Das Gespräch eines Antrags (`conversation_type = 'governance_proposal'`) trägt
+`proposal_id` und eine daraus abgeleitete ID. Ob es offen ist, entscheidet allein
+der Status in `governance_proposals`. `domain_conversations` speichert dafür
+keinen eigenen Wert.
+
 Den fachlichen Vertrag beschreibt `docs/specs/gespraechsraeume.md`.
 
 ### `domain_messages`
@@ -260,6 +265,13 @@ Private Gespräche zählen Fassungen, speichern frühere Texte aber nicht.
 `verweist_auf` oder `wendet_ein_gegen` und nennt die gemeinte Fassung. Beim
 Entfernen eines Beitrags löscht ein Trigger alle seine Fassungen, seine
 Kennzeichnung und seine Bezüge in derselben Transaktion.
+
+### `governance_messages`
+
+Nur lesbare Belegkopie der Antragsbeiträge aus der Zeit vor der Umschaltung auf
+`domain_messages`. Ein Trigger weist neue und geänderte Zeilen ab. Wird ein
+übernommener Beitrag entfernt, verschwindet auch seine Kopie. Eine spätere eigene
+Migration löscht die Tabelle.
 
 ### `domain_conversation_change_counters`
 

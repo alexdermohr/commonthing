@@ -16,11 +16,11 @@ Generated automatically. Do not edit.
 | --- | --- |
 | Dokumente gesamt | 214 |
 | Dokumente mit ausgehenden Relationen | 213 |
-| Dokumente als Ziel referenziert | 157 |
-| Relationen gesamt | 770 |
+| Dokumente als Ziel referenziert | 158 |
+| Relationen gesamt | 771 |
 | — depends_on | 34 |
 | — implements | 1 |
-| — relates_to | 713 |
+| — relates_to | 714 |
 | — supersedes | 13 |
 | — verifies | 9 |
 | Isolierte Dokumente | 0 |

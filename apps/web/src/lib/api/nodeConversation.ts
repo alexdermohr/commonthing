@@ -5,7 +5,8 @@ export interface PublicConversation {
     | "governance_proposal"
     | "webgemeindezentrum"
     | "standalone";
-  lifecycle_state: "active" | "archived";
+  /** Only an active conversation takes contributions; the others are read. */
+  lifecycle_state: "active" | "closed" | "archived";
   title: string | null;
   title_moderated: boolean;
   webgemeindezentrum_id: string | null;

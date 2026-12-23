@@ -1156,6 +1156,10 @@ Generated automatically. Do not edit.
 - [relates_to] docs/specs/privacy-api.md
 - [relates_to] docs/vision.md
 
+## docs/specs/gespraechsraeume.md
+
+- [relates_to] docs/specs/governance-antraege.md
+
 ## docs/specs/governance-antraege.md
 
 - [relates_to] docs/adr/ADR-0015__ortsweberei-gewebezelle-webgemeindezentrum.md

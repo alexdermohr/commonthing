@@ -19,6 +19,8 @@
     nodeId?: string;
     nodeTitle?: string;
     conversationId?: string | null;
+    /** A closed conversation is read, not begun. */
+    readOnly?: boolean;
     heading?: string;
     testId?: string;
   }
@@ -27,6 +29,7 @@
     nodeId = "",
     nodeTitle = "",
     conversationId = null,
+    readOnly = false,
     heading = "Gespräch",
     testId = "conversation-preview",
   }: Props = $props();
@@ -100,7 +103,7 @@
   {#if id}
     {@render link(
       conversationHref(id),
-      latest.length ? "Gespräch öffnen" : "Gespräch beginnen",
+      latest.length || readOnly ? "Gespräch öffnen" : "Gespräch beginnen",
       true,
     )}
   {/if}

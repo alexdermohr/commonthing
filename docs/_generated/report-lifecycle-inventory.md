@@ -895,7 +895,7 @@ Schema: `contracts/audit-report-truth.schema.json`
     "The inventory evaluates repository metadata, exact path references and declared control contracts, not runtime behaviour."
   ],
   "schema_version": 2,
-  "source_snapshot_sha256": "59db679f51f1ed66e66a50ac72c7566562720a19fa02a807af71b58c368011f7",
+  "source_snapshot_sha256": "a1a806b8998f2754b437b6aeb13ea9d534189714922eb499ce586d2cc6eb4f82",
   "sources": [
     {
       "path": ".wgx/generated-artifacts.yml",
@@ -1107,7 +1107,7 @@ Schema: `contracts/audit-report-truth.schema.json`
     },
     {
       "path": "docs/reports/weltgewebe-os-v1-t018-conversation-convergence-plan.md",
-      "sha256": "8971b15c7e9a8d0297e3c26c4721f392709927e8f69547a91f13691ec7376c16"
+      "sha256": "0517e583adc9afe4aa3887c355582fad4f47c807bddb3e8ef33bda4741cdace6"
     }
   ],
   "status": "no_material_drift"

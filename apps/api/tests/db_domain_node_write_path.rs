@@ -5274,7 +5274,9 @@ async fn fenced_get_survives_guest_exit_and_three_direct_conversation_writers() 
 async fn fenced_get_survives_guest_exit_governance_and_session_touch() -> Result<()> {
     use weltgewebe_api::{
         auth::{session::SessionOps, session_db::DbSessionStore},
-        governance::{add_message, create_weber_proposal, MessageError},
+        governance::create_weber_proposal,
+        middleware::auth::AuthContext,
+        routes::governance::post_proposal_message,
     };
 
     const ACTOR_ID: &str = "10000000-0000-0000-0000-0000000000f4";
@@ -5353,7 +5355,7 @@ async fn fenced_get_survives_guest_exit_governance_and_session_touch() -> Result
             state.clone(),
             ensure_current_domain_projection,
         ))
-        .with_state(state);
+        .with_state(state.clone());
     let fenced_get = tokio::spawn(async move {
         app.oneshot(
             Request::get("/nodes/governance-session-budget-probe")
@@ -5412,18 +5414,27 @@ async fn fenced_get_survives_guest_exit_governance_and_session_touch() -> Result
 
     let mut governance_writers = Vec::new();
     for index in 0..2 {
-        let pool = pool.clone();
+        let state = state.clone();
         let proposal_id = proposal.id.clone();
         governance_writers.push(tokio::spawn(async move {
-            add_message(
-                &pool,
-                &proposal_id,
-                GUEST_ID,
-                "Guest governance budget",
-                &format!("blocked proposal-message {index}"),
-                chrono::Utc::now(),
+            post_proposal_message(
+                axum::extract::State(state),
+                axum::Extension(AuthContext {
+                    authenticated: true,
+                    account_id: Some(GUEST_ID.to_string()),
+                    device_id: None,
+                    role: Role::Gast,
+                    expires_at: None,
+                }),
+                axum::extract::Path(proposal_id),
+                axum::http::HeaderMap::new(),
+                axum::Json(serde_json::json!({
+                    "body": format!("blocked proposal-message {index}")
+                })),
             )
             .await
+            .map(|(status, _)| status)
+            .map_err(|(status, _)| status)
         }));
     }
     let session_store = DbSessionStore::new(pool.clone());
@@ -5463,10 +5474,7 @@ async fn fenced_get_survives_guest_exit_governance_and_session_touch() -> Result
             .await
             .context("governance writer did not complete")??;
         assert!(
-            matches!(
-                outcome,
-                Ok(_) | Err(MessageError::Database(sqlx::Error::RowNotFound))
-            ),
+            !outcome.is_err_and(|status| status.is_server_error()),
             "governance writer may only complete or observe the deleted guest, never time out"
         );
     }

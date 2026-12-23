@@ -13,11 +13,10 @@ use sha2::{Digest, Sha256};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use tokio::time::{sleep, timeout, Duration as TokioDuration};
 use weltgewebe_api::governance::{
-    add_message, add_veto, create_repeal_proposal, create_sach_proposal, create_weber_proposal,
+    add_veto, create_repeal_proposal, create_sach_proposal, create_weber_proposal,
     delete_guest_account, finalize_due_proposals, get_proposal, list_proposals,
-    list_proposals_for_viewer, upsert_vote, withdraw_proposal, CreateProposalError, MessageError,
-    ProposalStatus, RepealProposalError, VetoError, VoteChoice, VoteError, VoteWriteOutcome,
-    WithdrawProposalError,
+    list_proposals_for_viewer, upsert_vote, withdraw_proposal, CreateProposalError, ProposalStatus,
+    RepealProposalError, VetoError, VoteChoice, VoteError, VoteWriteOutcome, WithdrawProposalError,
 };
 
 const GUEST_A: &str = "gov-proof-guest-a";
@@ -64,6 +63,24 @@ async fn cleanup(pool: &sqlx::PgPool) {
         .execute(pool)
         .await
         .expect("clean nodes");
+    // Production never erases a conversation physically; disposable proofs do.
+    let mut history = pool.begin().await.expect("begin history cleanup");
+    for statement in [
+        "ALTER TABLE domain_messages DISABLE TRIGGER domain_messages_conversation_lifecycle_guard",
+        "DELETE FROM domain_messages WHERE conversation_id IN (
+             SELECT conversation.id FROM domain_conversations AS conversation
+             JOIN governance_proposals AS proposal ON proposal.id = conversation.proposal_id
+             WHERE proposal.applicant_account_id LIKE 'gov-proof-%'
+                OR (proposal.applicant_account_id IS NULL
+                    AND proposal.applicant_title LIKE 'gov-proof:%'))",
+        "ALTER TABLE domain_messages ENABLE TRIGGER domain_messages_conversation_lifecycle_guard",
+    ] {
+        sqlx::query(statement)
+            .execute(&mut *history)
+            .await
+            .expect("clean proposal conversations");
+    }
+    history.commit().await.expect("commit history cleanup");
     // Repeal proposals reference their historical target with ON DELETE RESTRICT.
     // Remove those children first; production has deliberately no generic
     // proposal-deletion surface, this ordering exists only for disposable tests.
@@ -119,6 +136,35 @@ async fn seed_guest_node(pool: &sqlx::PgPool, account_id: &str, node_id: &str) {
     .execute(pool)
     .await
     .expect("seed guest node");
+}
+
+/// A contribution at a chosen time. The write rules themselves are proven over
+/// HTTP in `db_node_conversations`.
+async fn seed_message(
+    pool: &sqlx::PgPool,
+    proposal_id: &str,
+    author_account_id: &str,
+    content: &str,
+    created_at: chrono::DateTime<Utc>,
+) -> String {
+    sqlx::query_scalar(
+        "INSERT INTO domain_messages (
+             id, conversation_id, author_account_id, author_title, content, idempotency_key,
+             created_at, updated_at
+         )
+         SELECT gen_random_uuid(), conversation.id, account.id, account.title, $3,
+                gen_random_uuid(), $4, $4
+         FROM domain_conversations AS conversation, domain_accounts AS account
+         WHERE conversation.proposal_id = $1::uuid AND account.id = $2
+         RETURNING id::text",
+    )
+    .bind(proposal_id)
+    .bind(author_account_id)
+    .bind(content)
+    .bind(created_at)
+    .fetch_one(pool)
+    .await
+    .expect("seed proposal contribution")
 }
 
 async fn seed_account(pool: &sqlx::PgPool, id: &str, role: &str) {
@@ -271,16 +317,14 @@ async fn own_open_proposal_withdrawal_preserves_history_and_cannot_beat_deadline
         create_weber_proposal(&pool, GUEST_A, "Gast A", Some("Ich möchte mitweben."), t0)
             .await
             .expect("create Weber proposal");
-    add_message(
+    seed_message(
         &pool,
         &proposal.id,
         GUEST_A,
-        "Gast A",
         "Die Rücknahme soll die Geschichte nicht löschen.",
         t0 + Duration::hours(1),
     )
-    .await
-    .expect("write procedural history");
+    .await;
 
     let foreign = withdraw_proposal(&pool, &proposal.id, WEBER_A, t0 + Duration::hours(2)).await;
     assert!(matches!(foreign, Err(WithdrawProposalError::NotApplicant)));
@@ -294,16 +338,6 @@ async fn own_open_proposal_withdrawal_preserves_history_and_cannot_beat_deadline
     assert_eq!(withdrawn.message_count, 1);
     assert_eq!(withdrawn.applicant_account_id.as_deref(), Some(GUEST_A));
 
-    let closed_message = add_message(
-        &pool,
-        &proposal.id,
-        GUEST_A,
-        "Gast A",
-        "Zu spät",
-        withdrawn_at + Duration::minutes(1),
-    )
-    .await;
-    assert!(matches!(closed_message, Err(MessageError::WrongPhase)));
     assert!(finalize_due_proposals(&pool, t0 + Duration::days(30))
         .await
         .expect("withdrawn proposal stays terminal")
@@ -1129,17 +1163,6 @@ async fn zero_to_zero_is_rejected_and_guest_exit_removes_identity() {
     )
     .await
     .expect("veto");
-    let late_message = add_message(
-        &pool,
-        &proposal.id,
-        WEBER_A,
-        "Weber A",
-        "Zu spät",
-        t0 + Duration::days(7),
-    )
-    .await;
-    assert!(matches!(late_message, Err(MessageError::WrongPhase)));
-
     let outcomes = finalize_due_proposals(&pool, t0 + Duration::days(14))
         .await
         .expect("late sweep covers both phases");
@@ -1168,16 +1191,14 @@ async fn zero_to_zero_is_rejected_and_guest_exit_removes_identity() {
     )
     .await
     .expect("create foreign proposal");
-    let retained_message = add_message(
+    let retained_message = seed_message(
         &pool,
         &foreign_proposal.id,
         GUEST_C,
-        "Gast C",
         "Dieser Beitrag bleibt erhalten.",
         t0 + Duration::days(16),
     )
-    .await
-    .expect("guest contribution to foreign proposal");
+    .await;
 
     let listed = list_proposals(&pool)
         .await
@@ -1266,14 +1287,14 @@ async fn zero_to_zero_is_rejected_and_guest_exit_removes_identity() {
             .await
             .expect("edge existence");
     let retained_author: Option<String> =
-        sqlx::query_scalar("SELECT author_account_id FROM governance_messages WHERE id = $1::uuid")
-            .bind(&retained_message.id)
+        sqlx::query_scalar("SELECT author_account_id FROM domain_messages WHERE id = $1::uuid")
+            .bind(&retained_message)
             .fetch_one(&pool)
             .await
             .expect("retained message author");
     let retained_body: String =
-        sqlx::query_scalar("SELECT body FROM governance_messages WHERE id = $1::uuid")
-            .bind(&retained_message.id)
+        sqlx::query_scalar("SELECT content FROM domain_messages WHERE id = $1::uuid")
+            .bind(&retained_message)
             .fetch_one(&pool)
             .await
             .expect("retained message body");
@@ -1650,72 +1671,6 @@ async fn guest_exit_fails_closed_for_ambiguous_untyped_legacy_endpoint() {
         edge_exists,
         "failed exit must leave ambiguous edge untouched"
     );
-
-    cleanup(&pool).await;
-}
-
-#[tokio::test]
-#[serial]
-#[ignore = "requires direct PostgreSQL"]
-async fn proposal_message_locks_author_account_before_proposal() {
-    const AUTHOR: &str = "gov-proof-message-lock-author";
-    const APPLICANT: &str = "gov-proof-message-lock-applicant";
-
-    let pool = pool().await;
-    cleanup(&pool).await;
-    seed_account(&pool, AUTHOR, "gast").await;
-    seed_account(&pool, APPLICANT, "gast").await;
-    let t0 = Utc.with_ymd_and_hms(2026, 7, 1, 12, 0, 0).unwrap();
-    let proposal = create_weber_proposal(&pool, APPLICANT, "Applicant", None, t0)
-        .await
-        .expect("create proposal");
-
-    let mut account_blocker = pool.begin().await.expect("begin author blocker");
-    sqlx::query("SELECT id FROM domain_accounts WHERE id = $1 FOR UPDATE")
-        .bind(AUTHOR)
-        .execute(&mut *account_blocker)
-        .await
-        .expect("lock author account");
-
-    let message_pool = pool.clone();
-    let proposal_id = proposal.id.clone();
-    let writer = tokio::spawn(async move {
-        add_message(
-            &message_pool,
-            &proposal_id,
-            AUTHOR,
-            "Author",
-            "Lock-order proof",
-            t0 + Duration::days(1),
-        )
-        .await
-    });
-    sleep(TokioDuration::from_millis(150)).await;
-    assert!(
-        !writer.is_finished(),
-        "message writer must wait for author account lock"
-    );
-
-    let mut proposal_probe = pool.begin().await.expect("begin proposal probe");
-    sqlx::query("SELECT id FROM governance_proposals WHERE id = $1::uuid FOR UPDATE NOWAIT")
-        .bind(&proposal.id)
-        .execute(&mut *proposal_probe)
-        .await
-        .expect("proposal must remain unlocked while author account is blocked");
-    proposal_probe
-        .rollback()
-        .await
-        .expect("rollback proposal probe");
-
-    account_blocker
-        .commit()
-        .await
-        .expect("release author account");
-    timeout(TokioDuration::from_secs(5), writer)
-        .await
-        .expect("message writer completes")
-        .expect("message task")
-        .expect("message write");
 
     cleanup(&pool).await;
 }

@@ -23,12 +23,14 @@ relations:
 verifies_with:
   - apps/api/migrations/20261223000001_standalone_conversations.up.sql
   - apps/api/migrations/20261223000002_message_versions_references.up.sql
+  - apps/api/migrations/20261223000003_governance_conversation_cutover.up.sql
   - apps/api/src/routes/standalone_conversations.rs
   - apps/api/src/routes/message_history.rs
   - apps/api/src/routes/conversations.rs
   - apps/api/tests/db_node_conversations.rs
   - apps/api/tests/db_node_conversations/standalone.rs
   - apps/api/tests/db_node_conversations/versions.rs
+  - apps/api/tests/db_node_conversations/proposals.rs
   - contracts/domain/conversation.schema.json
   - contracts/domain/message.schema.json
   - contracts/machine/operations.json
@@ -78,9 +80,9 @@ macht den Knoten nicht zum Besitzer des Gesprächs:
 ## Gespräche finden
 
 `GET /conversations` listet öffentliche Gespräche nach ihrer letzten
-Aktivität. Knoten- und Zentrumsgespräche erscheinen, sobald jemand etwas
-beigetragen hat. Private Nachrichten, persönliche Ereignisse, Archive und
-Antragsverfahren behalten ihre eigenen Zugänge.
+Aktivität. Gespräche von Knoten, Zentren und Anträgen erscheinen, sobald jemand
+etwas beigetragen hat. Private Nachrichten, persönliche Ereignisse und Archive
+behalten ihre eigenen Zugänge.
 
 Die Liste nimmt `q` für einen Teil des Titels, `node_id` für einen Knoten,
 `limit` bis 50 und den undurchsichtigen `cursor` der Vorseite.
@@ -92,7 +94,7 @@ Seiten. Wer lückenlos abgleichen will, liest die erste Seite erneut.
 ## Oberfläche
 
 Jedes öffentliche Gespräch öffnet denselben Raum unter `/gespraeche?id=…`, auch
-das Gespräch eines Knotens oder Webgemeindezentrums. Der Raum füllt die ganze
+das Gespräch eines Knotens, Webgemeindezentrums oder Antrags. Der Raum füllt die ganze
 Ansicht. Er zeigt den Titel, die Beiträge und eine Eingabe, die beim Lesen
 erreichbar bleibt. Angaben zum Gespräch, Kartenbezug, Link und Verwaltung
 liegen hinter dem Titel.
@@ -102,6 +104,9 @@ liegen hinter dem Titel.
 - Entwürfe bleiben nach einem Fehler erhalten. Ein erneuter Versuch sendet
   denselben `Idempotency-Key`, solange der Text gleich ist.
 - Archivierte Gespräche bleiben lesbar und nehmen nichts mehr an.
+- Das Gespräch eines Antrags zeigt dessen Status und Frist und führt zum Antrag.
+  Mit der Entscheidung schließt es (`lifecycle_state: closed`). Ein noch nicht
+  gesendeter Entwurf bleibt dann zum Kopieren stehen.
 - Wer angemeldet ist, kann auf jeden Beitrag antworten, einen Einwand erheben
   oder den Link dorthin kopieren. `&beitrag=…` öffnet das Gespräch an dieser
   Stelle.
