@@ -288,20 +288,34 @@
     if (document.visibilityState === "visible") void poll(generation, true);
   }
 
+  /**
+   * Reads what is new right now, also after a write. The answer to a write is
+   * not shown itself: it may arrive after a later change that was already read,
+   * and would then bring back what someone removed.
+   */
+  async function catchUp() {
+    stopPolling();
+    const current = generation;
+    await refresh(false);
+    if (
+      current === generation &&
+      !left &&
+      !missing &&
+      document.visibilityState === "visible"
+    )
+      pollTimer = setTimeout(() => void poll(current, false), POLL_INTERVAL_MS);
+  }
+
   /** Narrows the room to one kind of contribution, or opens it fully again. */
   async function show(next: ConversationAspect | null) {
     if (aspect === next) return;
-    stopPolling();
     aspect = next;
     messages = [];
     olderCursor = null;
     changeCursor = "";
     unseen = false;
     loading = true;
-    const current = generation;
-    await refresh(false);
-    if (current === generation)
-      pollTimer = setTimeout(() => void poll(current, false), POLL_INTERVAL_MS);
+    await catchUp();
   }
 
   async function fetchOlder(keepPosition = false) {
@@ -373,9 +387,8 @@
         options,
       );
       if (aspect && !hasAspect(message, aspect)) await show(null);
-      messages = mergeMessages(messages, [message]);
+      else await catchUp();
       await scrollToEnd();
-      void refresh(false);
       return true;
     } catch (cause) {
       mutationError = describe(cause);
@@ -383,29 +396,21 @@
     }
   }
 
-  function applyOwn(message: ConversationMessage) {
-    composer?.follow([message]);
-    messages = applyMessageChanges(messages, [message], {
-      aspect,
-      from: loadedFrom,
-    });
-  }
-
   async function change(
     message: ConversationMessage,
-    run: () => Promise<ConversationMessage>,
+    run: () => Promise<unknown>,
   ): Promise<boolean> {
     if (busyId) return false;
     busyId = message.id;
     mutationError = "";
     try {
-      applyOwn(await run());
-      void refresh(false);
+      await run();
+      await catchUp();
       return true;
     } catch (cause) {
-      if (cause instanceof NodeConversationApiError && cause.current)
-        applyOwn(cause.current);
       mutationError = describe(cause);
+      if (cause instanceof NodeConversationApiError && cause.current)
+        await catchUp();
       return false;
     } finally {
       busyId = "";

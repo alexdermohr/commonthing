@@ -40,6 +40,8 @@ class Room {
   expired = false;
   /** Keeps the next older page on its way until the test lets it arrive. */
   hold: Promise<void> | null = null;
+  /** The same for the answer to a new contribution that is already stored. */
+  holdPost: Promise<void> | null = null;
 
   constructor(
     public messages: ConversationMessage[],
@@ -155,6 +157,7 @@ class Room {
         ),
       });
       this.report(message);
+      await this.holdPost;
       return json(message, 201);
     }
 
@@ -433,4 +436,45 @@ test("Eine verspätete ältere Seite bringt keinen inzwischen entfernten Text zu
   await expect(entry(page, 12)).toContainText("Der Beitrag wurde entfernt.");
   await expect(page.getByText("Zurückgezogener Satz.")).toHaveCount(0);
   expect(room.pages).toBe(3);
+});
+
+test("Eine verspätete Antwort auf den eigenen Beitrag bringt keinen entfernten Text zurück", async ({
+  page,
+}) => {
+  const room = new Room([contribution(1), contribution(2)]);
+  await open(page, room);
+  await openActions(page, 1);
+  await page.getByRole("button", { name: "Antworten" }).click();
+  await draft(page).fill("Dazu eine Frage.");
+  let arrive = () => {};
+  room.holdPost = new Promise((resolve) => (arrive = resolve));
+  await send(page);
+  await expect.poll(() => room.posts.length).toBe(1);
+
+  const reply = room.messages.find(({ id }) => id === idOf(40))!;
+  room.messages = room.messages.map((message) =>
+    message.id === reply.id
+      ? {
+          ...reply,
+          references: [
+            { ...reply.references[0], state: "removed", excerpt: null },
+          ],
+        }
+      : message,
+  );
+  room.changes = [
+    room.messages.find(({ id }) => id === reply.id)!,
+    contribution(1, {
+      content: null,
+      deleted_at: "2026-12-20T13:00:00Z",
+      updated_at: "2026-12-20T13:00:00Z",
+      removed_by: "author",
+    }),
+  ];
+  await expect.poll(() => room.since.at(-1), { timeout: 15_000 }).toBe("2");
+  arrive();
+
+  await expect(draft(page)).toHaveValue("");
+  await expect(entry(page, 40)).toContainText("Der Beitrag wurde entfernt.");
+  await expect(page.getByText("Beitrag 1 zum Reparieren.")).toHaveCount(0);
 });
