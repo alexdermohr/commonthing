@@ -1701,6 +1701,14 @@ pub struct CreateAccessPayload {
     pub name: String,
 }
 
+fn access_limit_reached() -> axum::response::Response {
+    let err_payload = serde_json::json!({
+        "error": "ACCESS_LIMIT_REACHED",
+        "message": "Revoke an access before setting up another one.",
+    });
+    (StatusCode::CONFLICT, Json(err_payload)).into_response()
+}
+
 /// POST /auth/devices
 ///
 /// Asks for an access without a browser. Like other lasting changes to who can
@@ -1734,11 +1742,7 @@ pub async fn create_access(
                 .iter()
                 .filter(|session| session.access_name.is_some());
             if accesses.count() >= MAX_ACCESSES_PER_ACCOUNT {
-                let err_payload = serde_json::json!({
-                    "error": "ACCESS_LIMIT_REACHED",
-                    "message": "Revoke an access before setting up another one.",
-                });
-                return (StatusCode::CONFLICT, Json(err_payload)).into_response();
+                return access_limit_reached();
             }
         }
     }
@@ -2509,7 +2513,9 @@ pub async fn consume_step_up(
                 Err(error) => {
                     session_backend_json_response_with_jar("consume_step_up.access", &error, jar)
                 }
-                Ok((session, token)) => {
+                // Requests that were still open have used up the last place.
+                Ok(None) => access_limit_reached(),
+                Ok(Some((session, token))) => {
                     tracing::info!(
                         event = "auth.step_up.consume.access_created",
                         request_id = %request_id,

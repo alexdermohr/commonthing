@@ -6243,8 +6243,8 @@ impl AccessClient {
         ))
     }
 
-    /// Sets up an access for `u1` from a session that already exists.
-    async fn set_up(&self, name: &str) -> Result<(String, String)> {
+    /// Asks for an access for `u1` and returns the request that confirms it.
+    async fn ask(&self, name: &str) -> Result<Request<body::Body>> {
         let session = create_session(&self.state, "u1", None).await;
         let cookie = format!("{SESSION_COOKIE_NAME}={}", session.id);
         let request = Request::post("/auth/devices")
@@ -6267,15 +6267,19 @@ impl AccessClient {
             "u1".to_string(),
             session.device_id,
         );
-        let request = Request::post("/auth/step-up/magic-link/consume")
+        Ok(Request::post("/auth/step-up/magic-link/consume")
             .header("Host", "localhost")
             .header("Origin", "http://localhost")
             .header("Cookie", &cookie)
             .header("Content-Type", "application/json")
             .body(body::Body::from(
                 serde_json::json!({ "token": mailed, "challenge_id": challenge_id }).to_string(),
-            ))?;
-        let response = self.app.clone().oneshot(request).await?;
+            ))?)
+    }
+
+    async fn set_up(&self, name: &str) -> Result<(String, String)> {
+        let confirmation = self.ask(name).await?;
+        let response = self.app.clone().oneshot(confirmation).await?;
         assert_eq!(response.status(), StatusCode::OK);
         assert_eq!(response.headers()["cache-control"], "no-store");
         assert!(response.headers().get(SET_COOKIE).is_none());
@@ -6346,6 +6350,36 @@ async fn access_without_browser_acts_as_its_account_until_it_is_revoked() -> Res
             "Bearer error=\"invalid_token\""
         );
     }
+    Ok(())
+}
+
+#[tokio::test]
+#[serial]
+async fn open_requests_cannot_pass_the_access_limit() -> Result<()> {
+    use weltgewebe_api::auth::session::MAX_ACCESSES_PER_ACCOUNT;
+    let client = AccessClient::new()?;
+    for number in 1..MAX_ACCESSES_PER_ACCOUNT {
+        let access = client
+            .state
+            .sessions
+            .create_access("u1".to_string(), number.to_string());
+        access.await?.context("below the limit")?;
+    }
+
+    // Both are asked for while one place is left.
+    let first = client.ask("Erster").await?;
+    let second = client.ask("Zweiter").await?;
+    let response = client.app.clone().oneshot(first).await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    let response = client.app.clone().oneshot(second).await?;
+    assert_eq!(response.status(), StatusCode::CONFLICT);
+    let body = body::to_bytes(response.into_body(), usize::MAX).await?;
+    let body: serde_json::Value = serde_json::from_slice(&body)?;
+    assert_eq!(body["error"], "ACCESS_LIMIT_REACHED");
+
+    let stored = client.state.sessions.list_by_account("u1").await?;
+    let accesses = stored.iter().filter(|entry| entry.access_name.is_some());
+    assert_eq!(accesses.count(), MAX_ACCESSES_PER_ACCOUNT);
     Ok(())
 }
 

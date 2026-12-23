@@ -140,12 +140,14 @@ pub trait SessionOps: Send + Sync {
         account_id: String,
         existing_device_id: Option<String>,
     ) -> SessionResult<Session>;
+    /// Counts and inserts in one step; `None` means the account already has
+    /// `MAX_ACCESSES_PER_ACCOUNT` accesses.
     async fn create_access(
         &self,
         id: String,
         account_id: String,
         name: String,
-    ) -> SessionResult<Session>;
+    ) -> SessionResult<Option<Session>>;
     async fn get(&self, session_id: &str) -> SessionResult<Option<Session>>;
     async fn delete(&self, session_id: &str) -> SessionResult<()>;
     async fn touch(&self, session_id: &str) -> SessionResult<()>;
@@ -195,17 +197,18 @@ impl SessionBackend {
     }
 
     /// Sets up an access and returns its token, which is known only now.
+    /// `None` means the account already has as many accesses as it may have.
     pub async fn create_access(
         &self,
         account_id: String,
         name: String,
-    ) -> SessionResult<(Session, String)> {
+    ) -> SessionResult<Option<(Session, String)>> {
         let token = format!("ct_{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
         let session = self
             .inner
             .create_access(access_id(&token), account_id, name)
             .await?;
-        Ok((session, token))
+        Ok(session.map(|session| (session, token)))
     }
 
     /// The browser session behind a cookie value.
@@ -277,7 +280,8 @@ impl SessionStore {
 
         let session_id = Uuid::new_v4().to_string();
         let device_id = existing_device_id.unwrap_or_else(|| Uuid::new_v4().to_string());
-        self.insert(
+        Self::insert(
+            &mut self.store.write_recover(),
             session_id,
             account_id,
             device_id,
@@ -287,7 +291,7 @@ impl SessionStore {
     }
 
     fn insert(
-        &self,
+        store: &mut HashMap<String, Session>,
         id: String,
         account_id: String,
         device_id: String,
@@ -306,7 +310,6 @@ impl SessionStore {
             cookie_max_age_seconds: lifetime.num_seconds(),
         };
 
-        let mut store = self.store.write_recover();
         store.insert(id, session.clone());
 
         session
@@ -399,15 +402,23 @@ impl SessionOps for SessionStore {
         id: String,
         account_id: String,
         name: String,
-    ) -> SessionResult<Session> {
+    ) -> SessionResult<Option<Session>> {
         self.cleanup_expired();
-        Ok(self.insert(
+        let mut store = self.store.write_recover();
+        let accesses = store
+            .values()
+            .filter(|session| session.account_id == account_id && session.access_name.is_some());
+        if accesses.count() >= MAX_ACCESSES_PER_ACCOUNT {
+            return Ok(None);
+        }
+        Ok(Some(Self::insert(
+            &mut store,
             id,
             account_id,
             Uuid::new_v4().to_string(),
             Some(name),
             Duration::seconds(ACCESS_TTL_SECONDS),
-        ))
+        )))
     }
 
     async fn get(&self, session_id: &str) -> SessionResult<Option<Session>> {

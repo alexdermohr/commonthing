@@ -15,7 +15,9 @@ use std::{path::PathBuf, str::FromStr};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use uuid::Uuid;
 
-use weltgewebe_api::auth::session::{SessionBackend, SessionLifetime, SessionOps};
+use weltgewebe_api::auth::session::{
+    SessionBackend, SessionLifetime, SessionOps, MAX_ACCESSES_PER_ACCOUNT,
+};
 use weltgewebe_api::auth::session_db::DbSessionStore;
 
 fn direct_database_url() -> String {
@@ -111,7 +113,8 @@ async fn db_access_survives_a_restart_and_its_token_is_not_stored() {
     let (access, token) = SessionBackend::new(DbSessionStore::new(pool.clone()))
         .create_access(account_id.clone(), "Werkstatt-Skript".to_string())
         .await
-        .expect("create access");
+        .expect("create access")
+        .expect("below the limit");
 
     let restarted = SessionBackend::new(DbSessionStore::new(pool.clone()));
     let found = restarted
@@ -141,6 +144,43 @@ async fn db_access_survives_a_restart_and_its_token_is_not_stored() {
         .await
         .expect("get revoked")
         .is_none());
+    cleanup_account(&pool, &account_id).await;
+    pool.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires DATABASE_URL pointing to direct PostgreSQL"]
+async fn db_access_limit_holds_for_concurrent_confirmations() {
+    let pool = connect_pool().await;
+    let account_id = unique_account_id("access-limit");
+    cleanup_account(&pool, &account_id).await;
+    let sessions = SessionBackend::new(DbSessionStore::new(pool.clone()));
+    sessions
+        .create(account_id.clone(), None)
+        .await
+        .expect("a browser session does not count");
+
+    let attempts = (0..MAX_ACCESSES_PER_ACCOUNT + 5).map(|number| {
+        let sessions = sessions.clone();
+        let account_id = account_id.clone();
+        tokio::spawn(async move { sessions.create_access(account_id, number.to_string()).await })
+    });
+    let mut created = Vec::new();
+    for attempt in attempts.collect::<Vec<_>>() {
+        let answer = attempt.await.expect("task").expect("create access");
+        created.extend(answer);
+    }
+    assert_eq!(created.len(), MAX_ACCESSES_PER_ACCOUNT);
+
+    // An expired access frees its place.
+    sqlx::query("UPDATE sessions SET expires_at = NOW() - INTERVAL '1 second' WHERE id = $1")
+        .bind(&created[0].0.id)
+        .execute(&pool)
+        .await
+        .expect("expire one access");
+    let replacement = sessions.create_access(account_id.clone(), "neu".to_string());
+    assert!(replacement.await.expect("create access").is_some());
+
     cleanup_account(&pool, &account_id).await;
     pool.close().await;
 }

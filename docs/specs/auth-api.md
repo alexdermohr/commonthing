@@ -190,7 +190,7 @@ unterscheidet, kennzeichnet und prüft nicht, wer oder was ihn benutzt.
 Regeln:
 
 - Gespeichert wird nur ein Hash des Schlüssels. Er lässt sich nicht erneut anzeigen.
-- Ein Zugang gilt 90 Tage. Ein Account hat höchstens 20, danach `409 ACCESS_LIMIT_REACHED`.
+- Ein Zugang gilt 90 Tage. Ein Account hat höchstens 20, danach `409 ACCESS_LIMIT_REACHED`, beim Anfordern wie beim Bestätigen.
 - Der Name hat 1 bis 80 Zeichen, sonst `422 ACCESS_NAME_INVALID`.
 - Schlüssel und Browser-Cookie öffnen einander nicht. Sendet eine Anfrage beides, gilt der Schlüssel.
 - Ein widerrufener, abgelaufener oder unbekannter Schlüssel ergibt

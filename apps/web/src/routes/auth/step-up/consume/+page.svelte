@@ -15,12 +15,13 @@
   let lastEvaluatedChallengeId: string | null = $state(
     $page.url.searchParams.get("challenge_id"),
   );
-  let status: "idle" | "loading" | "success" | "error" | "invalid" = $state(
-    $page.url.searchParams.get("token") &&
-      $page.url.searchParams.get("challenge_id")
-      ? "idle"
-      : "invalid",
-  );
+  let status: "idle" | "loading" | "success" | "error" | "limit" | "invalid" =
+    $state(
+      $page.url.searchParams.get("token") &&
+        $page.url.searchParams.get("challenge_id")
+        ? "idle"
+        : "invalid",
+    );
 
   $effect.pre(() => {
     if (
@@ -61,7 +62,8 @@
         access = readNewAccess(await res.json().catch(() => null));
         status = "success";
       } else {
-        status = "error";
+        const refusal = await res.json().catch(() => null);
+        status = refusal?.error === "ACCESS_LIMIT_REACHED" ? "limit" : "error";
       }
     } catch (e) {
       status = "error";
@@ -104,6 +106,12 @@
       <div class="step-up__success">
         Die Aktion wurde erfolgreich bestätigt. Du kannst dieses Fenster nun
         schließen.
+      </div>
+    {:else if status === "limit"}
+      <div class="step-up__danger" role="alert">
+        Du hast schon 20 Zugänge. Widerrufe zuerst einen davon in den
+        <a href="/settings">Einstellungen</a> und richte den neuen dann noch einmal
+        ein.
       </div>
     {:else if status === "error"}
       <div class="step-up__danger">

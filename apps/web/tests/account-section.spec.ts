@@ -427,4 +427,15 @@ test.describe("Settings — AccountSection", () => {
     await expect(section.getByRole("status")).toContainText("ist widerrufen");
     await expect(section.getByRole("listitem")).toHaveCount(0);
   });
+
+  test("confirming an access beyond the limit says what to do", async ({
+    page,
+  }) => {
+    await page.route("**/api/auth/step-up/magic-link/consume", (route) =>
+      route.fulfill({ status: 409, json: { error: "ACCESS_LIMIT_REACHED" } }),
+    );
+    await page.goto("/auth/step-up/consume?token=t&challenge_id=challenge-7");
+    await page.getByRole("button", { name: "Jetzt bestätigen" }).click();
+    await expect(page.getByText("Du hast schon 20 Zugänge.")).toBeVisible();
+  });
 });
