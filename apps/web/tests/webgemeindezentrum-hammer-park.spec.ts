@@ -423,6 +423,52 @@ test.describe("Webgemeindezentrum Hammer Park", () => {
     await expect(page.getByTestId("webgemeindezentrum-heading")).toBeFocused();
   });
 
+  test("shows the conversation of the center that is selected next", async ({
+    page,
+  }) => {
+    const other = {
+      ...DETAILS,
+      id: "webgemeindezentrum-am-kanal",
+      title: "Webgemeindezentrum am Kanal",
+      conversation_id: "44444444-4444-5444-8444-444444444444",
+      location: { lat: 53.5535, lon: 10.066 },
+    };
+    await page.route("**/api/webgemeindezentren**", async (route) => {
+      const { pathname } = new URL(route.request().url());
+      const body = pathname.endsWith(other.id)
+        ? other
+        : pathname.endsWith(DETAILS.id)
+          ? DETAILS
+          : mockListResponse(route.request().url(), [DETAILS, other]);
+      await route.fulfill({ json: body });
+    });
+    await page.route(
+      `**/api/conversations/${other.conversation_id}/messages*`,
+      (route) =>
+        route.fulfill({
+          json: {
+            items: [],
+            page: { limit: 50, next_cursor: null, has_more: false },
+          },
+        }),
+    );
+    await page.goto("/map");
+    const link = page
+      .getByTestId("webgemeindezentrum-conversation")
+      .getByRole("link");
+
+    for (const center of [CENTER, other]) {
+      const marker = page.getByTestId(`marker-webgemeindezentrum-${center.id}`);
+      await expect(marker).toBeVisible();
+      await marker.focus();
+      await page.keyboard.press("Enter");
+      await expect(link).toHaveAttribute(
+        "href",
+        new RegExp(center.conversation_id),
+      );
+    }
+  });
+
   test("keeps the full view readable as a single column on mobile", async ({
     page,
   }) => {

@@ -202,11 +202,13 @@
         <div class="workspace-card conversation-workspace">
           <p class="eyebrow">Lokales Gespräch</p>
           {#if conversationId}
-            <ConversationPreview
-              {conversationId}
-              heading="Gespräch im Webgemeindezentrum"
-              testId="webgemeindezentrum-full-conversation"
-            />
+            {#key conversationId}
+              <ConversationPreview
+                {conversationId}
+                heading="Gespräch im Webgemeindezentrum"
+                testId="webgemeindezentrum-full-conversation"
+              />
+            {/key}
           {:else}
             <p class="quiet-state">
               Für dieses Webgemeindezentrum ist noch kein Gesprächsraum
@@ -326,11 +328,13 @@
       {/if}
 
       {#if conversationId}
-        <ConversationPreview
-          {conversationId}
-          heading="Gespräch im Webgemeindezentrum"
-          testId="webgemeindezentrum-conversation"
-        />
+        {#key conversationId}
+          <ConversationPreview
+            {conversationId}
+            heading="Gespräch im Webgemeindezentrum"
+            testId="webgemeindezentrum-conversation"
+          />
+        {/key}
       {/if}
 
       {#if meetingNote}
