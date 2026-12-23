@@ -5,6 +5,7 @@
   import SiteMenu from "$lib/components/SiteMenu.svelte";
   import { backToPrevious, navigateSiteLink } from "$lib/stores/siteNavigation";
   import {
+    conversationHref,
     removeEmptyConversation,
     updateConversation,
     type NodeReference,
@@ -14,41 +15,56 @@
     createConversationMessage,
     getConversation,
     listConversationMessages,
+    listMessageChanges,
     NodeConversationApiError,
     tombstoneConversationMessage,
     updateConversationMessage,
+    type AspectCounts,
+    type ConversationAspect,
     type ConversationMessage,
     type PublicConversation,
   } from "$lib/api/nodeConversation";
-  import { dayKey, formatDay, formatTime } from "$lib/utils/conversationTime";
+  import { dayKey, formatDay } from "$lib/utils/conversationTime";
+  import {
+    applyMessageChanges,
+    hasAspect,
+    mergeMessages,
+  } from "$lib/utils/conversationMessages";
   import NodePicker from "./NodePicker.svelte";
+  import RoomComposer, { type Contribution } from "./RoomComposer.svelte";
+  import RoomMessage from "./RoomMessage.svelte";
 
   interface Props {
     conversationId: string;
+    /** A contribution that a link points to. */
+    messageId?: string | null;
   }
 
-  let { conversationId }: Props = $props();
+  let { conversationId, messageId = null }: Props = $props();
 
   const POLL_INTERVAL_MS = 5_000;
   // Contributions of one author within this span read as one passage.
   const PASSAGE_MS = 10 * 60_000;
+  const ASPECTS: [ConversationAspect, string][] = [
+    ["frage", "Fragen"],
+    ["quelle", "Quellen"],
+    ["einwand", "Einwände"],
+  ];
 
   let conversation = $state<PublicConversation | null>(null);
   let messages: ConversationMessage[] = $state([]);
   let olderCursor: string | null = $state(null);
-  let loadedOlder = false;
+  // Where the next question for changes continues; empty before the first page.
+  let changeCursor = "";
+  let aspect = $state<ConversationAspect | null>(null);
+  let aspects = $state<AspectCounts>({ frage: 0, quelle: 0, einwand: 0 });
   let loading = $state(true);
   let loadingOlder = $state(false);
   let missing = $state(false);
   let loadError = $state("");
-  let draft = $state("");
-  let operation = { key: "", content: "" };
-  let posting = $state(false);
+  let composer: RoomComposer | undefined = $state();
   let mutationError = $state("");
-  let editingId = $state("");
-  let editDraft = $state("");
   let busyId = $state("");
-  let actionsId = $state("");
   let removalCandidate = $state<ConversationMessage | null>(null);
   let removalDialog: HTMLDialogElement | undefined = $state();
   let removalSource: HTMLElement | null = null;
@@ -59,11 +75,11 @@
   let savingDetails = $state(false);
   let detailsNotice = $state("");
   let unseen = $state(false);
+  let openedLink = false;
   let pollTimer: ReturnType<typeof setTimeout> | undefined;
   let controller: AbortController | undefined;
   let generation = 0;
   let left = false;
-  let mutations = 0;
 
   let title = $derived(conversation?.title ?? "Gespräch");
   let archived = $derived(conversation?.lifecycle_state === "archived");
@@ -104,6 +120,10 @@
         day: sameDay ? "" : formatDay(message.created_at),
         continues:
           sameDay &&
+          !aspect &&
+          !message.purpose &&
+          !message.revised_at &&
+          !message.references.length &&
           !previous.deleted_at &&
           !message.deleted_at &&
           !!message.author_account_id &&
@@ -134,28 +154,6 @@
     unseen = false;
   }
 
-  function merge(incoming: ConversationMessage[]) {
-    const merged = new Map(messages.map((message) => [message.id, message]));
-    for (const message of incoming) {
-      const current = merged.get(message.id);
-      if (
-        !current ||
-        compareApiTimestamps(message.updated_at, current.updated_at) >= 0
-      )
-        merged.set(message.id, message);
-    }
-    messages = [...merged.values()].sort(
-      (left, right) =>
-        compareApiTimestamps(left.created_at, right.created_at) ||
-        left.id.localeCompare(right.id),
-    );
-  }
-
-  function mergeOwnChange(message: ConversationMessage) {
-    mutations += 1;
-    merge([message]);
-  }
-
   function describe(cause: unknown): string {
     if (cause instanceof NodeConversationApiError) {
       switch (cause.code) {
@@ -163,6 +161,10 @@
           return "Der Beitrag wurde inzwischen geändert. Dein Entwurf bleibt erhalten.";
         case "message_deleted":
           return "Der Beitrag wurde bereits entfernt.";
+        case "message_revision_limit":
+          return "Dieser Beitrag hat schon 100 Fassungen. Schreibe bitte einen neuen.";
+        case "reference_target_removed":
+          return "Der Beitrag, auf den du dich beziehst, wurde inzwischen entfernt. Ohne den Bezug kannst du weiter veröffentlichen.";
         case "invalid_message_content":
           return "Der Beitrag muss zwischen 1 und 4.000 Zeichen enthalten.";
         case "message_rate_limited":
@@ -177,39 +179,74 @@
     return "Das konnte nicht gespeichert werden. Dein Entwurf bleibt erhalten.";
   }
 
-  async function refresh(current: number, reloadConversation: boolean) {
+  async function loadLatest(request: AbortSignal) {
+    const page = await listConversationMessages(
+      conversationId,
+      null,
+      request,
+      aspect,
+    );
+    if (request.aborted) return;
+    messages = page.items;
+    olderCursor = page.page.next_cursor;
+    changeCursor = page.change_cursor;
+    aspects = page.aspects;
+    loading = false;
+    if (messageId && !openedLink) {
+      openedLink = true;
+      await jump(messageId);
+    } else await scrollToEnd();
+  }
+
+  async function loadChanges(request: AbortSignal) {
+    let more = true;
+    while (more) {
+      const changes = await listMessageChanges(
+        conversationId,
+        changeCursor,
+        request,
+      );
+      if (request.aborted) return;
+      const known = new Set(messages.map((message) => message.id));
+      const follow = nearEnd();
+      messages = applyMessageChanges(messages, changes.items, {
+        aspect,
+        complete: !olderCursor,
+      });
+      changeCursor = changes.next_since;
+      aspects = changes.aspects;
+      more = changes.has_more;
+      if (!messages.some((message) => !known.has(message.id))) continue;
+      if (follow) await scrollToEnd();
+      else unseen = true;
+    }
+  }
+
+  async function refresh(reloadConversation: boolean) {
+    if (left) return;
     controller?.abort();
-    const request = new AbortController();
-    controller = request;
-    const startedMutations = mutations;
-    const isCurrent = () => !request.signal.aborted && current === generation;
+    const { signal } = (controller = new AbortController());
     try {
       if (reloadConversation || !conversation) {
-        const loaded = await getConversation(conversationId, request.signal);
-        if (!isCurrent()) return;
+        const loaded = await getConversation(conversationId, signal);
+        if (signal.aborted) return;
         conversation = loaded;
       }
-      const page = await listConversationMessages(
-        conversationId,
-        null,
-        request.signal,
-      );
-      if (!isCurrent()) return;
+      if (!changeCursor) await loadLatest(signal);
+      else
+        await loadChanges(signal).catch((cause) => {
+          if (
+            !(cause instanceof NodeConversationApiError) ||
+            cause.code !== "change_cursor_expired"
+          )
+            throw cause;
+          return loadLatest(signal);
+        });
+      if (signal.aborted) return;
       loadError = "";
       missing = false;
-      // A list requested before an own change may already be outdated.
-      if (mutations !== startedMutations) return;
-      const first = loading;
-      const known = new Set(messages.map((message) => message.id));
-      const arrived = page.items.some((message) => !known.has(message.id));
-      const follow = first || (arrived && nearEnd());
-      merge(page.items);
-      if (!loadedOlder) olderCursor = page.page.next_cursor;
-      loading = false;
-      if (follow) await scrollToEnd();
-      else if (arrived) unseen = true;
     } catch (cause) {
-      if (!isCurrent()) return;
+      if (signal.aborted) return;
       if (cause instanceof NodeConversationApiError && cause.status === 404) {
         missing = true;
         conversation = null;
@@ -220,12 +257,12 @@
         console.error(cause);
       }
     } finally {
-      if (isCurrent()) loading = false;
+      if (!signal.aborted) loading = false;
     }
   }
 
   async function poll(current: number, reloadConversation: boolean) {
-    await refresh(current, reloadConversation);
+    await refresh(reloadConversation);
     if (current !== generation || missing) return;
     pollTimer = setTimeout(() => void poll(current, false), POLL_INTERVAL_MS);
   }
@@ -241,21 +278,44 @@
     if (document.visibilityState === "visible") void poll(generation, true);
   }
 
+  /** Narrows the room to one kind of contribution, or opens it fully again. */
+  async function show(next: ConversationAspect | null) {
+    if (aspect === next) return;
+    stopPolling();
+    aspect = next;
+    messages = [];
+    olderCursor = null;
+    changeCursor = "";
+    unseen = false;
+    loading = true;
+    const current = generation;
+    await refresh(false);
+    if (current === generation)
+      pollTimer = setTimeout(() => void poll(current, false), POLL_INTERVAL_MS);
+  }
+
+  async function fetchOlder(keepPosition = false) {
+    const requested = aspect;
+    const page = await listConversationMessages(
+      conversationId,
+      olderCursor,
+      undefined,
+      requested,
+    );
+    if (left || requested !== aspect) return;
+    const fromEnd = document.documentElement.scrollHeight - window.scrollY;
+    messages = mergeMessages(messages, page.items);
+    olderCursor = page.page.next_cursor;
+    if (!keepPosition) return;
+    await tick();
+    window.scrollTo({ top: document.documentElement.scrollHeight - fromEnd });
+  }
+
   async function loadOlder() {
     if (!olderCursor || loadingOlder) return;
     loadingOlder = true;
-    const startedMutations = mutations;
     try {
-      const page = await listConversationMessages(conversationId, olderCursor);
-      if (left || mutations !== startedMutations) return;
-      const fromEnd = document.documentElement.scrollHeight - window.scrollY;
-      merge(page.items);
-      olderCursor = page.page.next_cursor;
-      loadedOlder = true;
-      await tick();
-      window.scrollTo({
-        top: document.documentElement.scrollHeight - fromEnd,
-      });
+      await fetchOlder(true);
     } catch (cause) {
       loadError = "Ältere Beiträge können gerade nicht geladen werden.";
       console.error(cause);
@@ -264,26 +324,53 @@
     }
   }
 
-  async function submit() {
-    const content = draft.trim();
-    if (!content || posting) return;
-    posting = true;
+  async function jump(target: string) {
+    const isLoaded = () => messages.some((message) => message.id === target);
+    if (!isLoaded()) {
+      await show(null);
+      loadingOlder = true;
+      try {
+        while (!left && !isLoaded() && olderCursor) await fetchOlder();
+      } catch (cause) {
+        console.error(cause);
+      } finally {
+        loadingOlder = false;
+      }
+    }
+    await tick();
+    const entry = document.getElementById(`beitrag-${target}`);
+    entry?.scrollIntoView({ block: "center" });
+    entry?.focus({ preventScroll: true });
+  }
+
+  async function post(
+    { content, ...options }: Contribution,
+    key: string,
+  ): Promise<boolean> {
     mutationError = "";
-    // The same text keeps its key, so a retry never posts twice.
-    if (operation.content !== content)
-      operation = { key: crypto.randomUUID(), content };
     try {
-      mergeOwnChange(
-        await createConversationMessage(conversationId, content, operation.key),
+      const message = await createConversationMessage(
+        conversationId,
+        content,
+        key,
+        options,
       );
-      if (draft.trim() === content) draft = "";
-      operation = { key: "", content: "" };
+      if (aspect && !hasAspect(message, aspect)) await show(null);
+      messages = mergeMessages(messages, [message]);
       await scrollToEnd();
+      void refresh(false);
+      return true;
     } catch (cause) {
       mutationError = describe(cause);
-    } finally {
-      posting = false;
+      return false;
     }
+  }
+
+  function applyOwn(message: ConversationMessage) {
+    messages = applyMessageChanges(messages, [message], {
+      aspect,
+      complete: false,
+    });
   }
 
   async function change(
@@ -294,11 +381,12 @@
     busyId = message.id;
     mutationError = "";
     try {
-      mergeOwnChange(await run());
+      applyOwn(await run());
+      void refresh(false);
       return true;
     } catch (cause) {
       if (cause instanceof NodeConversationApiError && cause.current)
-        mergeOwnChange(cause.current);
+        applyOwn(cause.current);
       mutationError = describe(cause);
       return false;
     } finally {
@@ -306,31 +394,11 @@
     }
   }
 
-  async function beginEdit(message: ConversationMessage) {
-    editingId = message.id;
-    editDraft = message.content ?? "";
-    actionsId = "";
-    mutationError = "";
-    await tick();
-    document.getElementById(`edit-${message.id}`)?.focus();
-  }
-
-  async function saveEdit(message: ConversationMessage) {
-    const content = editDraft.trim();
-    if (!content) return;
-    const saved = await change(message, () =>
-      updateConversationMessage(
-        conversationId,
-        message.id,
-        content,
-        message.updated_at,
-      ),
-    );
-    if (saved) editingId = "";
-  }
-
-  async function askRemoval(message: ConversationMessage, event: MouseEvent) {
-    removalSource = event.currentTarget as HTMLElement;
+  async function askRemoval(
+    message: ConversationMessage,
+    source: HTMLElement,
+  ) {
+    removalSource = source;
     removalCandidate = message;
     await tick();
     removalDialog?.showModal();
@@ -346,14 +414,13 @@
     const message = removalCandidate;
     if (!message) return;
     removalDialog?.close();
-    const removed = await change(message, () =>
+    await change(message, () =>
       tombstoneConversationMessage(
         conversationId,
         message.id,
         message.updated_at,
       ),
     );
-    if (removed) actionsId = "";
   }
 
   function beginRename() {
@@ -415,20 +482,13 @@
     }
   }
 
-  async function copyLink() {
-    const link = `${location.origin}/gespraeche?id=${encodeURIComponent(conversationId)}`;
+  async function copyLink(target?: string): Promise<string> {
+    const link = `${location.origin}${conversationHref(conversationId, target)}`;
     try {
       await navigator.clipboard.writeText(link);
-      detailsNotice = "Link kopiert.";
+      return "Link kopiert.";
     } catch {
-      detailsNotice = link;
-    }
-  }
-
-  function composerKeydown(event: KeyboardEvent) {
-    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
-      event.preventDefault();
-      void submit();
+      return link;
     }
   }
 
@@ -544,7 +604,9 @@
                     : `${place.title} auf der Karte zeigen`}</a
                 >
               {/if}
-              <button type="button" onclick={copyLink}>Link kopieren</button>
+              <button type="button" onclick={() => void copyLink().then((text) => (detailsNotice = text))}
+                >Link kopieren</button
+              >
               {#if mayChangeRoom}
                 <button type="button" onclick={beginRename}
                   >Titel und Verbindung ändern</button
@@ -564,6 +626,25 @@
         </div>
       </section>
     {/if}
+    {#if aspect || ASPECTS.some(([key]) => aspects[key])}
+      <div class="aspects" role="group" aria-label="Ansicht des Gesprächs">
+        <button
+          type="button"
+          aria-pressed={!aspect}
+          onclick={() => void show(null)}>Alles</button
+        >
+        {#each ASPECTS as [key, label] (key)}
+          {#if aspects[key] || aspect === key}
+            <button
+              type="button"
+              aria-pressed={aspect === key}
+              onclick={() => void show(key)}
+              >{label} <span>{aspects[key]}</span></button
+            >
+          {/if}
+        {/each}
+      </div>
+    {/if}
   </div>
 
   <main class="stream">
@@ -580,6 +661,8 @@
         {#if loadError}<p class="error" role="alert">{loadError}</p>{/if}
         {#if loading}
           <p class="quiet" role="status">Gespräch wird geladen…</p>
+        {:else if messages.length === 0 && aspect}
+          <p class="quiet">Hier gibt es gerade nichts mehr.</p>
         {:else if messages.length === 0 && !loadError}
           <p class="quiet">
             Hier ist noch nichts geschrieben. Ein kurzer Gedanke genügt als
@@ -602,89 +685,39 @@
           aria-label="Gesprächsbeiträge"
         >
           {#each entries as { message, day, continues } (message.id)}
-            <li class:continues class:deleted={message.deleted_at !== null}>
-              {#if day}<p class="day">{day}</p>{/if}
-              <div class="meta" class:visually-hidden={continues}>
-                <strong>{message.author_title}</strong>
-                <time datetime={message.created_at}
-                  >{formatTime(message.created_at)}</time
-                >
-              </div>
-              {#if message.deleted_at}
-                <p class="tombstone">Beitrag entfernt.</p>
-              {:else if editingId === message.id}
-                <form
-                  class="edit"
-                  onsubmit={(event) => {
-                    event.preventDefault();
-                    void saveEdit(message);
-                  }}
-                >
-                  <label class="visually-hidden" for={`edit-${message.id}`}
-                    >Beitrag bearbeiten</label
-                  >
-                  <textarea
-                    class="wg-control"
-                    id={`edit-${message.id}`}
-                    maxlength="4000"
-                    rows="4"
-                    required
-                    bind:value={editDraft}
-                  ></textarea>
-                  <div class="wg-actions">
-                    <button
-                      type="button"
-                      class="wg-button wg-button--secondary"
-                      onclick={() => (editingId = "")}>Abbrechen</button
-                    >
-                    <button
-                      type="submit"
-                      class="wg-button wg-button--primary"
-                      disabled={busyId === message.id || !editDraft.trim()}
-                      >{busyId === message.id
-                        ? "Speichert…"
-                        : "Änderung speichern"}</button
-                    >
-                  </div>
-                </form>
-              {:else}
-                <div class="passage">
-                  <p class="content">{message.content}</p>
-                  {#if isOwn(message) || isAdmin}
-                    <button
-                      type="button"
-                      class="icon more"
-                      aria-label={`Aktionen für Beitrag von ${message.author_title}, ${formatTime(message.created_at)}`}
-                      aria-expanded={actionsId === message.id}
-                      onclick={() =>
-                        (actionsId =
-                          actionsId === message.id ? "" : message.id)}
-                    >
-                      <svg viewBox="0 0 24 24" aria-hidden="true"
-                        ><path d="M5 12h.01M12 12h.01M19 12h.01" /></svg
-                      >
-                    </button>
-                  {/if}
-                </div>
-                {#if actionsId === message.id}
-                  <div class="message-actions">
-                    {#if isOwn(message) && !archived}
-                      <button type="button" onclick={() => beginEdit(message)}
-                        >Bearbeiten</button
-                      >
-                    {/if}
-                    <button
-                      type="button"
-                      class="danger"
-                      disabled={busyId === message.id}
-                      onclick={(event) => void askRemoval(message, event)}
-                      >{busyId === message.id
-                        ? "Entfernt…"
-                        : "Entfernen"}</button
-                    >
-                  </div>
-                {/if}
-              {/if}
+            {#if day}<li class="day">{day}</li>{/if}
+            <li id={`beitrag-${message.id}`} tabindex="-1" class:continues>
+              <RoomMessage
+                {message}
+                {continues}
+                own={isOwn(message)}
+                mayWrite={!archived}
+                mayRemove={isOwn(message) || isAdmin}
+                signedIn={$authStore.authenticated}
+                busy={busyId === message.id}
+                onrefer={(kind) => void composer?.refer(kind, message)}
+                onjump={(target) => void jump(target)}
+                onsave={(content) =>
+                  change(message, () =>
+                    updateConversationMessage(
+                      conversationId,
+                      message.id,
+                      content,
+                      message.updated_at,
+                    ),
+                  )}
+                onmark={(purpose) =>
+                  change(message, () =>
+                    updateConversationMessage(
+                      conversationId,
+                      message.id,
+                      { purpose },
+                      message.updated_at,
+                    ),
+                  )}
+                onremove={(source) => void askRemoval(message, source)}
+                oncopylink={() => copyLink(message.id)}
+              />
             </li>
           {/each}
         </ol>
@@ -708,35 +741,7 @@
         {#if archived}
           <!-- Only the message above: an archive takes no contributions. -->
         {:else if $authStore.authenticated}
-          <form
-            onsubmit={(event) => {
-              event.preventDefault();
-              void submit();
-            }}
-          >
-            <label class="visually-hidden" for="room-draft">Neuer Beitrag</label
-            >
-            <textarea
-              id="room-draft"
-              maxlength="4000"
-              rows="1"
-              placeholder="Schreibe einen Beitrag…"
-              title="Mit Strg und Eingabetaste veröffentlichen"
-              required
-              bind:value={draft}
-              onkeydown={composerKeydown}
-            ></textarea>
-            <button
-              type="submit"
-              class="icon send"
-              aria-label="Beitrag veröffentlichen"
-              disabled={posting || !draft.trim()}
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true"
-                ><path d="M12 19V5M6 11l6-6 6 6" /></svg
-              >
-            </button>
-          </form>
+          <RoomComposer bind:this={composer} onpost={post} />
         {:else}
           <p class="join">
             <a href="/login">Melde dich an</a>, um mitzuschreiben.
@@ -754,8 +759,8 @@
   >
     <h2>Beitrag wirklich entfernen?</h2>
     <p>
-      Der Inhalt wird durch „Beitrag entfernt.“ ersetzt. Das lässt sich nicht
-      rückgängig machen.
+      Der Beitrag wird mit allen früheren Fassungen gelöscht. An seiner Stelle
+      steht dann „Beitrag entfernt.“ Das lässt sich nicht rückgängig machen.
     </p>
     <div class="wg-actions">
       <button
@@ -895,15 +900,13 @@
     margin: 0;
     line-height: 1.55;
   }
-  .detail-actions,
-  .message-actions {
+  .detail-actions {
     display: flex;
     flex-wrap: wrap;
     gap: 0 1.25rem;
     margin-top: 0.4rem;
   }
-  .detail-actions > *,
-  .message-actions button {
+  .detail-actions > * {
     display: inline-flex;
     align-items: center;
     min-height: 44px;
@@ -916,14 +919,41 @@
     text-decoration: none;
     cursor: pointer;
   }
-  .detail-actions > :hover,
-  .message-actions button:hover {
+  .detail-actions > :hover {
     text-decoration: underline;
   }
   .detail-actions .danger,
-  .message-actions .danger,
   .error {
     color: var(--danger);
+  }
+  .aspects {
+    display: flex;
+    justify-content: safe center;
+    gap: 0.25rem;
+    overflow-x: auto;
+    padding-inline: 0.6rem;
+    border-bottom: 1px solid var(--panel-border);
+    background: var(--panel-solid);
+  }
+  .aspects button {
+    flex: none;
+    min-height: 44px;
+    padding: 0 0.8rem;
+    border: 0;
+    border-bottom: 3px solid transparent;
+    background: transparent;
+    color: var(--muted);
+    font: inherit;
+    font-size: 0.92rem;
+    cursor: pointer;
+  }
+  .aspects button:hover,
+  .aspects [aria-pressed="true"] {
+    color: var(--text);
+  }
+  .aspects [aria-pressed="true"] {
+    border-bottom-color: var(--accent);
+    font-weight: 650;
   }
   .notice {
     color: var(--muted);
@@ -950,59 +980,22 @@
   li:first-child {
     margin-top: 0;
   }
+  /* The contribution someone jumped to. */
+  li:focus {
+    border-radius: 2px;
+    outline: 0;
+    background: var(--accent-soft);
+    box-shadow: 0 0 0 0.6rem var(--accent-soft);
+  }
   .day {
-    margin: 0 0 1.4rem;
+    margin-top: 2.2rem;
     color: var(--muted);
     font-size: 0.85rem;
     text-align: center;
   }
-  li:not(:first-child) .day {
-    margin-top: 2.2rem;
-  }
-  .meta {
-    display: flex;
-    align-items: baseline;
-    gap: 0.6rem;
-    margin-bottom: 0.2rem;
-    font-size: 0.92rem;
-  }
-  time,
-  .tombstone,
   .quiet,
   .join {
     color: var(--muted);
-  }
-  time {
-    font-size: 0.85rem;
-  }
-  .passage {
-    display: flex;
-    align-items: flex-start;
-    gap: 0.5rem;
-  }
-  .content {
-    flex: 1;
-    min-width: 0;
-    margin: 0;
-    font-size: 1.06rem;
-    line-height: 1.6;
-    white-space: pre-wrap;
-    overflow-wrap: anywhere;
-  }
-  .more {
-    margin-block: -0.55rem;
-    color: var(--muted);
-  }
-  .more svg {
-    stroke-width: 3;
-  }
-  .tombstone {
-    margin: 0;
-    font-style: italic;
-  }
-  .edit {
-    display: grid;
-    gap: 0.6rem;
   }
   .quiet {
     margin: 0;
@@ -1030,49 +1023,6 @@
     border-top: 1px solid var(--panel-border);
     background: var(--panel-solid);
   }
-  .composer form {
-    display: flex;
-    align-items: flex-end;
-    gap: 0.4rem;
-    padding: 0.25rem 0.25rem 0.25rem 1rem;
-    border: 1px solid var(--panel-border-strong);
-    border-radius: 24px;
-    background: var(--panel-solid);
-  }
-  .composer form:focus-within {
-    outline: 3px solid var(--accent);
-    outline-offset: 1px;
-  }
-  .composer textarea {
-    flex: 1;
-    min-width: 0;
-    min-height: 44px;
-    max-height: 38vh;
-    padding: 0.65rem 0;
-    border: 0;
-    outline: 0;
-    background: transparent;
-    color: var(--text);
-    font: inherit;
-    line-height: 1.45;
-    resize: none;
-    field-sizing: content;
-  }
-  .composer textarea::placeholder {
-    color: var(--muted);
-  }
-  .send {
-    background: var(--accent);
-    color: var(--bg);
-  }
-  .send:hover {
-    background: var(--accent);
-  }
-  .send:disabled {
-    background: var(--accent-soft);
-    color: var(--muted);
-    cursor: default;
-  }
   .composer .error {
     margin: 0 0 0.5rem;
   }
@@ -1089,7 +1039,7 @@
     width: auto;
     box-shadow: var(--shadow);
   }
-  :is(.icon, .heading, .detail-actions > *, .message-actions button, .room
+  :is(.icon, .heading, .detail-actions > *, .aspects button, .room
       a):focus-visible {
     outline: 3px solid var(--accent);
     outline-offset: 2px;
@@ -1118,28 +1068,9 @@
     background: var(--danger);
     color: white;
   }
-  .visually-hidden {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    margin: -1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
   @media (min-width: 720px) {
     .stream {
       padding-block: 2.5rem 3rem;
-    }
-    /* A quiet page: actions appear where the pointer or focus is. */
-    @media (hover: hover) {
-      .more {
-        opacity: 0;
-      }
-      li:is(:hover, :focus-within) .more,
-      .more[aria-expanded="true"] {
-        opacity: 1;
-      }
     }
   }
 </style>

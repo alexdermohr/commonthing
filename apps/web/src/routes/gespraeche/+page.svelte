@@ -20,7 +20,10 @@
 
 {#if conversationId}
   {#key conversationId}
-    <ConversationRoom {conversationId} />
+    <ConversationRoom
+      {conversationId}
+      messageId={page.url.searchParams.get("beitrag")}
+    />
   {/key}
 {:else}
   <SiteNavigation />

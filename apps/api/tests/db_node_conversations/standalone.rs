@@ -9,17 +9,17 @@ const UP: &str = include_str!("../../migrations/20261223000001_standalone_conver
 const DOWN: &str =
     include_str!("../../migrations/20261223000001_standalone_conversations.down.sql");
 
-struct Proof {
-    database: IsolatedTestDatabase,
-    pool: sqlx::PgPool,
-    app: Router,
-    author: String,
-    other: String,
-    admin: String,
-    guest: String,
+pub(super) struct Proof {
+    pub(super) database: IsolatedTestDatabase,
+    pub(super) pool: sqlx::PgPool,
+    pub(super) app: Router,
+    pub(super) author: String,
+    pub(super) other: String,
+    pub(super) admin: String,
+    pub(super) guest: String,
 }
 
-async fn proof() -> Proof {
+pub(super) async fn proof() -> Proof {
     let database = pool().await;
     let pool = database.app_pool();
     seed_account(&pool, AUTHOR_ID, "Autorin", "weber").await;
@@ -38,7 +38,7 @@ async fn proof() -> Proof {
     }
 }
 
-async fn seed_node(pool: &sqlx::PgPool, id: &str, title: &str, visibility: &str) {
+pub(super) async fn seed_node(pool: &sqlx::PgPool, id: &str, title: &str, visibility: &str) {
     sqlx::query(
         "INSERT INTO domain_nodes (id,kind,title,payload,search_visibility)
          VALUES ($1,'place',$2,$3::jsonb,$4)",
@@ -57,7 +57,7 @@ fn key(suffix: u32) -> String {
 }
 
 impl Proof {
-    async fn send(
+    pub(super) async fn send(
         &self,
         method: &str,
         path: &str,
@@ -82,7 +82,7 @@ impl Proof {
         .await
     }
 
-    async fn open(&self, cookie: &str, body: Value, suffix: u32) -> Value {
+    pub(super) async fn open(&self, cookie: &str, body: Value, suffix: u32) -> Value {
         let (status, created) = self
             .send(
                 "POST",
@@ -97,7 +97,7 @@ impl Proof {
         created
     }
 
-    async fn write(&self, cookie: &str, id: &str, content: &str, suffix: u32) -> Value {
+    pub(super) async fn write(&self, cookie: &str, id: &str, content: &str, suffix: u32) -> Value {
         let (status, message) = self
             .send(
                 "POST",
@@ -112,7 +112,7 @@ impl Proof {
         message
     }
 
-    async fn list(&self, cookie: Option<&str>, query: &str) -> Value {
+    pub(super) async fn list(&self, cookie: Option<&str>, query: &str) -> Value {
         let (status, page) = self
             .send(
                 "GET",
@@ -137,7 +137,7 @@ fn ids(page: &Value) -> Vec<&str> {
         .collect()
 }
 
-fn text<'a>(value: &'a Value, field: &str) -> &'a str {
+pub(super) fn text<'a>(value: &'a Value, field: &str) -> &'a str {
     value[field].as_str().unwrap_or_else(|| panic!("{field}"))
 }
 

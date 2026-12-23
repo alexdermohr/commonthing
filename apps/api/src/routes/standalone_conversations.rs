@@ -25,11 +25,12 @@ use crate::{
 use super::{
     conversations::{
         account_id, begin_consistent_conversation_read, conversation_from_row, database_error,
-        idempotency_conflict, load_conversation, message_request_fingerprint,
-        parse_conversation_id, parse_idempotency_key, request_fingerprint,
-        require_conversation_read_access, require_pool, reserve_conversation_pool_capacity,
-        timestamp, validate_author_title, validate_content, ConversationApiError, ConversationRow,
-        ConversationView, CONVERSATION_COLUMNS, CONVERSATION_JOINS,
+        distinguish_null, idempotency_conflict, json_body, load_conversation,
+        message_request_fingerprint, parse_conversation_id, parse_idempotency_key,
+        request_fingerprint, require_conversation_read_access, require_pool,
+        reserve_conversation_pool_capacity, timestamp, validate_author_title, validate_content,
+        ConversationApiError, ConversationRow, ConversationView, CONVERSATION_COLUMNS,
+        CONVERSATION_JOINS,
     },
     nodes::reader_account_id,
     query::{decode_cursor, encode_cursor},
@@ -122,16 +123,6 @@ fn invalid_cursor() -> ConversationApiError {
         "invalid_cursor",
         "cursor is malformed or does not belong to this list",
     )
-}
-
-fn json_body<T>(payload: Result<Json<T>, JsonRejection>) -> Result<T, ConversationApiError> {
-    payload.map(|Json(value)| value).map_err(|error| {
-        tracing::debug!(%error, "rejected conversation request body");
-        invalid_request(
-            "invalid_request_body",
-            "the request body must be JSON with exactly the documented fields",
-        )
-    })
 }
 
 fn validate_title(title: &str) -> Result<String, ConversationApiError> {
@@ -519,13 +510,6 @@ pub async fn create_conversation(
         "Standalone conversation created"
     );
     Ok((StatusCode::CREATED, Json(view)))
-}
-
-fn distinguish_null<'de, D>(deserializer: D) -> Result<Option<Option<String>>, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    Option::<String>::deserialize(deserializer).map(Some)
 }
 
 #[derive(Debug, Deserialize)]

@@ -36,6 +36,49 @@
     },
     "content": {
       "type": ["string", "null"]
+    },
+    "revision": {
+      "description": "Number of the current text. It starts at 1 and grows only when the text changes.",
+      "type": "integer",
+      "minimum": 1
+    },
+    "revised_at": {
+      "description": "When the current text replaced an earlier one; null while the first text stands.",
+      "type": ["string", "null"],
+      "format": "date-time"
+    },
+    "purpose": {
+      "description": "Optional mark chosen by the author.",
+      "enum": ["frage", "quelle", null]
+    },
+    "removed_by": {
+      "description": "Who removed the message; null while it stands and for removals from before this was recorded.",
+      "enum": ["author", "administration", null]
+    },
+    "references": {
+      "description": "Optional references to a concrete version of other messages in the same conversation.",
+      "type": "array",
+      "maxItems": 5,
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": { "enum": ["verweist_auf", "wendet_ein_gegen"] },
+          "message_id": { "type": "string", "format": "uuid" },
+          "revision": { "type": "integer", "minimum": 1 },
+          "state": {
+            "description": "Whether the referenced version is still the current one, was changed since, or the message was removed.",
+            "enum": ["current", "changed", "removed"]
+          },
+          "author_title": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "excerpt": {
+            "description": "Beginning of the referenced version; null when that text is not kept.",
+            "type": ["string", "null"],
+            "maxLength": 160
+          }
+        },
+        "required": ["kind", "message_id", "revision", "state", "author_title", "excerpt"],
+        "additionalProperties": false
+      }
     }
   },
   "required": [
@@ -46,7 +89,12 @@
     "created_at",
     "updated_at",
     "deleted_at",
-    "content"
+    "content",
+    "revision",
+    "revised_at",
+    "purpose",
+    "removed_by",
+    "references"
   ],
   "additionalProperties": false,
   "allOf": [
@@ -57,11 +105,16 @@
       },
       "then": {
         "properties": {
-          "content": { "type": "string", "minLength": 1, "maxLength": 4000 }
+          "content": { "type": "string", "minLength": 1, "maxLength": 4000 },
+          "removed_by": { "type": "null" }
         }
       },
       "else": {
-        "properties": { "content": { "type": "null" } }
+        "properties": {
+          "content": { "type": "null" },
+          "purpose": { "type": "null" },
+          "references": { "maxItems": 0 }
+        }
       }
     }
   ]
