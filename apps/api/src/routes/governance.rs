@@ -11,15 +11,13 @@
 //! und idempotent finalisiert (zusätzlich läuft der Sweeper in `lib.rs`).
 
 use axum::{
-    extract::{Path, State},
+    extract::{Path, Query, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     Extension, Json,
 };
 use chrono::{DateTime, Utc};
-#[cfg(feature = "integration-testing")]
-use serde::Deserialize;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::{PgPool, Postgres, Transaction};
 use std::{env, sync::OnceLock};
@@ -29,8 +27,10 @@ use tokio::{
 };
 
 use super::conversations::{
-    parse_idempotency_key, post_message, ConversationApiError, CreateMessageRequest,
+    parse_conversation_id, parse_idempotency_key, post_message, require_conversation_read_access,
+    ConversationApiError, CreateMessageRequest,
 };
+use super::proposal_sources::{load_source, parse_source, ProposalSourceView};
 use super::webgemeindezentren::{
     ensure_webgemeindezentrum_activity_faden, repair_webgemeindezentrum_activity_faden,
 };
@@ -493,6 +493,9 @@ pub struct ProposalDetailView {
     pub vetoes: Vec<Veto>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub own_vote: Option<String>,
+    /// Das Gespräch, aus dem der Antrag entstanden ist, soweit lesbar.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<ProposalSourceView>,
 }
 
 #[cfg(feature = "integration-testing")]
@@ -537,14 +540,32 @@ pub async fn governance_testing_advance_proposal(
     Ok(committed_proposal_response(pool, after, StatusCode::OK, payload.now).await)
 }
 
+#[derive(Debug, Deserialize)]
+pub struct ProposalListQuery {
+    /// Nur Anträge, die aus diesem Gespräch entstanden sind.
+    source_conversation_id: Option<String>,
+}
+
 /// GET /proposals — öffentliche Liste, neueste zuerst.
 pub async fn list_proposals(
     State(state): State<ApiState>,
     Extension(auth): Extension<AuthContext>,
+    Query(query): Query<ProposalListQuery>,
 ) -> Result<Response, ApiError> {
     let pool = require_pool(&state)?;
+    let source_conversation_id = query
+        .source_conversation_id
+        .as_deref()
+        .map(parse_conversation_id)
+        .transpose()
+        .map_err(ConversationApiError::into_plain)?;
     finalize_due(&state, pool).await?;
-    let (_slot, visibility_tx) = begin_proposal_privacy_fence(pool).await?;
+    let (_slot, mut visibility_tx) = begin_proposal_privacy_fence(pool).await?;
+    if let Some(conversation_id) = &source_conversation_id {
+        require_conversation_read_access(&mut visibility_tx, conversation_id, &auth)
+            .await
+            .map_err(ConversationApiError::into_plain)?;
+    }
 
     let now = Utc::now();
     let viewer_account_id = if auth.authenticated {
@@ -552,9 +573,13 @@ pub async fn list_proposals(
     } else {
         None
     };
-    let proposals = governance::list_proposals_for_viewer(pool, viewer_account_id)
-        .await
-        .map_err(internal_error("list_proposals_for_viewer"))?;
+    let proposals = governance::list_proposals_for_viewer(
+        pool,
+        viewer_account_id,
+        source_conversation_id.as_deref(),
+    )
+    .await
+    .map_err(internal_error("list_proposals_for_viewer"))?;
     let response = private_no_store_json(
         proposals
             .into_iter()
@@ -573,7 +598,7 @@ pub async fn get_proposal(
 ) -> Result<Response, ApiError> {
     let pool = require_pool(&state)?;
     finalize_due(&state, pool).await?;
-    let (_slot, visibility_tx) = begin_proposal_privacy_fence(pool).await?;
+    let (_slot, mut visibility_tx) = begin_proposal_privacy_fence(pool).await?;
 
     let proposal = governance::get_proposal(pool, &id)
         .await
@@ -590,11 +615,15 @@ pub async fn get_proposal(
             .map_err(internal_error("get_own_vote"))?,
         _ => None,
     };
+    let source = load_source(&mut visibility_tx, &id, &auth)
+        .await
+        .map_err(ConversationApiError::into_plain)?;
 
     let response = private_no_store_json(ProposalDetailView {
         proposal: proposal_view(proposal, Utc::now()),
         vetoes,
         own_vote,
+        source,
     });
     finish_proposal_privacy_fence(visibility_tx, response).await
 }
@@ -664,6 +693,7 @@ pub async fn create_proposal(
             "summary",
             "webgemeindezentrum_id",
             "target_node_id",
+            "source",
         ],
         _ => return Err(bad_request("kind must be one of: weberantrag, sachantrag")),
     };
@@ -682,16 +712,19 @@ pub async fn create_proposal(
     let title = optional_trimmed_text(object.get("title"), "title", PROPOSAL_TITLE_MAX_CHARS)?;
     let target_node_id =
         optional_trimmed_text(object.get("target_node_id"), "target_node_id", 200)?;
-    let idempotency = proposal_idempotency(
-        &headers,
-        &serde_json::json!({
-            "kind": kind,
-            "title": title,
-            "summary": summary,
-            "webgemeindezentrum_id": webgemeindezentrum_id,
-            "target_node_id": target_node_id,
-        }),
-    )?;
+    let source = parse_source(object.get("source")).map_err(ConversationApiError::into_plain)?;
+    let mut normalized_request = serde_json::json!({
+        "kind": kind,
+        "title": title,
+        "summary": summary,
+        "webgemeindezentrum_id": webgemeindezentrum_id,
+        "target_node_id": target_node_id,
+    });
+    // Requests without a source keep the fingerprint they always had.
+    if let Some(source) = &source {
+        normalized_request["source"] = serde_json::json!(source);
+    }
+    let idempotency = proposal_idempotency(&headers, &normalized_request)?;
     // Resolve a replay before the role checks: an accepted applicant is no
     // longer a guest, yet the lost answer of the first request still counts.
     match governance::reject_replayed_proposal(pool, &account_id, idempotency.as_ref()).await {
@@ -742,6 +775,7 @@ pub async fn create_proposal(
                 summary.as_deref(),
                 webgemeindezentrum_id.as_deref(),
                 target_node_id.as_deref(),
+                source.as_ref(),
                 Utc::now(),
                 idempotency.as_ref(),
             )
@@ -775,6 +809,14 @@ pub async fn create_proposal(
         CreateProposalError::TargetNodeNotFound => (
             StatusCode::NOT_FOUND,
             "the target node does not exist".to_string(),
+        ),
+        CreateProposalError::SourceNotFound => (
+            StatusCode::NOT_FOUND,
+            "the source conversation does not exist or is not public".to_string(),
+        ),
+        CreateProposalError::SourceReferenceUnavailable => (
+            StatusCode::CONFLICT,
+            "a referenced contribution or version is missing or was removed".to_string(),
         ),
         CreateProposalError::Database(error) => internal_error("create_proposal")(error),
     })?;

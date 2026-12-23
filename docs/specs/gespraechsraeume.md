@@ -172,6 +172,15 @@ Veröffentlichen nicht mehr geändert.
 `aspect=frage|quelle|einwand` filtert die Beiträge. Die Anzahl je Bereich steht
 in `aspects`. Die Oberfläche zeigt einen Bereich erst, wenn es dort etwas gibt.
 
+## Vom Gespräch zum Antrag
+
+Wer Sachanträge stellen darf, kann aus jedem Beitrag oder aus dem ganzen
+Gespräch einen stellen. Der Dialog verlangt nur einen Titel. Er nennt den
+aufgegriffenen Beitrag und schlägt die Einwände gegen ihn vor, die sich einzeln
+abwählen lassen. Danach gilt das gewöhnliche Verfahren aus
+`docs/specs/governance-antraege.md`. Der Raum zeigt „Anträge“, sobald es welche
+gibt, und der Antrag führt zurück zu den genannten Stellen.
+
 ## Änderungen abfragen
 
 `GET /conversations/{id}/changes?since=…` liefert den heutigen Stand aller

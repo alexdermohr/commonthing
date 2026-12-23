@@ -108,6 +108,40 @@ describe("governance API", () => {
     });
   });
 
+  it("names the source conversation and carries the key of the operation", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ id: "s2" }), {
+        status: 201,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const source = {
+      conversation_id: "room",
+      references: [{ message_id: "m1", revision: 2 }],
+    };
+
+    await createSachProposal(
+      "Öffnen",
+      undefined,
+      undefined,
+      undefined,
+      source,
+      "operation-a",
+    );
+
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(init.headers).toEqual({
+      "Content-Type": "application/json",
+      "Idempotency-Key": "operation-a",
+    });
+    expect(JSON.parse(String(init.body))).toEqual({
+      kind: "sachantrag",
+      title: "Öffnen",
+      source,
+    });
+  });
+
   it("withdraws the exact proposal without turning withdrawal into deletion", async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       new Response(

@@ -273,6 +273,13 @@ Nur lesbare Belegkopie der Antragsbeiträge aus der Zeit vor der Umschaltung auf
 übernommener Beitrag entfernt, verschwindet auch seine Kopie. Eine spätere eigene
 Migration löscht die Tabelle.
 
+### `governance_proposal_references`
+
+`governance_proposals.source_conversation_id` nennt freiwillig das Gespräch, aus
+dem ein Sachantrag entstanden ist. `governance_proposal_references` nennt daraus
+Beiträge mit ihrer gelesenen Fassung. Beide speichern keinen Text. Die
+Rückmigration bricht ab, sobald es solche Verweise gibt.
+
 ### `domain_conversation_change_counters`
 
 Je Gespräch eine Zeile mit der letzten `change_position`. Sie liegt außerhalb

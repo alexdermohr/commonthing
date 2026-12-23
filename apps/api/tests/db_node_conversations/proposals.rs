@@ -1,7 +1,7 @@
 //! Proposal conversations use the canonical model: the move of existing
 //! contributions, one set of write rules, and the end of a proposal.
 
-use super::standalone::{proof, text, Proof};
+use super::standalone::{proof, seed_node, text, Proof};
 use super::*;
 use serde_json::{json, Value};
 use sqlx::Executor;
@@ -412,4 +412,218 @@ async fn proposal_message_locks_author_account_before_proposal() {
 
 async fn json_response_owned(app: Router, request: Request<body::Body>) -> (StatusCode, Value) {
     json_response(&app, request).await
+}
+
+const SOURCE_DOWN: &str = include_str!("../../migrations/20261223000004_proposal_sources.down.sql");
+
+impl Proof {
+    /// The error of this older route is plain text; only the status is stable.
+    async fn propose_status(&self, cookie: &str, body: Value) -> StatusCode {
+        self.app
+            .clone()
+            .oneshot(request(
+                "POST",
+                "/proposals",
+                Some(cookie),
+                Some(&body.to_string()),
+                None,
+                None,
+            ))
+            .await
+            .expect("response")
+            .status()
+    }
+
+    async fn read_json(&self, cookie: Option<&str>, path: &str) -> Value {
+        let (status, body) = self.send("GET", path, cookie, None, None, None).await;
+        assert_eq!(status, StatusCode::OK, "{body}");
+        body
+    }
+}
+
+#[tokio::test]
+#[serial]
+#[ignore = "requires direct PostgreSQL"]
+async fn a_proposal_names_the_read_versions_and_follows_change_and_removal() {
+    let proof = proof().await;
+    let room = proof
+        .open(&proof.guest, json!({ "title": "Öffnungszeiten" }), 900)
+        .await;
+    let room = text(&room, "id");
+    let idea = proof.write(&proof.author, room, "Sonntags öffnen", 1).await;
+    let (_, objection) = proof
+        .send(
+            "POST",
+            &format!("/conversations/{room}/messages"),
+            Some(&proof.other),
+            Some(json!({ "content": "Sonntags fehlen Leute", "references": [
+                { "kind": "wendet_ein_gegen", "message_id": idea["id"], "revision": 1 }] })),
+            Some(2),
+            None,
+        )
+        .await;
+    let (_, edited) = proof
+        .change(
+            "PATCH",
+            &proof.author,
+            &idea,
+            Some(json!({ "content": "Samstags öffnen" })),
+        )
+        .await;
+
+    let named = |references: Value| {
+        json!({ "kind": "sachantrag", "title": "Sonntags öffnen",
+                "source": { "conversation_id": room, "references": references } })
+    };
+    let body = named(json!([
+        { "message_id": idea["id"], "revision": 1 },
+        { "message_id": objection["id"], "revision": 1 }
+    ]));
+    let (status, proposal) = proof
+        .send(
+            "POST",
+            "/proposals",
+            Some(&proof.author),
+            Some(body),
+            Some(7),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{proposal}");
+    // The same request in another order is still the same request.
+    let reordered = named(json!([
+        { "message_id": objection["id"], "revision": 1 },
+        { "message_id": idea["id"], "revision": 1 }
+    ]));
+    let (status, replay) = proof
+        .send(
+            "POST",
+            "/proposals",
+            Some(&proof.author),
+            Some(reordered),
+            Some(7),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::OK, "{replay}");
+    assert_eq!(replay["id"], proposal["id"]);
+
+    let path = format!("/proposals/{}", text(&proposal, "id"));
+    let source = proof.read_json(None, &path).await["source"].clone();
+    assert_eq!(source["conversation_id"], room);
+    assert_eq!(source["conversation_title"], "Öffnungszeiten");
+    assert_eq!(
+        source["references"],
+        json!([
+            { "message_id": idea["id"], "revision": 1, "state": "changed", "objection": false,
+              "author_title": idea["author_title"], "excerpt": "Sonntags öffnen" },
+            { "message_id": objection["id"], "revision": 1, "state": "current", "objection": true,
+              "author_title": objection["author_title"], "excerpt": "Sonntags fehlen Leute" }
+        ])
+    );
+
+    // The conversation leads to its proposals and to no others.
+    assert_eq!(
+        proof
+            .propose_status(
+                &proof.author,
+                json!({ "kind": "sachantrag", "title": "Anderes" })
+            )
+            .await,
+        StatusCode::CREATED
+    );
+    let listed = proof
+        .read_json(None, &format!("/proposals?source_conversation_id={room}"))
+        .await;
+    assert_eq!(listed.as_array().expect("list").len(), 1);
+    assert_eq!(listed[0]["id"], proposal["id"]);
+    assert_eq!(
+        proof
+            .read_json(None, "/proposals")
+            .await
+            .as_array()
+            .expect("all")
+            .len(),
+        2
+    );
+
+    let (status, _) = proof.change("DELETE", &proof.author, &edited, None).await;
+    assert_eq!(status, StatusCode::OK);
+    let source = proof.read_json(None, &path).await["source"].clone();
+    assert_eq!(source["references"][0]["state"], "removed");
+    assert_eq!(source["references"][0]["excerpt"], Value::Null);
+
+    // Removed, unknown and never written versions cannot be named.
+    for (message, revision, expected) in [
+        (&idea["id"], 1, StatusCode::CONFLICT),
+        (&objection["id"], 2, StatusCode::CONFLICT),
+        (&objection["id"], 0, StatusCode::BAD_REQUEST),
+        (&json!(PROPOSAL_ID), 1, StatusCode::CONFLICT),
+    ] {
+        let body = named(json!([{ "message_id": message, "revision": revision }]));
+        assert_eq!(proof.propose_status(&proof.author, body).await, expected);
+    }
+    assert_eq!(
+        proof.propose_status(&proof.guest, named(json!([]))).await,
+        StatusCode::FORBIDDEN,
+        "naming a source grants no right to propose"
+    );
+    assert_eq!(
+        count(&proof.pool, "SELECT count(*) FROM governance_proposals").await,
+        2
+    );
+    run(&proof.pool, SOURCE_DOWN)
+        .await
+        .expect_err("a named source must not be dropped silently");
+    proof.database.cleanup().await;
+}
+
+#[tokio::test]
+#[serial]
+#[ignore = "requires direct PostgreSQL"]
+async fn a_source_must_be_public_and_later_follows_the_readers_rights() {
+    let proof = proof().await;
+    seed_node(&proof.pool, "werkstatt", "Fahrradwerkstatt", "public").await;
+    let room = proof.read_json(None, "/nodes/werkstatt/conversation").await;
+    let room = text(&room, "id");
+    let body = json!({ "kind": "sachantrag", "title": "Werkzeug kaufen",
+                       "source": { "conversation_id": room } });
+    let (status, proposal) = proof
+        .send(
+            "POST",
+            "/proposals",
+            Some(&proof.author),
+            Some(body.clone()),
+            Some(1),
+            None,
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{proposal}");
+    let path = format!("/proposals/{}", text(&proposal, "id"));
+    let listing = format!("/proposals?source_conversation_id={room}");
+    assert_eq!(
+        proof.read_json(None, &path).await["source"]["conversation_id"],
+        room
+    );
+
+    sqlx::query("UPDATE domain_nodes SET search_visibility = 'private' WHERE id = 'werkstatt'")
+        .execute(&proof.pool)
+        .await
+        .expect("make node private");
+    // The decision stays public, the link to the private place does not.
+    let detail = proof.read_json(Some(&proof.other), &path).await;
+    assert_eq!(detail["title"], "Werkzeug kaufen");
+    assert!(detail.get("source").is_none(), "{detail}");
+    let hidden = proof
+        .app
+        .clone()
+        .oneshot(request("GET", &listing, None, None, None, None))
+        .await
+        .expect("response");
+    assert_eq!(hidden.status(), StatusCode::NOT_FOUND);
+    assert_eq!(
+        proof.propose_status(&proof.author, body).await,
+        StatusCode::NOT_FOUND
+    );
+    proof.database.cleanup().await;
 }

@@ -11,6 +11,7 @@
     proposalStatusLabel,
     type Proposal,
   } from "$lib/api/governance";
+  import { repeatableKeys } from "$lib/utils/operationKey";
 
   interface Props {
     centerId: string;
@@ -33,6 +34,7 @@
   let sachTitle = $state("");
   let sachSummary = $state("");
   let submitting = $state(false);
+  const { keyFor, forget } = repeatableKeys();
   let submitError = $state("");
   let mounted = $state(false);
   let loadedCenterId = $state("");
@@ -127,7 +129,11 @@
         sachTitle,
         sachSummary,
         centerId,
+        undefined,
+        undefined,
+        keyFor([sachTitle.trim(), sachSummary.trim(), centerId]),
       );
+      forget();
       proposals = [
         proposal,
         ...proposals.filter((item) => item.id !== proposal.id),

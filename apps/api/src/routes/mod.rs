@@ -14,6 +14,7 @@ pub mod meta;
 pub mod node_audience;
 pub mod nodes;
 pub mod personal_events;
+mod proposal_sources;
 mod query;
 pub mod search;
 pub mod standalone_conversations;

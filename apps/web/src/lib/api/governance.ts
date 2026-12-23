@@ -61,8 +61,32 @@ export interface Veto {
   created_at: string;
 }
 
+/** A contribution as the proposal names it, read under today's rights. */
+export interface ProposalSourceReference {
+  message_id: string;
+  revision: number;
+  state: "current" | "changed" | "removed";
+  /** The contribution objects to another one. */
+  objection: boolean;
+  author_title: string;
+  excerpt: string | null;
+}
+
+/** The conversation a proposal came from. */
+export interface ProposalSource {
+  conversation_id: string;
+  conversation_title: string | null;
+  references: ProposalSourceReference[];
+}
+
+export interface ProposalSourceInput {
+  conversation_id: string;
+  references: Pick<ProposalSourceReference, "message_id" | "revision">[];
+}
+
 export interface ProposalDetail extends Proposal {
   vetoes: Veto[];
+  source?: ProposalSource;
 }
 
 export class GovernanceApiError extends Error {
@@ -91,8 +115,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return response.json() as Promise<T>;
 }
 
-export function listProposals(signal?: AbortSignal): Promise<Proposal[]> {
-  return request<Proposal[]>("/api/proposals", { signal });
+/** All proposals, or only those that came from one conversation. */
+export function listProposals(
+  signal?: AbortSignal,
+  sourceConversationId?: string,
+): Promise<Proposal[]> {
+  const query = sourceConversationId
+    ? `?source_conversation_id=${encodeURIComponent(sourceConversationId)}`
+    : "";
+  return request<Proposal[]>(`/api/proposals${query}`, { signal });
 }
 
 export function getProposal(id: string): Promise<ProposalDetail> {
@@ -122,9 +153,14 @@ export async function createSachProposal(
   summary?: string,
   webgemeindezentrumId?: string,
   targetNodeId?: string,
+  source?: ProposalSourceInput,
+  idempotencyKey?: string,
 ): Promise<Proposal> {
   const proposal = await request<Proposal>("/api/proposals", {
     method: "POST",
+    ...(idempotencyKey
+      ? { headers: { "Idempotency-Key": idempotencyKey } }
+      : {}),
     body: JSON.stringify({
       kind: "sachantrag",
       title: title.trim(),
@@ -133,6 +169,7 @@ export async function createSachProposal(
         ? { webgemeindezentrum_id: webgemeindezentrumId }
         : {}),
       ...(targetNodeId ? { target_node_id: targetNodeId } : {}),
+      ...(source ? { source } : {}),
     }),
   });
   invalidateAccountAttention();

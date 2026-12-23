@@ -197,6 +197,20 @@ pub struct ProposalIdempotency {
     pub fingerprint: String,
 }
 
+/// Das Gespräch, aus dem ein Sachantrag entstanden ist, und die Beiträge, auf
+/// die er sich in einer bestimmten Fassung bezieht.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ProposalSource {
+    pub conversation_id: String,
+    pub references: Vec<ProposalSourceReference>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ProposalSourceReference {
+    pub message_id: String,
+    pub revision: i32,
+}
+
 /// Schlägt mit [`CreateProposalError::AlreadyCreated`] fehl, wenn der Account
 /// diesen Schlüssel schon für denselben Antrag verwendet hat.
 pub async fn reject_replayed_proposal<'e, E>(
@@ -242,6 +256,11 @@ pub enum CreateProposalError {
     CenterUnavailable,
     #[error("the target node does not exist")]
     TargetNodeNotFound,
+    /// Der Antrag ist öffentlich, sein Ursprung muss es daher auch sein.
+    #[error("the source conversation does not exist or is not public")]
+    SourceNotFound,
+    #[error("a referenced contribution or version is missing or was removed")]
+    SourceReferenceUnavailable,
     /// Derselbe Idempotency-Key gehört bereits zu diesem Antrag.
     #[error("the proposal {0} was already created by this request")]
     AlreadyCreated(String),
@@ -550,6 +569,7 @@ pub async fn create_sach_proposal(
         summary,
         None,
         target_node_id,
+        None,
         now,
         None,
     )
@@ -567,6 +587,7 @@ pub async fn create_sach_proposal_at_center(
     summary: Option<&str>,
     requested_center_id: Option<&str>,
     target_node_id: Option<&str>,
+    source: Option<&ProposalSource>,
     now: DateTime<Utc>,
     idempotency: Option<&ProposalIdempotency>,
 ) -> Result<ProposalWithCounts, CreateProposalError> {
@@ -621,13 +642,17 @@ pub async fn create_sach_proposal_at_center(
         None
     };
 
+    if let Some(source) = source {
+        require_public_source(&mut tx, &source.conversation_id).await?;
+    }
+
     let conversation_id: String = sqlx::query_scalar(
         "INSERT INTO governance_proposals \
              (id, kind, webgemeindezentrum_id, title, target_node_id, target_node_title, \
               applicant_account_id, applicant_title, summary, status, created_at, consent_until, \
-              create_idempotency_key, create_request_fingerprint) \
+              create_idempotency_key, create_request_fingerprint, source_conversation_id) \
          VALUES ($1::uuid, 'sachantrag', $2, $3, $4, $5, $6, $7, $8, 'consent', $9, $10, \
-                 $11::uuid, $12) \
+                 $11::uuid, $12, $13::uuid) \
          RETURNING weltgewebe_governance_proposal_conversation_id(id)::text",
     )
     .bind(&id)
@@ -642,9 +667,13 @@ pub async fn create_sach_proposal_at_center(
     .bind(consent_until)
     .bind(idempotency.map(|idempotency| &idempotency.key))
     .bind(idempotency.map(|idempotency| &idempotency.fingerprint))
+    .bind(source.map(|source| &source.conversation_id))
     .fetch_one(&mut *tx)
     .await
     .map_err(CreateProposalError::Database)?;
+    if let Some(source) = source {
+        insert_source_references(&mut tx, &id, source).await?;
+    }
     tx.commit().await.map_err(CreateProposalError::Database)?;
 
     Ok(ProposalWithCounts {
@@ -674,6 +703,71 @@ pub async fn create_sach_proposal_at_center(
         no_votes: 0,
         abstain_votes: 0,
     })
+}
+
+/// Wie beim Zielknoten zählt allein, was alle lesen dürfen. Spätere Änderungen
+/// der Sichtbarkeit berücksichtigt jede Leseabfrage selbst.
+async fn require_public_source(
+    tx: &mut Transaction<'_, Postgres>,
+    conversation_id: &str,
+) -> Result<(), CreateProposalError> {
+    let public: bool = sqlx::query_scalar(
+        "SELECT EXISTS ( \
+             SELECT 1 FROM domain_conversations AS conversation \
+             LEFT JOIN domain_nodes AS node ON node.id = conversation.node_id \
+             WHERE conversation.id = $1::uuid \
+               AND conversation.deleted_at IS NULL \
+               AND conversation.visibility = 'public' \
+               AND (conversation.conversation_type <> 'node' \
+                    OR node.search_visibility = 'public' \
+                    OR (conversation.node_id IS NULL \
+                        AND conversation.archived_node_visibility = 'public')))",
+    )
+    .bind(conversation_id)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(CreateProposalError::Database)?;
+    if public {
+        Ok(())
+    } else {
+        Err(CreateProposalError::SourceNotFound)
+    }
+}
+
+async fn insert_source_references(
+    tx: &mut Transaction<'_, Postgres>,
+    proposal_id: &str,
+    source: &ProposalSource,
+) -> Result<(), CreateProposalError> {
+    let (message_ids, revisions): (Vec<&str>, Vec<i32>) = source
+        .references
+        .iter()
+        .map(|reference| (reference.message_id.as_str(), reference.revision))
+        .unzip();
+    let inserted = sqlx::query(
+        "INSERT INTO governance_proposal_references \
+             (proposal_id, target_message_id, target_revision) \
+         SELECT $1::uuid, target.id, named.revision \
+         FROM unnest($2::text[], $3::int[]) AS named (message_id, revision) \
+         JOIN domain_messages AS target ON target.id = named.message_id::uuid \
+         WHERE target.conversation_id = $4::uuid AND target.deleted_at IS NULL \
+           AND (target.revision = named.revision OR EXISTS ( \
+                SELECT 1 FROM domain_message_revisions AS earlier \
+                WHERE earlier.message_id = target.id AND earlier.revision = named.revision))",
+    )
+    .bind(proposal_id)
+    .bind(&message_ids)
+    .bind(&revisions)
+    .bind(&source.conversation_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(CreateProposalError::Database)?
+    .rows_affected();
+    if inserted == source.references.len() as u64 {
+        Ok(())
+    } else {
+        Err(CreateProposalError::SourceReferenceUnavailable)
+    }
 }
 
 fn repeal_title(target_title: Option<&str>) -> String {
@@ -1312,11 +1406,13 @@ pub async fn list_proposals(pool: &PgPool) -> Result<Vec<ProposalWithCounts>, sq
 }
 
 /// Alle Anträge mit der persönlichen Beteiligung des optionalen Betrachters.
-/// Ohne Account bleiben `own_vote` leer und `own_veto` falsch. Der Pfad ist
+/// Ohne Account bleiben `own_vote` leer und `own_veto` falsch. Mit
+/// `source_conversation_id` nur die Anträge aus diesem Gespräch. Der Pfad ist
 /// bewusst eine einzelne Listenabfrage statt eines Detailrequests je Antrag.
 pub async fn list_proposals_for_viewer(
     pool: &PgPool,
     viewer_account_id: Option<&str>,
+    source_conversation_id: Option<&str>,
 ) -> Result<Vec<ProposalListEntry>, sqlx::Error> {
     let query = format!(
         "SELECT base.*, \
@@ -1325,10 +1421,13 @@ pub async fn list_proposals_for_viewer(
             EXISTS(SELECT 1 FROM governance_vetoes vv \
                 WHERE vv.proposal_id = base.id::uuid AND vv.weber_account_id = $1) AS own_veto \
          FROM ({PROPOSAL_WITH_COUNTS_SELECT}) base \
+         WHERE $2::uuid IS NULL OR base.id::uuid IN ( \
+             SELECT id FROM governance_proposals WHERE source_conversation_id = $2::uuid) \
          ORDER BY base.created_at DESC, base.id"
     );
     let rows = sqlx::query(&query)
         .bind(viewer_account_id)
+        .bind(source_conversation_id)
         .fetch_all(pool)
         .await?;
     rows.iter()

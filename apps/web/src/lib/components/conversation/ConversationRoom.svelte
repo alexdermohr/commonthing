@@ -29,7 +29,10 @@
   import {
     formatRemaining,
     getProposal,
+    listProposals,
     proposalStatusLabel,
+    proposalTitle,
+    type Proposal,
     type ProposalDetail,
   } from "$lib/api/governance";
   import { dayKey, formatDay } from "$lib/utils/conversationTime";
@@ -39,6 +42,7 @@
     mergeMessages,
   } from "$lib/utils/conversationMessages";
   import NodePicker from "./NodePicker.svelte";
+  import ProposeDialog from "./ProposeDialog.svelte";
   import RoomComposer, { type Contribution } from "./RoomComposer.svelte";
   import RoomMessage from "./RoomMessage.svelte";
 
@@ -51,8 +55,8 @@
   let { conversationId, messageId = null }: Props = $props();
 
   const POLL_INTERVAL_MS = 5_000;
-  // A decision changes far less often than a conversation grows.
-  const PROPOSAL_INTERVAL_MS = 30_000;
+  // State and proposals change far less often than a conversation grows.
+  const CONTEXT_INTERVAL_MS = 30_000;
   // Contributions of one author within this span read as one passage.
   const PASSAGE_MS = 10 * 60_000;
   const ASPECTS: [ConversationAspect, string][] = [
@@ -64,8 +68,15 @@
   let conversation = $state<PublicConversation | null>(null);
   // The decision this conversation belongs to, if there is one.
   let proposal = $state<ProposalDetail | null>(null);
-  let proposalAskedAt = 0;
+  let contextAskedAt = 0;
+  // What this conversation led to.
+  let proposals = $state<Proposal[]>([]);
+  let proposalsOpen = $state(false);
+  let proposing = $state<{ message: ConversationMessage | null } | null>(null);
+  let proposingSource: HTMLElement | null = null;
   let messages: ConversationMessage[] = $state([]);
+  // Kept apart from the messages, which a chosen area narrows down.
+  let removedIds = $state<string[]>([]);
   let olderCursor: string | null = $state(null);
   // The oldest contribution read so far; null once there is nothing before it.
   let loadedFrom: ConversationMessage | null = null;
@@ -116,6 +127,9 @@
   });
   let isAdmin = $derived(
     $authStore.authenticated && $authStore.role === "admin",
+  );
+  let mayPropose = $derived(
+    $authStore.authenticated && ($authStore.role === "weber" || isAdmin),
   );
   let mayChangeRoom = $derived(
     conversation?.conversation_type === "standalone" &&
@@ -245,6 +259,8 @@
       const known = new Set(messages.map((message) => message.id));
       const follow = nearEnd();
       composer?.follow(changes.items);
+      const removed = changes.items.filter((item) => item.deleted_at);
+      removedIds.push(...removed.map((item) => item.id));
       messages = applyMessageChanges(messages, changes.items, {
         aspect,
         from: loadedFrom,
@@ -263,14 +279,14 @@
     controller?.abort();
     const { signal } = (controller = new AbortController());
     try {
-      const proposalDue =
-        !!conversation?.proposal_id &&
-        Date.now() - proposalAskedAt >= PROPOSAL_INTERVAL_MS;
-      if (reloadConversation || !conversation || proposalDue) {
+      const contextDue = Date.now() - contextAskedAt >= CONTEXT_INTERVAL_MS;
+      if (reloadConversation || !conversation || contextDue) {
         const loaded = await getConversation(conversationId, signal);
         if (signal.aborted) return;
         conversation = loaded;
+        contextAskedAt = Date.now();
         void loadProposal(loaded.proposal_id);
+        void loadProposals(signal);
       }
       if (!changeCursor) await loadLatest(signal);
       else
@@ -304,13 +320,33 @@
   /** The conversation stays usable when its proposal cannot be shown. */
   async function loadProposal(id: string | null) {
     if (!id) return;
-    const asked = (proposalAskedAt = Date.now());
+    const asked = contextAskedAt;
     try {
       const loaded = await getProposal(id);
-      if (asked === proposalAskedAt) proposal = loaded;
+      if (asked === contextAskedAt) proposal = loaded;
     } catch (cause) {
       console.error(cause);
     }
+  }
+
+  async function loadProposals(request: AbortSignal) {
+    try {
+      const loaded = await listProposals(request, conversationId);
+      if (!request.aborted) proposals = loaded;
+    } catch (cause) {
+      if (!request.aborted) console.error(cause);
+    }
+  }
+
+  function propose(message: ConversationMessage | null, source: HTMLElement) {
+    proposingSource = source;
+    proposing = { message };
+  }
+
+  function proposingClosed() {
+    proposing = null;
+    if (proposingSource?.isConnected) proposingSource.focus();
+    proposingSource = null;
   }
 
   async function poll(current: number, reloadConversation: boolean) {
@@ -690,6 +726,13 @@
               <button type="button" onclick={() => void copyLink().then((text) => (detailsNotice = text))}
                 >Link kopieren</button
               >
+              {#if mayPropose}
+                <button
+                  type="button"
+                  onclick={(event) => propose(null, event.currentTarget)}
+                  >Sachantrag stellen</button
+                >
+              {/if}
               {#if mayChangeRoom}
                 <button type="button" onclick={beginRename}
                   >Titel und Verbindung ändern</button
@@ -728,13 +771,15 @@
         <span class="open">Zum Antrag</span>
       </a>
     {/if}
-    {#if aspect || ASPECTS.some(([key]) => aspects[key])}
+    {#if proposals.length || aspect || ASPECTS.some(([key]) => aspects[key])}
       <div class="aspects" role="group" aria-label="Ansicht des Gesprächs">
-        <button
-          type="button"
-          aria-pressed={!aspect}
-          onclick={() => void show(null)}>Alles</button
-        >
+        {#if aspect || ASPECTS.some(([key]) => aspects[key])}
+          <button
+            type="button"
+            aria-pressed={!aspect}
+            onclick={() => void show(null)}>Alles</button
+          >
+        {/if}
         {#each ASPECTS as [key, label] (key)}
           {#if aspects[key] || aspect === key}
             <button
@@ -745,7 +790,38 @@
             >
           {/if}
         {/each}
+        {#if proposals.length}
+          <button
+            type="button"
+            aria-expanded={proposalsOpen}
+            aria-controls="room-proposals"
+            onclick={() => (proposalsOpen = !proposalsOpen)}
+            >Anträge <span>{proposals.length}</span></button
+          >
+        {/if}
       </div>
+    {/if}
+    {#if proposalsOpen && proposals.length}
+      <section
+        id="room-proposals"
+        class="details"
+        aria-label="Anträge aus diesem Gespräch"
+      >
+        <ul class="column">
+          {#each proposals as item (item.id)}
+            {@const href = `/antraege?id=${encodeURIComponent(item.id)}`}
+            <li>
+              <a {href} onclick={(event) => void navigateSiteLink(event, href)}
+                >{proposalTitle(item)}</a
+              >
+              <span
+                >{proposalStatusLabel(item)}{#if item.remaining_seconds !== undefined},
+                  noch {formatRemaining(item.remaining_seconds)}{/if}</span
+              >
+            </li>
+          {/each}
+        </ul>
+      </section>
     {/if}
   </div>
 
@@ -796,6 +872,7 @@
                 mayWrite={!readOnly}
                 mayRemove={isOwn(message) || isAdmin}
                 signedIn={$authStore.authenticated}
+                {mayPropose}
                 busy={busyId === message.id}
                 onrefer={(kind) => void composer?.refer(kind, message)}
                 onjump={(target) => void jump(target)}
@@ -817,6 +894,7 @@
                       message.updated_at,
                     ),
                   )}
+                onpropose={(source) => propose(message, source)}
                 onremove={(source) => void askRemoval(message, source)}
                 oncopylink={() => copyLink(message.id)}
               />
@@ -854,6 +932,19 @@
         {/if}
       </div>
     </footer>
+  {/if}
+
+  {#if proposing}
+    <ProposeDialog
+      {conversationId}
+      message={proposing.message}
+      {removedIds}
+      centerId={conversation?.webgemeindezentrum_id ??
+        proposal?.webgemeindezentrum_id ??
+        null}
+      nodeId={place?.id ?? null}
+      onclose={proposingClosed}
+    />
   {/if}
 
   <dialog
@@ -1076,6 +1167,7 @@
     cursor: pointer;
   }
   .aspects button:hover,
+  .aspects [aria-expanded="true"],
   .aspects [aria-pressed="true"] {
     color: var(--text);
   }
@@ -1094,10 +1186,33 @@
     flex: 1;
     padding-block: 1.25rem 2rem;
   }
-  ol {
-    margin: 0;
-    padding: 0;
+  ol,
+  .details ul {
+    margin-block: 0;
+    padding-block: 0;
     list-style: none;
+  }
+  ol {
+    padding: 0;
+  }
+  .details li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 0.9rem;
+    margin: 0;
+  }
+  .details li a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    color: var(--accent);
+    font-weight: 650;
+    overflow-wrap: anywhere;
+  }
+  .details li span {
+    color: var(--muted);
+    font-size: 0.92rem;
   }
   li {
     margin-top: 1.6rem;
