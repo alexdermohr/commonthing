@@ -28,6 +28,9 @@ verifies_with:
   - apps/api/tests/db_node_conversations/standalone.rs
   - contracts/domain/conversation.schema.json
   - contracts/machine/operations.json
+  - apps/web/src/lib/components/conversation/ConversationRoom.svelte
+  - apps/web/tests/conversation-rooms.spec.ts
+  - apps/web/tests/node-conversation.spec.ts
 attention_source_status: none
 attention_source_rationale: "Öffentliche Gespräche werden gesucht und gelesen; sie erzeugen selbst keine persönliche Neuheit."
 ---
@@ -81,6 +84,27 @@ Die Liste nimmt `q` für einen Teil des Titels, `node_id` für einen Knoten,
 Die Reihenfolge folgt der Aktivität. Bekommt ein Gespräch während des Blätterns
 einen neuen Beitrag, rückt es an den Anfang und fehlt dann auf den folgenden
 Seiten. Wer lückenlos abgleichen will, liest die erste Seite erneut.
+
+## Oberfläche
+
+Jedes öffentliche Gespräch öffnet denselben Raum unter `/gespraeche?id=…`, auch
+das Gespräch eines Knotens oder Webgemeindezentrums. Der Raum füllt die ganze
+Ansicht. Er zeigt den Titel, die Beiträge und eine Eingabe, die beim Lesen
+erreichbar bleibt. Angaben zum Gespräch, Kartenbezug, Link und Verwaltung
+liegen hinter dem Titel.
+
+- Das Lesen beginnt beim neuesten Beitrag. Neue Beiträge verschieben die
+  Ansicht nicht, solange jemand weiter oben liest.
+- Entwürfe bleiben nach einem Fehler erhalten. Ein erneuter Versuch sendet
+  denselben `Idempotency-Key`, solange der Text gleich ist.
+- Archivierte Gespräche bleiben lesbar und nehmen nichts mehr an.
+- „Zurück“ führt an die Herkunft innerhalb von commonThing, bei einem direkt
+  geöffneten Link in die Übersicht.
+
+`/gespraeche` listet und durchsucht die Gespräche und beginnt neue. Ein neues
+Gespräch verlangt nur einen Titel. Kartenpanels zeigen die neuesten Beiträge,
+führen in den Raum und nennen verbundene eigenständige Gespräche. Geschrieben
+wird nur im Raum.
 
 ## Wiederholungen
 

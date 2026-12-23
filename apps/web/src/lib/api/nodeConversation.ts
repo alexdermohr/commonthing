@@ -1,7 +1,19 @@
 export interface PublicConversation {
   id: string;
-  conversation_type: "node" | "governance_proposal" | "webgemeindezentrum";
+  conversation_type:
+    | "node"
+    | "governance_proposal"
+    | "webgemeindezentrum"
+    | "standalone";
   lifecycle_state: "active" | "archived";
+  title: string | null;
+  title_moderated: boolean;
+  webgemeindezentrum_id: string | null;
+  proposal_id: string | null;
+  related_node_id: string | null;
+  related_node_title: string | null;
+  created_by_account_id: string | null;
+  created_by_title: string | null;
   node_id: string | null;
   node_id_snapshot: string | null;
   node_title_snapshot: string | null;
@@ -93,7 +105,10 @@ export class NodeConversationApiError extends Error {
   }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function conversationRequest<T>(
+  path: string,
+  init?: RequestInit,
+): Promise<T> {
   const response = await fetch(path, {
     credentials: "include",
     ...init,
@@ -120,7 +135,7 @@ export function getNodeConversation(
   nodeId: string,
   signal?: AbortSignal,
 ): Promise<ActiveNodeConversation> {
-  return request<ActiveNodeConversation>(
+  return conversationRequest<ActiveNodeConversation>(
     `/api/nodes/${encodeURIComponent(nodeId)}/conversation`,
     { signal },
   );
@@ -130,7 +145,7 @@ export function getConversation(
   conversationId: string,
   signal?: AbortSignal,
 ): Promise<PublicConversation> {
-  return request<PublicConversation>(
+  return conversationRequest<PublicConversation>(
     `/api/conversations/${encodeURIComponent(conversationId)}`,
     { signal },
   );
@@ -143,7 +158,7 @@ export function listConversationMessages(
 ): Promise<MessagePage> {
   const query = new URLSearchParams({ limit: "50" });
   if (cursor) query.set("cursor", cursor);
-  return request<MessagePage>(
+  return conversationRequest<MessagePage>(
     `/api/conversations/${encodeURIComponent(conversationId)}/messages?${query}`,
     { signal },
   );
@@ -154,7 +169,7 @@ export function createConversationMessage(
   content: string,
   idempotencyKey: string,
 ): Promise<ConversationMessage> {
-  return request<ConversationMessage>(
+  return conversationRequest<ConversationMessage>(
     `/api/conversations/${encodeURIComponent(conversationId)}/messages`,
     {
       method: "POST",
@@ -170,7 +185,7 @@ export function updateConversationMessage(
   content: string,
   updatedAt: string,
 ): Promise<ConversationMessage> {
-  return request<ConversationMessage>(
+  return conversationRequest<ConversationMessage>(
     `/api/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}`,
     {
       method: "PATCH",
@@ -185,7 +200,7 @@ export function tombstoneConversationMessage(
   messageId: string,
   updatedAt: string,
 ): Promise<ConversationMessage> {
-  return request<ConversationMessage>(
+  return conversationRequest<ConversationMessage>(
     `/api/conversations/${encodeURIComponent(conversationId)}/messages/${encodeURIComponent(messageId)}`,
     {
       method: "DELETE",

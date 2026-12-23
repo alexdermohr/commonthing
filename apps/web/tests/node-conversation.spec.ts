@@ -1,4 +1,10 @@
-import { expect, test, type Page, type Route } from "@playwright/test";
+import {
+  expect,
+  test,
+  type Locator,
+  type Page,
+  type Route,
+} from "@playwright/test";
 import { mockApiResponses } from "./fixtures/mockApi";
 
 const CONVERSATION_ID = "d3a6c9b1-8c4f-4e6b-a02a-2c9d6a5b6c3a";
@@ -24,7 +30,19 @@ async function openFirstNodeConversation(page: Page) {
   const panel = page.getByTestId("context-panel");
   await expect(panel).toBeVisible();
   await panel.getByRole("tab", { name: "Gespräch" }).click();
-  return panel;
+  await panel
+    .getByRole("link", { name: /^Gespräch (öffnen|beginnen)$/ })
+    .click();
+  const room = page.getByTestId("conversation-room");
+  await expect(room).toBeVisible();
+  await expect(page).toHaveURL(
+    new RegExp(`/gespraeche\\?id=${CONVERSATION_ID}$`),
+  );
+  return room;
+}
+
+async function openActions(room: Locator) {
+  await room.getByRole("button", { name: /^Aktionen für Beitrag/ }).click();
 }
 
 async function installConversationApi(
@@ -32,7 +50,7 @@ async function installConversationApi(
   messages: MockMessage[],
   options: {
     failFirstCreate?: boolean;
-    delaySecondList?: boolean;
+    delayFirstPoll?: boolean;
     authorAccountId?: string;
     authorTitle?: string;
   } = {},
@@ -49,7 +67,11 @@ async function installConversationApi(
     const path = new URL(request.url()).pathname;
     const method = request.method();
 
-    if (/^\/api\/nodes\/[^/]+\/conversation$/.test(path) && method === "GET") {
+    if (
+      (/^\/api\/nodes\/[^/]+\/conversation$/.test(path) ||
+        path === `/api/conversations/${CONVERSATION_ID}`) &&
+      method === "GET"
+    ) {
       return route.fulfill({
         status: 200,
         contentType: "application/json",
@@ -57,6 +79,7 @@ async function installConversationApi(
           id: CONVERSATION_ID,
           conversation_type: "node",
           node_id: "fake-id",
+          title: "Fahrradwerkstatt",
           visibility: "public",
           created_at: "2026-07-19T10:00:00Z",
           updated_at: "2026-07-19T10:00:00Z",
@@ -71,7 +94,8 @@ async function installConversationApi(
     ) {
       listRequests += 1;
       const snapshot = messages.map((message) => ({ ...message }));
-      if (options.delaySecondList && listRequests === 2) {
+      // The panel preview and the opened room each ask once before the first poll.
+      if (options.delayFirstPoll && listRequests === 3) {
         delayedListStarted = true;
         await new Promise<void>((resolve) => {
           releaseDelayedList = resolve;
@@ -171,22 +195,24 @@ test("Gast veröffentlicht, bearbeitet und entfernt den eigenen Gesprächsbeitra
     authorTitle: "Gastgarnrolle",
   });
 
-  const panel = await openFirstNodeConversation(page);
-  await expect(panel.getByText(/Noch keine Beiträge/)).toBeVisible();
-  const draft = panel.getByLabel("Neuer Beitrag");
+  const room = await openFirstNodeConversation(page);
+  await expect(room.getByText(/noch nichts geschrieben/)).toBeVisible();
+  const draft = room.getByLabel("Neuer Beitrag");
   await expect(draft).toBeVisible();
   await draft.fill("Gastbeitrag");
-  await panel.getByRole("button", { name: "Beitrag veröffentlichen" }).click();
-  await expect(panel.getByText("Gastbeitrag")).toBeVisible();
+  await room.getByRole("button", { name: "Beitrag veröffentlichen" }).click();
+  await expect(room.getByText("Gastbeitrag")).toBeVisible();
 
-  const log = panel.getByRole("log", { name: "Gesprächsbeiträge" });
+  const log = room.getByRole("log", { name: "Gesprächsbeiträge" });
+  await openActions(room);
   await log.getByRole("button", { name: "Bearbeiten" }).click();
-  await panel
+  await room
     .getByLabel("Beitrag bearbeiten")
     .fill("Überarbeiteter Gastbeitrag");
-  await panel.getByRole("button", { name: "Änderung speichern" }).click();
-  await expect(panel.getByText("Überarbeiteter Gastbeitrag")).toBeVisible();
+  await room.getByRole("button", { name: "Änderung speichern" }).click();
+  await expect(room.getByText("Überarbeiteter Gastbeitrag")).toBeVisible();
 
+  await openActions(room);
   await log.getByRole("button", { name: "Entfernen" }).click();
   const confirmation = page.getByRole("alertdialog", {
     name: "Beitrag entfernen",
@@ -194,7 +220,7 @@ test("Gast veröffentlicht, bearbeitet und entfernt den eigenen Gesprächsbeitra
   await expect(confirmation).toBeVisible();
   await confirmation.getByRole("button", { name: "Beitrag entfernen" }).click();
   await expect(
-    panel.getByText("Beitrag entfernt.", { exact: true }),
+    room.getByText("Beitrag entfernt.", { exact: true }),
   ).toBeVisible();
 });
 
@@ -216,13 +242,14 @@ test("Löschdialog bewahrt den Beitrag bei Escape und Abbrechen und gibt den Fok
       deleted_at: null,
     },
   ]);
-  const panel = await openFirstNodeConversation(page);
-  const removeButton = panel.getByRole("button", {
+  const room = await openFirstNodeConversation(page);
+  const removeButton = room.getByRole("button", {
     name: "Entfernen",
     exact: true,
   });
   const dialog = page.getByRole("alertdialog", { name: "Beitrag entfernen" });
 
+  await openActions(room);
   await removeButton.click();
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Abbrechen" })).toBeFocused();
@@ -234,7 +261,7 @@ test("Löschdialog bewahrt den Beitrag bei Escape und Abbrechen und gibt den Fok
   await dialog.getByRole("button", { name: "Abbrechen" }).click();
   await expect(dialog).not.toBeVisible();
   await expect(removeButton).toBeFocused();
-  await expect(panel.getByText("Bewahrter Beitrag")).toBeVisible();
+  await expect(room.getByText("Bewahrter Beitrag")).toBeVisible();
   expect(api.deleteRequestCount()).toBe(0);
 });
 
@@ -257,12 +284,11 @@ test("Eine gelöschte Autorzuordnung verleiht Anonymen keine Eigentümeraktionen
     },
   ]);
 
-  const panel = await openFirstNodeConversation(page);
-  await expect(panel.getByText("Historischer Beitrag")).toBeVisible();
-  await expect(panel.getByRole("button", { name: "Bearbeiten" })).toHaveCount(
-    0,
-  );
-  await expect(panel.getByRole("button", { name: "Entfernen" })).toHaveCount(0);
+  const room = await openFirstNodeConversation(page);
+  await expect(room.getByText("Historischer Beitrag")).toBeVisible();
+  await expect(room.getByRole("button", { name: /Aktionen/ })).toHaveCount(0);
+  await expect(room.getByLabel("Neuer Beitrag")).toHaveCount(0);
+  await expect(room.getByRole("link", { name: "Melde dich an" })).toBeVisible();
 });
 
 test("Weber behält Entwürfe, bearbeitet eigene Beiträge und tombstoned sie", async ({
@@ -274,25 +300,27 @@ test("Weber behält Entwürfe, bearbeitet eigene Beiträge und tombstoned sie", 
   const api = await installConversationApi(page, [], {
     failFirstCreate: true,
   });
-  const panel = await openFirstNodeConversation(page);
-  const draft = panel.getByLabel("Neuer Beitrag");
+  const room = await openFirstNodeConversation(page);
+  const draft = room.getByLabel("Neuer Beitrag");
   await draft.fill("Mein Gesprächsentwurf");
 
-  await panel.getByRole("button", { name: "Beitrag veröffentlichen" }).click();
+  await room.getByRole("button", { name: "Beitrag veröffentlichen" }).click();
   await expect(draft).toHaveValue("Mein Gesprächsentwurf");
-  await expect(panel.getByText(/Entwurf bleibt erhalten/)).toBeVisible();
+  await expect(room.getByText(/Entwurf bleibt erhalten/)).toBeVisible();
 
-  await panel.getByRole("button", { name: "Beitrag veröffentlichen" }).click();
-  await expect(panel.getByText("Mein Gesprächsentwurf")).toBeVisible();
+  await room.getByRole("button", { name: "Beitrag veröffentlichen" }).click();
+  await expect(room.getByText("Mein Gesprächsentwurf")).toBeVisible();
   expect(api.idempotencyKeys).toHaveLength(2);
   expect(api.idempotencyKeys[0]).toBe(api.idempotencyKeys[1]);
 
-  const messageList = panel.getByRole("log", { name: "Gesprächsbeiträge" });
+  const messageList = room.getByRole("log", { name: "Gesprächsbeiträge" });
+  await openActions(room);
   await messageList.getByRole("button", { name: "Bearbeiten" }).click();
-  await panel.getByLabel("Beitrag bearbeiten").fill("Überarbeiteter Beitrag");
-  await panel.getByRole("button", { name: "Änderung speichern" }).click();
-  await expect(panel.getByText("Überarbeiteter Beitrag")).toBeVisible();
+  await room.getByLabel("Beitrag bearbeiten").fill("Überarbeiteter Beitrag");
+  await room.getByRole("button", { name: "Änderung speichern" }).click();
+  await expect(room.getByText("Überarbeiteter Beitrag")).toBeVisible();
 
+  await openActions(room);
   await messageList.getByRole("button", { name: "Entfernen" }).click();
   const confirmation = page.getByRole("alertdialog", {
     name: "Beitrag entfernen",
@@ -300,9 +328,9 @@ test("Weber behält Entwürfe, bearbeitet eigene Beiträge und tombstoned sie", 
   await expect(confirmation).toBeVisible();
   await confirmation.getByRole("button", { name: "Beitrag entfernen" }).click();
   await expect(
-    panel.getByText("Beitrag entfernt.", { exact: true }),
+    room.getByText("Beitrag entfernt.", { exact: true }),
   ).toBeVisible();
-  await expect(panel.getByText("Überarbeiteter Beitrag")).toHaveCount(0);
+  await expect(room.getByText("Überarbeiteter Beitrag")).toHaveCount(0);
 });
 
 test("Ein geänderter Entwurf beginnt nach unklarem Fehler eine neue idempotente Operation", async ({
@@ -314,15 +342,15 @@ test("Ein geänderter Entwurf beginnt nach unklarem Fehler eine neue idempotente
   const api = await installConversationApi(page, [], {
     failFirstCreate: true,
   });
-  const panel = await openFirstNodeConversation(page);
-  const draft = panel.getByLabel("Neuer Beitrag");
+  const room = await openFirstNodeConversation(page);
+  const draft = room.getByLabel("Neuer Beitrag");
   await draft.fill("Erster Entwurf");
-  await panel.getByRole("button", { name: "Beitrag veröffentlichen" }).click();
-  await expect(panel.getByText(/Entwurf bleibt erhalten/)).toBeVisible();
+  await room.getByRole("button", { name: "Beitrag veröffentlichen" }).click();
+  await expect(room.getByText(/Entwurf bleibt erhalten/)).toBeVisible();
 
   await draft.fill("Geänderter Entwurf");
-  await panel.getByRole("button", { name: "Beitrag veröffentlichen" }).click();
-  await expect(panel.getByText("Geänderter Entwurf")).toBeVisible();
+  await room.getByRole("button", { name: "Beitrag veröffentlichen" }).click();
+  await expect(room.getByText("Geänderter Entwurf")).toBeVisible();
   expect(api.idempotencyKeys).toHaveLength(2);
   expect(api.idempotencyKeys[0]).not.toBe(api.idempotencyKeys[1]);
 });
@@ -334,30 +362,28 @@ test("Eine verspätete Polling-Antwort überschreibt keinen gerade veröffentlic
     auth: { authenticated: true, account_id: "e2e-weber", role: "weber" },
   });
   const api = await installConversationApi(page, [], {
-    delaySecondList: true,
+    delayFirstPoll: true,
   });
-  const panel = await openFirstNodeConversation(page);
-  await expect(panel.getByText(/Noch keine Beiträge/)).toBeVisible();
+  const room = await openFirstNodeConversation(page);
+  await expect(room.getByText(/noch nichts geschrieben/)).toBeVisible();
 
   await expect.poll(api.delayedListHasStarted, { timeout: 7_000 }).toBe(true);
-  await panel.getByLabel("Neuer Beitrag").fill("Neuer Stand");
-  await panel.getByRole("button", { name: "Beitrag veröffentlichen" }).click();
-  await expect(panel.getByText("Neuer Stand")).toBeVisible();
+  await room.getByLabel("Neuer Beitrag").fill("Neuer Stand");
+  await room.getByRole("button", { name: "Beitrag veröffentlichen" }).click();
+  await expect(room.getByText("Neuer Stand")).toBeVisible();
 
   api.releaseDelayedList();
   await page.waitForTimeout(250);
-  await expect(panel.getByText("Neuer Stand")).toBeVisible();
+  await expect(room.getByText("Neuer Stand")).toBeVisible();
 });
 
-test("Polling läuft nur im sichtbaren aktiven Gesprächstab", async ({
-  page,
-}) => {
+test("Polling läuft nur im sichtbaren Gesprächsraum", async ({ page }) => {
   await mockApiResponses(page, {
     auth: { authenticated: true, account_id: "e2e-weber", role: "weber" },
   });
   const api = await installConversationApi(page, []);
-  const panel = await openFirstNodeConversation(page);
-  await expect(panel.getByText(/Noch keine Beiträge/)).toBeVisible();
+  const room = await openFirstNodeConversation(page);
+  await expect(room.getByText(/noch nichts geschrieben/)).toBeVisible();
   const visibleCount = api.listRequestCount();
 
   await page.evaluate(() => {
@@ -378,7 +404,8 @@ test("Polling läuft nur im sichtbaren aktiven Gesprächstab", async ({
     document.dispatchEvent(new Event("visibilitychange"));
   });
   await expect.poll(api.listRequestCount).toBeGreaterThan(visibleCount);
-  await panel.getByRole("tab", { name: "Übersicht" }).click();
+  await room.getByRole("button", { name: "Zurück" }).click();
+  await expect(page).toHaveURL(/\/map/);
   const inactiveCount = api.listRequestCount();
   await page.waitForTimeout(5_300);
   expect(api.listRequestCount()).toBe(inactiveCount);
