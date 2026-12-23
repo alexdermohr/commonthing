@@ -177,13 +177,13 @@ unterscheidet, kennzeichnet und prüft nicht, wer oder was ihn benutzt.
    Bestätigt wird sie wie jede andere sensible Aktion.
 2. Die Bestätigung liefert den Schlüssel genau einmal:
 
-```json
-{
-  "device_id": "...",
-  "access": { "name": "Werkstatt-Skript", "expires_at": "..." },
-  "token": "ct_..."
-}
-```
+   ```json
+   {
+     "device_id": "...",
+     "access": { "name": "Werkstatt-Skript", "expires_at": "..." },
+     "token": "ct_..."
+   }
+   ```
 
 3. Jede Anfrage trägt ihn als `Authorization: Bearer ct_...`.
 
