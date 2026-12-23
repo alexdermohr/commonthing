@@ -133,6 +133,8 @@ test("Ein Gespräch entsteht ohne Kartenknoten und ein abgebrochener Versuch ver
   await page.getByRole("link", { name: "Gespräch beginnen" }).click();
   await expect(page.getByLabel("Worum geht es?")).toBeFocused();
   await page.getByLabel("Worum geht es?").fill(TITLE);
+  // Enter in the search for an entry must not publish anything yet.
+  await page.getByLabel(/^Mit einem Eintrag/).press("Enter");
   api.failNextCreate();
   await page.getByRole("button", { name: "Beginnen", exact: true }).click();
   await expect(page.getByRole("alert")).toContainText("bleibt erhalten");
@@ -177,6 +179,13 @@ test("Gespräche sind über die Suche auffindbar und öffnen im Raum", async ({
   await expect(page.getByText("Beitrag 2 mit etwas Text")).toBeVisible();
   await expect(page.getByRole("link", { name: "Melde dich an" })).toBeVisible();
   await page.getByRole("button", { name: "Zurück" }).click();
+  await expect(page.getByTestId("conversations-page")).toBeVisible();
+
+  // The menu leads out of a room as well.
+  await entry.click();
+  await expect(page.getByTestId("conversation-room")).toBeVisible();
+  await page.getByTestId("site-menu-trigger").click();
+  await page.getByRole("link", { name: "Gespräche", exact: true }).click();
   await expect(page.getByTestId("conversations-page")).toBeVisible();
 });
 
@@ -287,6 +296,51 @@ for (const [name, viewport] of [
     await expect(page.locator(".room [style]")).toHaveCount(0);
   });
 }
+
+test("Verspätete ältere Beiträge verschieben die nächste Seite nicht", async ({
+  page,
+}) => {
+  await mockApiResponses(page, { auth: OWNER });
+  await serveRoom(page, { conversation: room(), messages: [] });
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(
+    `**/api/conversations/${ROOM_ID}/messages?**`,
+    async (route) => {
+      const older = route.request().url().includes("cursor=");
+      if (older) await answered;
+      await route.fulfill({
+        json: {
+          items: Array.from({ length: 25 }, (_, index) =>
+            contribution(index + (older ? 1 : 30)),
+          ),
+          page: {
+            limit: 25,
+            next_cursor: older ? null : "aelter",
+            has_more: !older,
+          },
+        },
+      });
+    },
+  );
+  await page.goto("/gespraeche");
+  await page
+    .getByRole("link", { name: new RegExp(TITLE.slice(0, 20)) })
+    .click();
+  await page.getByRole("button", { name: "Ältere Beiträge laden" }).click();
+  await page.getByRole("button", { name: "Zurück" }).click();
+  await expect(page.getByTestId("conversations-page")).toBeVisible();
+
+  await page.evaluate(() => {
+    const scrolled = window as unknown as { scrolled: boolean };
+    window.scrollTo = () => (scrolled.scrolled = true);
+  });
+  const response = page.waitForResponse(/cursor=aelter/);
+  answer();
+  await response;
+  await page.waitForTimeout(200);
+  expect(await page.evaluate(() => "scrolled" in window)).toBe(false);
+});
 
 test("Neue Beiträge stören das Lesen weiter oben nicht", async ({ page }) => {
   await mockApiResponses(page, { auth: OWNER });

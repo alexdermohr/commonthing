@@ -47,7 +47,7 @@
   function choose(node: NodeReference) {
     value = node;
     query = "";
-    results = [];
+    search();
   }
 
   onDestroy(() => {
@@ -82,6 +82,10 @@
       placeholder="Eintrag suchen"
       bind:value={query}
       oninput={search}
+      onkeydown={(event) => {
+        // Searching must not send the surrounding form.
+        if (event.key === "Enter") event.preventDefault();
+      }}
     />
     {#if results.length}
       <ul aria-label="Gefundene Einträge">

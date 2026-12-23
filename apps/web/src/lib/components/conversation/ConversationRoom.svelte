@@ -62,6 +62,7 @@
   let pollTimer: ReturnType<typeof setTimeout> | undefined;
   let controller: AbortController | undefined;
   let generation = 0;
+  let left = false;
   let mutations = 0;
 
   let title = $derived(conversation?.title ?? "Gespräch");
@@ -128,6 +129,7 @@
 
   async function scrollToEnd() {
     await tick();
+    if (left) return;
     window.scrollTo({ top: document.documentElement.scrollHeight });
     unseen = false;
   }
@@ -245,7 +247,7 @@
     const startedMutations = mutations;
     try {
       const page = await listConversationMessages(conversationId, olderCursor);
-      if (mutations !== startedMutations) return;
+      if (left || mutations !== startedMutations) return;
       const fromEnd = document.documentElement.scrollHeight - window.scrollY;
       merge(page.items);
       olderCursor = page.page.next_cursor;
@@ -405,7 +407,7 @@
     savingDetails = true;
     try {
       await removeEmptyConversation(conversation);
-      await goto("/gespraeche", { replaceState: true });
+      if (!left) await goto("/gespraeche", { replaceState: true });
     } catch (cause) {
       detailsNotice = describeDetails(cause);
     } finally {
@@ -436,6 +438,7 @@
     syncPolling();
   });
   onDestroy(() => {
+    left = true;
     stopPolling();
     document.removeEventListener("visibilitychange", syncPolling);
   });

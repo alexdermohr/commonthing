@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/state";
   import { authStore } from "$lib/auth/store";
@@ -25,6 +25,7 @@
   let authChecked = $state(false);
   let titleInput: HTMLInputElement | undefined = $state();
   let operation = { key: "", request: "" };
+  let left = false;
 
   function describe(cause: unknown): string {
     if (cause instanceof NodeConversationApiError) {
@@ -53,7 +54,7 @@
     }
     try {
       const created = await createConversation(input, operation.key);
-      await goto(conversationHref(created.id), { replaceState: true });
+      if (!left) await goto(conversationHref(created.id), { replaceState: true });
     } catch (cause) {
       error = describe(cause);
     } finally {
@@ -65,6 +66,7 @@
     await authStore.checkAuth();
     authChecked = true;
   });
+  onDestroy(() => (left = true));
   $effect(() => titleInput?.focus());
 </script>
 

@@ -69,9 +69,10 @@
       event.defaultPrevented
     )
       return;
+    const { pathname, search, hash } = $page.url;
     if (
-      href === $page.url.pathname + $page.url.hash ||
-      (href === "/map" && $page.url.pathname === "/map")
+      href === pathname + search + hash ||
+      (href === "/map" && pathname === "/map")
     ) {
       event.preventDefault();
       close(true);
