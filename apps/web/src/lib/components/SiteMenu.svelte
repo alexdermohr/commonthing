@@ -15,6 +15,7 @@
       items: [
         { href: "/map", label: "Karte" },
         { href: "/commons", label: "Einträge" },
+        { href: "/gespraeche", label: "Gespräche" },
         { href: "/antraege", label: "Anträge und Entscheidungen" },
       ],
     },

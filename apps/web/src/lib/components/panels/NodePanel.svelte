@@ -24,7 +24,7 @@
   } from "$lib/knottingTopics";
   import KnottingTopicsSelector from "$lib/components/KnottingTopicsSelector.svelte";
   import NodeGovernance from "$lib/components/governance/NodeGovernance.svelte";
-  import NodeConversation from "./NodeConversation.svelte";
+  import ConversationPreview from "$lib/components/conversation/ConversationPreview.svelte";
   import NodeAudienceControls from "./NodeAudienceControls.svelte";
 
   const dispatch = createEventDispatcher<{
@@ -729,8 +729,10 @@
         >
           {#if activeTab === "gespraech"}
             {#key nodeDetails?.id || $selection?.id || ""}
-              <NodeConversation
+              <ConversationPreview
                 nodeId={nodeDetails?.id || $selection?.id || ""}
+                nodeTitle={nodeDetails?.title || $selection?.data?.title || ""}
+                heading="Gespräch zu diesem Eintrag"
               />
             {/key}
           {/if}

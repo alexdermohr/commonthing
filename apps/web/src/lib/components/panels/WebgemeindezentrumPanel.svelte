@@ -2,7 +2,7 @@
   import { onDestroy } from "svelte";
   import { page } from "$app/stores";
   import CenterGovernance from "$lib/components/governance/CenterGovernance.svelte";
-  import NodeConversation from "$lib/components/panels/NodeConversation.svelte";
+  import ConversationPreview from "$lib/components/conversation/ConversationPreview.svelte";
   import { selection } from "$lib/stores/uiView";
   import {
     buildPanelEndpoint,
@@ -202,10 +202,9 @@
         <div class="workspace-card conversation-workspace">
           <p class="eyebrow">Lokales Gespräch</p>
           {#if conversationId}
-            <NodeConversation
+            <ConversationPreview
               {conversationId}
               heading="Gespräch im Webgemeindezentrum"
-              emptyMessage="Noch keine Beiträge. Hier beginnt das gemeinsame Gespräch der Ortsweberei."
               testId="webgemeindezentrum-full-conversation"
             />
           {:else}
@@ -327,10 +326,9 @@
       {/if}
 
       {#if conversationId}
-        <NodeConversation
+        <ConversationPreview
           {conversationId}
           heading="Gespräch im Webgemeindezentrum"
-          emptyMessage="Noch keine Beiträge. Hier beginnt das gemeinsame Gespräch der Ortsweberei."
           testId="webgemeindezentrum-conversation"
         />
       {/if}

@@ -4,7 +4,7 @@
 </script>
 
 <header class="site-navigation" aria-label="Seitennavigation">
-  <button type="button" onclick={backToPrevious} aria-label="Zurück"
+  <button type="button" onclick={() => void backToPrevious()} aria-label="Zurück"
     >← Zurück</button
   >
   <a href="/map" onclick={(event) => navigateSiteLink(event, "/map")}

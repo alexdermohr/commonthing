@@ -13,6 +13,7 @@ const sitePaths = [
   "/map",
   "/commons",
   "/antraege",
+  "/gespraeche",
   "/nachrichten",
   "/settings",
   "/impressum",
@@ -57,9 +58,11 @@ export async function navigateSiteLink(event: MouseEvent, href: string) {
   });
 }
 
-export async function backToPrevious() {
+export async function backToPrevious(fallback: SitePath = "/map") {
   if (get(page).state.siteBackToken === token) {
     history.back();
+  } else if (fallback !== "/map") {
+    void goto(resolve(fallback));
   } else {
     const { stageMapReturn } = await import("./searchStore");
     stageMapReturn();
