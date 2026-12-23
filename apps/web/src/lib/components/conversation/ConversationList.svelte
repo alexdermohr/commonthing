@@ -25,6 +25,8 @@
     controller = request;
     loading = true;
     error = "";
+    // Further pages belong to the results on screen, not to a new search.
+    if (activeQuery !== query.trim()) more = false;
     activeQuery = query.trim();
     try {
       const page = await listConversations({

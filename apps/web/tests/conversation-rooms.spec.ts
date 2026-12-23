@@ -180,6 +180,62 @@ test("Gespräche sind über die Suche auffindbar und öffnen im Raum", async ({
   await expect(page.getByTestId("conversations-page")).toBeVisible();
 });
 
+test("Ein neuer Suchtext vermischt sich nicht mit weiteren Seiten der alten Liste", async ({
+  page,
+}) => {
+  await mockApiResponses(page, { auth: { authenticated: false } });
+  await page.route("**/api/conversations?**", (route) => {
+    const query = new URL(route.request().url()).searchParams;
+    const found = query.get("q") === "garten";
+    return route.fulfill({
+      json: {
+        items: [
+          {
+            ...room({ title: found ? "Garten am Kanal" : TITLE }),
+            id: found ? "c2a6c9b1-8c4f-4e6b-a02a-2c9d6a5b6c3a" : ROOM_ID,
+            last_activity_at: "2026-12-20T10:00:00Z",
+            message_count: 0,
+            last_message: null,
+          },
+        ],
+        page: {
+          limit: 20,
+          // A page of the old list would answer the new search incompletely.
+          next_cursor: found ? null : "seite-2",
+          has_more: !found,
+        },
+      },
+    });
+  });
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/api/conversations?"))
+      requests.push(new URL(request.url()).search);
+  });
+  await page.goto("/gespraeche");
+  await expect(
+    page.getByRole("button", { name: "Weitere Gespräche" }),
+  ).toBeVisible();
+  // Both within the pause that the search waits for further letters.
+  await page.evaluate(() => {
+    const input = document.querySelector<HTMLInputElement>(
+      "#conversation-search",
+    )!;
+    input.value = "garten";
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+    [...document.querySelectorAll("button")]
+      .find((button) => button.textContent?.includes("Weitere Gespräche"))
+      ?.click();
+  });
+  await expect(
+    page.getByRole("link", { name: /Garten am Kanal/ }),
+  ).toBeVisible();
+  await expect(page.getByText(TITLE)).toHaveCount(0);
+  expect(requests.filter((search) => search.includes("garten"))).toEqual([
+    expect.not.stringContaining("cursor"),
+  ]);
+});
+
 for (const [name, viewport] of [
   ["Telefon", { width: 360, height: 640 }],
   ["Desktop", { width: 1366, height: 768 }],
@@ -323,6 +379,12 @@ test("Ein archiviertes Gespräch bleibt lesbar, nimmt aber nichts mehr an", asyn
   await expect(page.getByLabel("Neuer Beitrag")).toHaveCount(0);
   await page.getByRole("button", { name: /^Aktionen/ }).click();
   await expect(page.getByRole("button", { name: "Bearbeiten" })).toHaveCount(0);
+
+  // Removing stays possible, so a failed attempt has to be visible here too.
+  await page.getByRole("button", { name: "Entfernen", exact: true }).click();
+  await page.getByRole("button", { name: "Beitrag entfernen" }).click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByText("Beitrag 2 mit")).toBeVisible();
 });
 
 test("Der Karteneintrag zeigt sein Gespräch und verbundene eigenständige Räume", async ({

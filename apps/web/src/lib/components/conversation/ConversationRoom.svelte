@@ -689,7 +689,7 @@
     </div>
   </main>
 
-  {#if conversation && !archived}
+  {#if conversation && (!archived || mutationError)}
     <footer class="composer">
       {#if unseen}
         <button
@@ -702,7 +702,9 @@
         {#if mutationError}<p class="error" role="alert">
             {mutationError}
           </p>{/if}
-        {#if $authStore.authenticated}
+        {#if archived}
+          <!-- Only the message above: an archive takes no contributions. -->
+        {:else if $authStore.authenticated}
           <form
             onsubmit={(event) => {
               event.preventDefault();
