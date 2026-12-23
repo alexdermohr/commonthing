@@ -1694,6 +1694,7 @@ pub async fn create_message(
     headers: HeaderMap,
     payload: Result<Json<CreateMessageRequest>, JsonRejection>,
 ) -> Result<(StatusCode, Json<MessageView>), ConversationApiError> {
+    require_pool(&state)?;
     account_id(&auth)?;
     let idempotency_key = parse_idempotency_key(&headers)?;
     let request = json_body(payload)?;

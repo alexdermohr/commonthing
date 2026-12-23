@@ -51,6 +51,8 @@
   let { conversationId, messageId = null }: Props = $props();
 
   const POLL_INTERVAL_MS = 5_000;
+  // A decision changes far less often than a conversation grows.
+  const PROPOSAL_INTERVAL_MS = 30_000;
   // Contributions of one author within this span read as one passage.
   const PASSAGE_MS = 10 * 60_000;
   const ASPECTS: [ConversationAspect, string][] = [
@@ -62,6 +64,7 @@
   let conversation = $state<PublicConversation | null>(null);
   // The decision this conversation belongs to, if there is one.
   let proposal = $state<ProposalDetail | null>(null);
+  let proposalAskedAt = 0;
   let messages: ConversationMessage[] = $state([]);
   let olderCursor: string | null = $state(null);
   // The oldest contribution read so far; null once there is nothing before it.
@@ -260,7 +263,10 @@
     controller?.abort();
     const { signal } = (controller = new AbortController());
     try {
-      if (reloadConversation || !conversation) {
+      const proposalDue =
+        !!conversation?.proposal_id &&
+        Date.now() - proposalAskedAt >= PROPOSAL_INTERVAL_MS;
+      if (reloadConversation || !conversation || proposalDue) {
         const loaded = await getConversation(conversationId, signal);
         if (signal.aborted) return;
         conversation = loaded;
@@ -298,8 +304,10 @@
   /** The conversation stays usable when its proposal cannot be shown. */
   async function loadProposal(id: string | null) {
     if (!id) return;
+    const asked = (proposalAskedAt = Date.now());
     try {
-      proposal = await getProposal(id);
+      const loaded = await getProposal(id);
+      if (asked === proposalAskedAt) proposal = loaded;
     } catch (cause) {
       console.error(cause);
     }

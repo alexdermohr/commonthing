@@ -538,6 +538,26 @@ test("the conversation of a proposal opens full screen and leads back", async ({
   await expect(page.getByText("1 Beitrag", { exact: true })).toBeVisible();
 });
 
+test("an open room notices the decision on its own", async ({ page }) => {
+  await page.clock.install();
+  await mockApiResponses(page, {
+    auth: { authenticated: true, account_id: GUEST_ID, role: "gast" },
+  });
+  const governance = await installGovernanceRoutes(page);
+  await page.goto(`/gespraeche?id=${CONVERSATION_ID}`);
+  const room = page.getByTestId("conversation-room");
+  await expect(room.getByLabel("Neuer Beitrag")).toBeVisible();
+
+  governance.conversation.closed = true;
+  await expect
+    .poll(async () => {
+      await page.clock.runFor(5_000);
+      return room.getByRole("textbox").count();
+    })
+    .toBe(0);
+  await expect(room.getByText("Willkommen im öffentlichen")).toBeVisible();
+});
+
 test("a decision while writing closes the room and keeps the draft to copy", async ({
   page,
 }) => {
