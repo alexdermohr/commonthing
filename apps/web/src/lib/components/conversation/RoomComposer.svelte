@@ -39,6 +39,13 @@
     input?.focus();
   }
 
+  /** A removed contribution must not stay readable in the open reference. */
+  export function follow(changed: ConversationMessage[]) {
+    const current = changed.find(({ id }) => id === target?.message.id);
+    if (target && current?.deleted_at)
+      target = { kind: target.kind, message: current };
+  }
+
   function reset() {
     draft = "";
     purpose = null;
@@ -106,7 +113,7 @@
         >{target.kind === "wendet_ein_gegen" ? "Einwand gegen" : "Antwort an"}
         {target.message.author_title}</strong
       >
-      <span>{target.message.content}</span>
+      <span>{target.message.content ?? "Der Beitrag wurde entfernt."}</span>
     </p>
     <button
       type="button"

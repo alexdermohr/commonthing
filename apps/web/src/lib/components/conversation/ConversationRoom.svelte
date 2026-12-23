@@ -188,6 +188,7 @@
     );
     if (request.aborted) return;
     messages = page.items;
+    composer?.follow(page.items);
     olderCursor = page.page.next_cursor;
     changeCursor = page.change_cursor;
     aspects = page.aspects;
@@ -209,6 +210,7 @@
       if (request.aborted) return;
       const known = new Set(messages.map((message) => message.id));
       const follow = nearEnd();
+      composer?.follow(changes.items);
       messages = applyMessageChanges(messages, changes.items, {
         aspect,
         complete: !olderCursor,
@@ -367,6 +369,7 @@
   }
 
   function applyOwn(message: ConversationMessage) {
+    composer?.follow([message]);
     messages = applyMessageChanges(messages, [message], {
       aspect,
       complete: false,

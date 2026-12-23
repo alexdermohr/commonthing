@@ -457,6 +457,66 @@ async fn concurrent_writers_never_hide_a_change_from_a_following_reader() {
 #[tokio::test]
 #[serial]
 #[ignore = "requires direct PostgreSQL"]
+async fn a_reference_waits_for_an_editor_of_its_target_without_a_deadlock() {
+    let proof = proof().await;
+    let room = Room::open(&proof).await;
+    let (_, target) = room
+        .post(&proof.author, json!({ "content": "Erste Fassung" }), 1)
+        .await;
+    let target_id = text(&target, "id");
+
+    // The same lock order as an edit: the message, then the change counter.
+    let mut editor = proof.pool.begin().await.expect("begin edit");
+    sqlx::query("SELECT 1 FROM domain_messages WHERE id = $1::uuid FOR UPDATE")
+        .bind(target_id)
+        .execute(&mut *editor)
+        .await
+        .expect("lock target");
+    let objection = room.post(
+        &proof.other,
+        json!({ "content": "Einspruch", "references": [
+            { "kind": "wendet_ein_gegen", "message_id": target_id, "revision": 1 }] }),
+        2,
+    );
+    let edit = async {
+        loop {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                 WHERE datname = current_database() AND wait_event_type = 'Lock')",
+            )
+            .fetch_one(&proof.pool)
+            .await
+            .expect("observe waiting reference");
+            if waiting {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        sqlx::query(
+            "UPDATE domain_messages SET content = 'Zweite Fassung', updated_at = NOW()
+             WHERE id = $1::uuid",
+        )
+        .bind(target_id)
+        .execute(&mut *editor)
+        .await
+        .expect("the editor never waits for the reference");
+        editor.commit().await.expect("commit edit");
+    };
+    let ((status, objection), ()) =
+        tokio::time::timeout(std::time::Duration::from_secs(20), async {
+            tokio::join!(objection, edit)
+        })
+        .await
+        .expect("both finish");
+    assert_eq!(status, StatusCode::CREATED, "{objection}");
+    assert_eq!(objection["references"][0]["state"], "changed");
+    assert_eq!(objection["references"][0]["excerpt"], "Erste Fassung");
+    proof.database.cleanup().await;
+}
+
+#[tokio::test]
+#[serial]
+#[ignore = "requires direct PostgreSQL"]
 async fn history_follows_current_rights_and_private_talk_keeps_none() {
     let proof = proof().await;
     seed_node(&proof.pool, NODE_ID, "Fairschenkbox", "public").await;

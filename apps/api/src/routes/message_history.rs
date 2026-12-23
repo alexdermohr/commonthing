@@ -142,6 +142,23 @@ pub(super) async fn require_reference_targets(
     conversation_id: &str,
     references: &[MessageReferenceInput],
 ) -> Result<(), ConversationApiError> {
+    // An editor locks the message first and the change counter second. Take the
+    // same order here, before the new message counts. A statement of its own
+    // lets the check below see what an editor committed in the meantime.
+    let target_ids: Vec<&str> = references
+        .iter()
+        .map(|reference| reference.message_id.as_str())
+        .collect();
+    sqlx::query(
+        "SELECT 1 FROM domain_messages
+         WHERE id = ANY($1::text[]::uuid[]) AND conversation_id = $2::uuid
+         ORDER BY id FOR KEY SHARE",
+    )
+    .bind(&target_ids)
+    .bind(conversation_id)
+    .execute(&mut **tx)
+    .await
+    .map_err(|error| database_error("lock message reference targets", error))?;
     for reference in references {
         let target: Option<(bool, bool)> = sqlx::query_as(
             "SELECT target.deleted_at IS NOT NULL,

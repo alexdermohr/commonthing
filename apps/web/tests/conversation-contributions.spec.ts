@@ -269,6 +269,32 @@ test("Ein Einwand meint die gelesene Fassung und folgt Änderung und Entfernung"
   await expect(page.getByText("Beitrag 1 zum Reparieren.")).toHaveCount(0);
 });
 
+test("Ein entfernter Beitrag bleibt auch im offenen Bezug nicht lesbar", async ({
+  page,
+}) => {
+  const room = new Room([contribution(1), contribution(2)]);
+  await open(page, room);
+  await openActions(page, 1);
+  await entry(page, 1).getByRole("button", { name: "Antworten" }).click();
+  await draft(page).fill("Mein Entwurf");
+  await expect(page.locator(".target")).toContainText("Beitrag 1");
+
+  room.report(
+    contribution(1, {
+      content: null,
+      deleted_at: "2026-12-20T13:00:00Z",
+      updated_at: "2026-12-20T13:00:00Z",
+      removed_by: "author",
+    }),
+  );
+  await expect(page.locator(".target")).toContainText(
+    "Der Beitrag wurde entfernt.",
+    { timeout: 8_000 },
+  );
+  await expect(page.getByText("Beitrag 1 zum Reparieren.")).toHaveCount(0);
+  await expect(draft(page)).toHaveValue("Mein Entwurf");
+});
+
 test("Frühere Fassungen bleiben nachlesbar, und das steht vor dem Speichern da", async ({
   page,
 }) => {
