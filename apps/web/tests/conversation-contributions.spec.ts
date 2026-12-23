@@ -330,6 +330,34 @@ test("Frühere Fassungen bleiben nachlesbar, und das steht vor dem Speichern da"
   ).toContainText("Beitrag 2 zum Reparieren.");
 });
 
+test("Wer bearbeitet, sieht eine inzwischen andernorts gespeicherte Fassung", async ({
+  page,
+}) => {
+  const room = new Room([contribution(1), contribution(2)]);
+  await open(page, room);
+  await openActions(page, 2);
+  await page.getByRole("button", { name: "Bearbeiten" }).click();
+  await page.getByLabel("Beitrag bearbeiten").fill("Mein Entwurf.");
+
+  room.report(
+    contribution(2, {
+      content: "Am Telefon ergänzt.",
+      revision: 2,
+      revised_at: "2026-12-20T13:00:00Z",
+      updated_at: "2026-12-20T13:00:00Z",
+    }),
+  );
+  await expect(entry(page, 2)).toContainText("Am Telefon ergänzt.", {
+    timeout: 8_000,
+  });
+  await expect(page.getByLabel("Beitrag bearbeiten")).toHaveValue(
+    "Mein Entwurf.",
+  );
+  await page.getByRole("button", { name: "Änderung speichern" }).click();
+  await expect(entry(page, 2)).toContainText("Mein Entwurf.");
+  await expect(entry(page, 2)).not.toContainText("Am Telefon ergänzt.");
+});
+
 test("Ein Beitrag lässt sich beim Schreiben und danach kennzeichnen, muss es aber nicht", async ({
   page,
 }) => {
@@ -436,6 +464,38 @@ test("Eine verspätete ältere Seite bringt keinen inzwischen entfernten Text zu
   await expect(entry(page, 12)).toContainText("Der Beitrag wurde entfernt.");
   await expect(page.getByText("Zurückgezogener Satz.")).toHaveCount(0);
   expect(room.pages).toBe(3);
+});
+
+test("Eine ältere Seite aus einer verlassenen Ansicht reißt keine Lücke", async ({
+  page,
+}) => {
+  const room = new Room(
+    Array.from({ length: 40 }, (_, index) =>
+      contribution(index + 1, index === 39 ? { purpose: "quelle" } : {}),
+    ),
+    10,
+  );
+  await open(page, room);
+  const older = page.getByRole("button", { name: "Ältere Beiträge laden" });
+  await older.click();
+  await expect(entry(page, 21)).toBeAttached();
+
+  let arrive = () => {};
+  room.hold = new Promise((resolve) => (arrive = resolve));
+  await older.click();
+  await expect.poll(() => room.pages).toBe(3);
+  await page.getByRole("button", { name: "Quellen 1" }).click();
+  await expect(entry(page, 39)).toHaveCount(0);
+  await expect(entry(page, 40)).toBeVisible();
+  await page.getByRole("button", { name: "Alles" }).click();
+  await expect(entry(page, 31)).toBeAttached();
+
+  const late = page.waitForResponse(/cursor=20/);
+  arrive();
+  await (await late).finished();
+  await older.click();
+  await expect(entry(page, 21)).toBeAttached();
+  await expect(entry(page, 11)).toHaveCount(0);
 });
 
 test("Eine verspätete Antwort auf den eigenen Beitrag bringt keinen entfernten Text zurück", async ({

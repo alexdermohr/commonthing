@@ -52,6 +52,7 @@
   let actionsOpen = $state(false);
   let editing = $state(false);
   let editDraft = $state("");
+  let editedRevision = $state(0);
   let editor: HTMLTextAreaElement | undefined = $state();
   let menu: HTMLButtonElement | undefined = $state();
   let revisions = $state<MessageRevision[] | null>(null);
@@ -71,6 +72,7 @@
 
   async function beginEdit() {
     editDraft = message.content ?? "";
+    editedRevision = message.revision;
     editing = true;
     actionsOpen = false;
     await tick();
@@ -180,6 +182,15 @@
       aria-describedby={`edit-hint-${message.id}`}
       bind:value={editDraft}
     ></textarea>
+    <div role="status">
+      {#if message.revision !== editedRevision}
+        <p class="hint">
+          Der Beitrag wurde inzwischen geändert. Speichern ersetzt diese
+          Fassung:
+        </p>
+        <p class="former">{message.content}</p>
+      {/if}
+    </div>
     <p class="hint" id={`edit-hint-${message.id}`}>
       Die bisherige Fassung bleibt für alle lesbar.
     </p>

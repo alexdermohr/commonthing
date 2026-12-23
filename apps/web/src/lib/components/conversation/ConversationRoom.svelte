@@ -82,6 +82,8 @@
   let pollTimer: ReturnType<typeof setTimeout> | undefined;
   let controller: AbortController | undefined;
   let generation = 0;
+  // Older pages belong to the view they were asked for, not to a later one.
+  let view = 0;
   let left = false;
 
   let title = $derived(conversation?.title ?? "Gespräch");
@@ -182,6 +184,11 @@
     return "Das konnte nicht gespeichert werden. Dein Entwurf bleibt erhalten.";
   }
 
+  function beginView() {
+    view += 1;
+    loadingOlder = false;
+  }
+
   function setLoaded(page: MessagePage) {
     olderCursor = page.page.next_cursor;
     loadedFrom = olderCursor ? page.items[0] : null;
@@ -195,6 +202,7 @@
       aspect,
     );
     if (request.aborted) return;
+    beginView();
     messages = page.items;
     composer?.follow(page.items);
     setLoaded(page);
@@ -310,6 +318,7 @@
   async function show(next: ConversationAspect | null) {
     if (aspect === next) return;
     aspect = next;
+    beginView();
     messages = [];
     olderCursor = null;
     changeCursor = "";
@@ -319,7 +328,7 @@
   }
 
   async function fetchOlder(keepPosition = false) {
-    const requested = aspect;
+    const requested = view;
     let page: MessagePage;
     let known: string;
     do {
@@ -328,9 +337,9 @@
         conversationId,
         olderCursor,
         undefined,
-        requested,
+        aspect,
       );
-      if (left || requested !== aspect) return;
+      if (left || requested !== view) return;
       // A change taken in meanwhile may be missing in this page and would not
       // be reported again, for example the removal of a quoted contribution.
     } while (known !== changeCursor);
@@ -344,14 +353,16 @@
 
   async function loadOlder() {
     if (!olderCursor || loadingOlder) return;
+    const requested = view;
     loadingOlder = true;
     try {
       await fetchOlder(true);
     } catch (cause) {
+      if (requested !== view) return;
       loadError = "Ältere Beiträge können gerade nicht geladen werden.";
       console.error(cause);
     } finally {
-      loadingOlder = false;
+      if (requested === view) loadingOlder = false;
     }
   }
 
@@ -359,13 +370,15 @@
     const isLoaded = () => messages.some((message) => message.id === target);
     if (!isLoaded()) {
       await show(null);
+      const requested = view;
       loadingOlder = true;
       try {
-        while (!left && !isLoaded() && olderCursor) await fetchOlder();
+        while (!left && requested === view && !isLoaded() && olderCursor)
+          await fetchOlder();
       } catch (cause) {
         console.error(cause);
       } finally {
-        loadingOlder = false;
+        if (requested === view) loadingOlder = false;
       }
     }
     await tick();
