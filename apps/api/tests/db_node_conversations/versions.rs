@@ -371,6 +371,20 @@ async fn change_feed_reports_every_write_edit_and_removal_once() {
     assert_eq!(contents(&page), [Some("Beitrag 1, neu"), None]);
     assert_eq!(page["items"][1]["removed_by"], "author");
 
+    // Saving what is already there changes nothing, so the token a following
+    // reader holds stays valid.
+    for body in [
+        json!({ "content": "Beitrag 3" }),
+        json!({ "purpose": null }),
+    ] {
+        let same = room.edit(&proof.author, &written[2], body).await;
+        assert_eq!(same, written[2]);
+    }
+    let quiet = room
+        .read(&format!("/changes?since={}", text(&page, "next_since")))
+        .await;
+    assert!(contents(&quiet).is_empty(), "{quiet}");
+
     // A closed account severs authorship without pretending a new change.
     sqlx::query("UPDATE domain_messages SET author_account_id=NULL")
         .execute(&proof.pool)

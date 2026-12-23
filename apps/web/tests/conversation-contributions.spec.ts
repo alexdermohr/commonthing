@@ -38,6 +38,8 @@ class Room {
   pages = 0;
   failNextPost = false;
   expired = false;
+  /** Keeps the next older page on its way until the test lets it arrive. */
+  hold: Promise<void> | null = null;
 
   constructor(
     public messages: ConversationMessage[],
@@ -57,7 +59,7 @@ class Room {
     await page.route(`**${BASE}**`, (route) => this.answer(route));
   }
 
-  private answer(route: Route) {
+  private async answer(route: Route) {
     const request = route.request();
     const url = new URL(request.url());
     const method = request.method();
@@ -111,7 +113,7 @@ class Room {
       );
       const end = Number(url.searchParams.get("cursor") ?? visible.length);
       const start = Math.max(0, end - this.pageSize);
-      return json({
+      const page = {
         items: visible.slice(start, end),
         page: {
           limit: this.pageSize,
@@ -120,7 +122,12 @@ class Room {
         },
         change_cursor: position,
         aspects,
-      });
+      };
+      if (end < visible.length) {
+        await this.hold;
+        this.hold = null;
+      }
+      return json(page);
     }
 
     if (url.pathname === `${BASE}/messages`) {
@@ -378,4 +385,52 @@ test("Ein Link führt zu einem älteren Beitrag, danach zählen nur noch Änderu
   room.expired = true;
   await expect(entry(page, 31)).toHaveCount(0, { timeout: 8_000 });
   await expect(entry(page, 2)).toBeVisible();
+});
+
+test("Eine verspätete ältere Seite bringt keinen inzwischen entfernten Text zurück", async ({
+  page,
+}) => {
+  const quoting = (state: "current" | "removed") =>
+    contribution(12, {
+      references: [
+        {
+          kind: "verweist_auf",
+          message_id: idOf(3),
+          revision: 1,
+          state,
+          author_title: "Jonas",
+          excerpt: state === "removed" ? null : "Zurückgezogener Satz.",
+        },
+      ],
+    });
+  const room = new Room(
+    Array.from({ length: 30 }, (_, index) =>
+      index === 11 ? quoting("current") : contribution(index + 1),
+    ),
+    10,
+  );
+  await open(page, room);
+  await expect(entry(page, 21)).toBeVisible();
+
+  let arrive = () => {};
+  room.hold = new Promise((resolve) => (arrive = resolve));
+  await page.getByRole("button", { name: "Ältere Beiträge laden" }).click();
+  await expect.poll(() => room.pages).toBe(2);
+  room.messages = room.messages.map((message) =>
+    message.id === idOf(12) ? quoting("removed") : message,
+  );
+  room.report(
+    contribution(3, {
+      content: null,
+      deleted_at: "2026-12-20T13:00:00Z",
+      updated_at: "2026-12-20T13:00:00Z",
+      removed_by: "author",
+    }),
+  );
+  await expect.poll(() => room.since.at(-1), { timeout: 15_000 }).toBe("1");
+  arrive();
+
+  await expect(entry(page, 12)).toContainText("Der Beitrag wurde entfernt.");
+  await expect(page.getByText("Zurückgezogener Satz.")).toHaveCount(0);
+  expect(room.pages).toBe(3);
 });

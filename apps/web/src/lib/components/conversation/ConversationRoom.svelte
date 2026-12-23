@@ -22,6 +22,7 @@
     type AspectCounts,
     type ConversationAspect,
     type ConversationMessage,
+    type MessagePage,
     type PublicConversation,
   } from "$lib/api/nodeConversation";
   import { dayKey, formatDay } from "$lib/utils/conversationTime";
@@ -298,13 +299,20 @@
 
   async function fetchOlder(keepPosition = false) {
     const requested = aspect;
-    const page = await listConversationMessages(
-      conversationId,
-      olderCursor,
-      undefined,
-      requested,
-    );
-    if (left || requested !== aspect) return;
+    let page: MessagePage;
+    let known: string;
+    do {
+      known = changeCursor;
+      page = await listConversationMessages(
+        conversationId,
+        olderCursor,
+        undefined,
+        requested,
+      );
+      if (left || requested !== aspect) return;
+      // A change taken in meanwhile may be missing in this page and would not
+      // be reported again, for example the removal of a quoted contribution.
+    } while (known !== changeCursor);
     const fromEnd = document.documentElement.scrollHeight - window.scrollY;
     messages = mergeMessages(messages, page.items);
     olderCursor = page.page.next_cursor;

@@ -187,6 +187,8 @@ Wiederherstellung. Dann wird das Gespräch neu gelesen.
 
 Änderungen verlangen `If-Match` mit dem zuletzt gelesenen `updated_at`. Ist der
 Stand veraltet, antwortet die API mit `412` und liefert den aktuellen Stand mit.
+Wer genau das speichert, was schon da steht, ändert nichts: Kennzeichen und
+Reihenfolge bleiben, und die Änderungsabfrage meldet nichts.
 
 ## Zugang
 

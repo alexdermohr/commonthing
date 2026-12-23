@@ -1907,8 +1907,18 @@ pub async fn update_message(
             "a tombstoned message cannot be edited",
         ));
     }
-    if current.revision >= MAX_MESSAGE_REVISIONS && content != current.content && content.is_some()
-    {
+    let new_text = content.is_some() && content != current.content;
+    let new_purpose = purpose
+        .as_ref()
+        .is_some_and(|purpose| *purpose != current.purpose.as_deref());
+    // Nothing new keeps its version token, so no reader needs to hear of it.
+    if !new_text && !new_purpose {
+        tx.commit()
+            .await
+            .map_err(|error| database_error("commit unchanged message", error))?;
+        return Ok(Json(current));
+    }
+    if current.revision >= MAX_MESSAGE_REVISIONS && new_text {
         return Err(ConversationApiError::new(
             StatusCode::CONFLICT,
             "message_revision_limit",
