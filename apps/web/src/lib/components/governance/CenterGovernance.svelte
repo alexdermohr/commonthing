@@ -34,7 +34,7 @@
   let sachTitle = $state("");
   let sachSummary = $state("");
   let submitting = $state(false);
-  const keyFor = repeatableKeys();
+  const { keyFor, forget } = repeatableKeys();
   let submitError = $state("");
   let mounted = $state(false);
   let loadedCenterId = $state("");
@@ -133,6 +133,7 @@
         undefined,
         keyFor([sachTitle.trim(), sachSummary.trim(), centerId]),
       );
+      forget();
       proposals = [
         proposal,
         ...proposals.filter((item) => item.id !== proposal.id),

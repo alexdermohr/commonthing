@@ -49,7 +49,7 @@
   let removed = $derived(new Set(removedIds));
   let messageRemoved = $derived(!!message && removed.has(message.id));
   let offered = $derived(objections.filter((item) => !removed.has(item.id)));
-  const keyFor = repeatableKeys();
+  const { keyFor } = repeatableKeys();
   const controller = new AbortController();
 
   /** Newest objections first, straight from the conversation. */

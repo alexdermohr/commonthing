@@ -25,7 +25,7 @@
   let title = $state("");
   let summary = $state("");
   let submitting = $state(false);
-  const keyFor = repeatableKeys();
+  const { keyFor, forget } = repeatableKeys();
   let mounted = $state(false);
   let loadedNodeId = $state("");
   let loadGeneration = 0;
@@ -71,6 +71,7 @@
         undefined,
         keyFor([title.trim(), summary.trim(), centerId, nodeId]),
       );
+      forget();
       proposals = [
         proposal,
         ...proposals.filter((item) => item.id !== proposal.id),
