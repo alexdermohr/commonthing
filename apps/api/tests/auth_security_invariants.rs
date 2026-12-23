@@ -421,6 +421,7 @@ fn routes_dir() -> PathBuf {
 const CSRF_COVERED_MUTATING_ROUTES: &[(&str, &str)] = &[
     ("POST", "/auth/session/refresh"),
     ("POST", "/auth/logout-all"),
+    ("POST", "/auth/devices"),
     ("DELETE", "/auth/devices/{id}"),
     ("PUT", "/auth/me/email"),
     ("POST", "/auth/step-up/magic-link/request"),

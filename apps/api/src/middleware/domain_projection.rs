@@ -99,8 +99,8 @@ fn requires_database_privacy_fence(method: &Method, path: &str) -> bool {
 /// requires updating this classifier before that scheme can be enabled. The read
 /// guard remains held for the full handler so no request can observe a partially replaced
 /// accounts/nodes/edges projection.
-fn may_use_previous_projection(method: &Method, has_session_cookie: bool, path: &str) -> bool {
-    if !matches!(*method, Method::GET | Method::HEAD) || has_session_cookie {
+fn may_use_previous_projection(method: &Method, has_session: bool, path: &str) -> bool {
+    if !matches!(*method, Method::GET | Method::HEAD) || has_session {
         return false;
     }
     // Anonymous projections are allowed to defer only where stale public
@@ -373,8 +373,10 @@ pub async fn ensure_current_domain_projection(
         return next.run(request).await;
     }
 
-    let has_session_cookie = jar.get(SESSION_COOKIE_NAME).is_some();
-    if has_session_cookie && request.extensions().get::<AuthContext>().is_none() {
+    // An access without a browser is a session like any other here.
+    let has_session = jar.get(SESSION_COOKIE_NAME).is_some()
+        || super::auth::bearer_token(request.headers()).is_some();
+    if has_session && request.extensions().get::<AuthContext>().is_none() {
         return projection_unavailable(
             &state,
             "session authentication must precede domain projection",
@@ -385,7 +387,7 @@ pub async fn ensure_current_domain_projection(
         // revalidates generation + account authorization before reading nodes.
         return next.run(request).await;
     }
-    if may_use_previous_projection(request.method(), has_session_cookie, request.uri().path()) {
+    if may_use_previous_projection(request.method(), has_session, request.uri().path()) {
         if let Err(error) = state.refresh_domain_projection_for_read().await {
             return projection_unavailable(&state, error);
         }

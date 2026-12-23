@@ -1,5 +1,6 @@
 <script lang="ts">
   import { page } from "$app/stores";
+  import { readNewAccess, type NewAccess } from "$lib/api/access";
 
   let token: string | null = $derived($page.url.searchParams.get("token"));
   let challengeId: string | null = $derived(
@@ -34,6 +35,19 @@
     status = token && challengeId ? "idle" : "invalid";
   });
 
+  let access: NewAccess | null = $state(null);
+  let copyNotice = $state("");
+
+  async function copyToken() {
+    if (!access) return;
+    try {
+      await navigator.clipboard.writeText(access.token);
+      copyNotice = "Kopiert.";
+    } catch {
+      copyNotice = "Bitte markiere den Schlüssel und kopiere ihn selbst.";
+    }
+  }
+
   async function confirm() {
     if (!token || !challengeId) return;
     status = "loading";
@@ -44,6 +58,7 @@
         body: JSON.stringify({ token, challenge_id: challengeId }),
       });
       if (res.ok) {
+        access = readNewAccess(await res.json().catch(() => null));
         status = "success";
       } else {
         status = "error";
@@ -62,6 +77,29 @@
         Dieser Bestätigungslink ist unvollständig oder ungültig. Bitte fordere
         einen neuen Link an.
       </div>
+    {:else if access}
+      <p class="step-up__success" role="status">
+        Der Zugang „{access.name}“ ist eingerichtet.
+      </p>
+      <label for="access-token"
+        >Schlüssel, er wird nur dieses eine Mal angezeigt</label
+      >
+      <input
+        id="access-token"
+        class="step-up__token"
+        readonly
+        value={access.token}
+        onfocus={(event) => event.currentTarget.select()}
+      />
+      <button class="btn" onclick={() => void copyToken()}
+        >Schlüssel kopieren</button
+      >
+      <p role="status">{copyNotice}</p>
+      <p>
+        Bewahre ihn wie ein Passwort auf. Programme senden ihn als
+        <code>Authorization: Bearer</code>. Widerrufen kannst du den Zugang in
+        den <a href="/settings">Einstellungen</a>.
+      </p>
     {:else if status === "success"}
       <div class="step-up__success">
         Die Aktion wurde erfolgreich bestätigt. Du kannst dieses Fenster nun
@@ -98,6 +136,12 @@
 
   .step-up__danger {
     color: var(--color-danger, #ff6b6b);
+  }
+
+  .step-up__token {
+    width: 100%;
+    min-height: 44px;
+    font-family: monospace;
   }
 
   .step-up__success {

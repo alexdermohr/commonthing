@@ -68,12 +68,13 @@ Die folgende Übersicht wird aus den aktuellen Migrationen abgeleitet.
 
 | Spalte | Typ | Bedeutung |
 |---|---|---|
-| `id` | `TEXT` PK | serverseitige Session-ID |
+| `id` | `TEXT` PK | serverseitige Session-ID; bei einem Zugang ohne Browser `access:` und der Hash seines Schlüssels |
 | `account_id` | `TEXT` | zugehöriger Account |
 | `device_id` | `TEXT` | Browser-/Gerätebezug |
 | `created_at` | `TIMESTAMPTZ` | Erstellung |
 | `last_active` | `TIMESTAMPTZ` | letzte Aktivität |
 | `expires_at` | `TIMESTAMPTZ` | serverseitiger Ablauf |
+| `access_name` | `TEXT` | Name eines Zugangs ohne Browser, sonst leer |
 
 Derzeit besteht kein Foreign Key auf `domain_accounts`, weil lokale Legacy-,
 Import- und ausdrücklich freigegebene Rückfallpfade weiterhin JSONL-Identitäten

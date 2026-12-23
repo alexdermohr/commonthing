@@ -1,7 +1,8 @@
-use crate::auth::lock::RwLockRecover;
+use crate::auth::{digest::encode_sha256_digest, lock::RwLockRecover};
 use async_trait::async_trait;
 use chrono::{DateTime, Duration, Utc};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::sync::{Arc, RwLock};
 use thiserror::Error;
@@ -15,6 +16,10 @@ pub struct Session {
     pub created_at: DateTime<Utc>,
     pub last_active: DateTime<Utc>,
     pub expires_at: DateTime<Utc>,
+    /// Set for an access without a browser. Such a session is only reachable
+    /// with its bearer token, a browser session only with its cookie.
+    #[serde(default)]
+    pub access_name: Option<String>,
     #[serde(skip, default)]
     pub(crate) cookie_max_age_seconds: i64,
 }
@@ -41,6 +46,18 @@ pub const SESSION_TTL_ENV: &str = "AUTH_SESSION_TTL_SECONDS";
 pub const DEFAULT_SESSION_TTL_SECONDS: i64 = 30 * 24 * 60 * 60;
 pub const MIN_SESSION_TTL_SECONDS: i64 = 60 * 60;
 pub const MAX_SESSION_TTL_SECONDS: i64 = 90 * 24 * 60 * 60;
+/// An access is set up once and used unattended, so it lasts as long as any
+/// session may.
+pub const ACCESS_TTL_SECONDS: i64 = MAX_SESSION_TTL_SECONDS;
+pub const MAX_ACCESSES_PER_ACCOUNT: usize = 20;
+const ACCESS_ID_PREFIX: &str = "access:";
+
+/// The stored id of an access. The token itself is never stored, and the id
+/// does not open anything when it is presented as a cookie or as a token.
+fn access_id(token: &str) -> String {
+    let digest = Sha256::digest(token.as_bytes());
+    format!("{ACCESS_ID_PREFIX}{}", encode_sha256_digest(digest))
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SessionLifetime(Duration);
@@ -123,6 +140,12 @@ pub trait SessionOps: Send + Sync {
         account_id: String,
         existing_device_id: Option<String>,
     ) -> SessionResult<Session>;
+    async fn create_access(
+        &self,
+        id: String,
+        account_id: String,
+        name: String,
+    ) -> SessionResult<Session>;
     async fn get(&self, session_id: &str) -> SessionResult<Option<Session>>;
     async fn delete(&self, session_id: &str) -> SessionResult<()>;
     async fn touch(&self, session_id: &str) -> SessionResult<()>;
@@ -171,8 +194,34 @@ impl SessionBackend {
         self.inner.create(account_id, existing_device_id).await
     }
 
+    /// Sets up an access and returns its token, which is known only now.
+    pub async fn create_access(
+        &self,
+        account_id: String,
+        name: String,
+    ) -> SessionResult<(Session, String)> {
+        let token = format!("ct_{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+        let session = self
+            .inner
+            .create_access(access_id(&token), account_id, name)
+            .await?;
+        Ok((session, token))
+    }
+
+    /// The browser session behind a cookie value.
     pub async fn get(&self, session_id: &str) -> SessionResult<Option<Session>> {
-        self.inner.get(session_id).await
+        let session = self.inner.get(session_id).await?;
+        Ok(session.filter(|session| session.access_name.is_none()))
+    }
+
+    /// The access behind a bearer token.
+    pub async fn get_access(&self, token: &str) -> SessionResult<Option<Session>> {
+        let session = self.inner.get(&access_id(token)).await?;
+        Ok(session.filter(|session| session.access_name.is_some()))
+    }
+
+    pub async fn delete_access(&self, token: &str) -> SessionResult<()> {
+        self.inner.delete(&access_id(token)).await
     }
 
     pub async fn delete(&self, session_id: &str) -> SessionResult<()> {
@@ -228,21 +277,37 @@ impl SessionStore {
 
         let session_id = Uuid::new_v4().to_string();
         let device_id = existing_device_id.unwrap_or_else(|| Uuid::new_v4().to_string());
-        let now = Utc::now();
-        let expires_at = now + self.lifetime.duration();
+        self.insert(
+            session_id,
+            account_id,
+            device_id,
+            None,
+            self.lifetime.duration(),
+        )
+    }
 
+    fn insert(
+        &self,
+        id: String,
+        account_id: String,
+        device_id: String,
+        access_name: Option<String>,
+        lifetime: Duration,
+    ) -> Session {
+        let now = Utc::now();
         let session = Session {
-            id: session_id.clone(),
+            id: id.clone(),
             account_id,
             device_id,
             created_at: now,
             last_active: now,
-            expires_at,
-            cookie_max_age_seconds: self.lifetime.seconds(),
+            expires_at: now + lifetime,
+            access_name,
+            cookie_max_age_seconds: lifetime.num_seconds(),
         };
 
         let mut store = self.store.write_recover();
-        store.insert(session_id, session.clone());
+        store.insert(id, session.clone());
 
         session
     }
@@ -327,6 +392,22 @@ impl SessionOps for SessionStore {
         existing_device_id: Option<String>,
     ) -> SessionResult<Session> {
         Ok(SessionStore::create(self, account_id, existing_device_id))
+    }
+
+    async fn create_access(
+        &self,
+        id: String,
+        account_id: String,
+        name: String,
+    ) -> SessionResult<Session> {
+        self.cleanup_expired();
+        Ok(self.insert(
+            id,
+            account_id,
+            Uuid::new_v4().to_string(),
+            Some(name),
+            Duration::seconds(ACCESS_TTL_SECONDS),
+        ))
     }
 
     async fn get(&self, session_id: &str) -> SessionResult<Option<Session>> {
@@ -522,6 +603,7 @@ mod tests {
                 created_at: now - Duration::hours(2),
                 last_active: now - Duration::hours(2),
                 expires_at: now - Duration::hours(1),
+                access_name: None,
                 cookie_max_age_seconds: 0,
             },
         );

@@ -16,6 +16,7 @@ use serde_json::{json, Map, Value};
 use uuid::Uuid;
 
 use crate::{
+    auth::session::ACCESS_TTL_SECONDS,
     middleware::{auth::AuthContext, authz::require_authenticated},
     state::ApiState,
     telemetry::BuildInfo,
@@ -309,8 +310,26 @@ fn machine_descriptor_document(manifest: &MachineManifest, build: &BuildInfo) ->
             "safe-node-writes-v1",
             "conditional-node-mutations",
             "idempotent-node-create",
+            "access-without-browser",
             "federation-v1"
         ],
+        "authentication": {
+            "browser": {
+                "transport": "cookie",
+                "name": SESSION_COOKIE_NAME,
+                "csrf": "writes need a same-origin Origin or Referer header"
+            },
+            "access": {
+                "transport": "Authorization: Bearer <token>",
+                "rights": "exactly those of the account, never more or fewer",
+                "create": "POST /api/auth/devices",
+                "revoke": "DELETE /api/auth/devices/{id}",
+                "end_itself": "POST /api/auth/logout",
+                "lifetime_seconds": ACCESS_TTL_SECONDS,
+                "refused": "401 with error ACCESS_INVALID, never an anonymous answer",
+                "csrf": "not applicable"
+            }
+        },
         "schemas": {
             "domain": domain_schema_links(),
             "federation": federation_schema_links(),
@@ -327,8 +346,7 @@ fn machine_descriptor_document(manifest: &MachineManifest, build: &BuildInfo) ->
                     "path": "/api/machine/v1/nodes/{id}",
                     "precondition": "If-Match required"
                 },
-                "authentication": SESSION_COOKIE_NAME,
-                "csrf": "same-origin session write rules apply",
+                "authentication": "browser session or access, see authentication",
                 "audit": "existing node mutation audit and actor binding apply"
             }
         },
@@ -401,6 +419,11 @@ fn build_openapi_document(manifest: &MachineManifest) -> Result<Value, String> {
                     "type": "apiKey",
                     "in": "cookie",
                     "name": SESSION_COOKIE_NAME
+                },
+                "access": {
+                    "type": "http",
+                    "scheme": "bearer",
+                    "description": "Revocable access without a browser. It acts as its account, with the same rights and rules."
                 }
             },
             "schemas": {
@@ -502,7 +525,10 @@ fn openapi_operation(operation: &ApiOperation) -> Value {
         operation.auth.as_str(),
         "session" | "admin" | "write_role" | "handler_enforced"
     ) {
-        object.insert("security".to_string(), json!([{ "sessionCookie": [] }]));
+        object.insert(
+            "security".to_string(),
+            json!([{ "sessionCookie": [] }, { "access": [] }]),
+        );
     }
 
     if operation.method == "POST" && operation.write_safety == "operation_id_required" {
@@ -796,6 +822,20 @@ mod tests {
                 "OpenAPI components must reference {reference}"
             );
         }
+    }
+
+    #[test]
+    fn signed_in_operations_accept_cookie_and_access_alike() {
+        let document = openapi_document().expect("OpenAPI contract must build");
+        assert_eq!(
+            document["components"]["securitySchemes"]["access"]["scheme"],
+            "bearer"
+        );
+        let security = &document["paths"]["/api/proposals/{id}/vote"]["put"]["security"];
+        assert_eq!(
+            *security,
+            serde_json::json!([{ "sessionCookie": [] }, { "access": [] }])
+        );
     }
 
     #[test]

@@ -15,7 +15,7 @@ use std::{path::PathBuf, str::FromStr};
 use sqlx::postgres::{PgConnectOptions, PgPoolOptions};
 use uuid::Uuid;
 
-use weltgewebe_api::auth::session::{SessionLifetime, SessionOps};
+use weltgewebe_api::auth::session::{SessionBackend, SessionLifetime, SessionOps};
 use weltgewebe_api::auth::session_db::DbSessionStore;
 
 fn direct_database_url() -> String {
@@ -99,6 +99,50 @@ async fn db_session_store_persistence() {
     cleanup_account(&pool2, &account_id).await;
     pool1.close().await;
     pool2.close().await;
+}
+
+#[tokio::test]
+#[ignore = "requires DATABASE_URL pointing to direct PostgreSQL"]
+async fn db_access_survives_a_restart_and_its_token_is_not_stored() {
+    let pool = connect_pool().await;
+    let account_id = unique_account_id("access");
+    cleanup_account(&pool, &account_id).await;
+
+    let (access, token) = SessionBackend::new(DbSessionStore::new(pool.clone()))
+        .create_access(account_id.clone(), "Werkstatt-Skript".to_string())
+        .await
+        .expect("create access");
+
+    let restarted = SessionBackend::new(DbSessionStore::new(pool.clone()));
+    let found = restarted
+        .get_access(&token)
+        .await
+        .expect("get access")
+        .expect("access persists");
+    assert_eq!(found.account_id, account_id);
+    assert_eq!(found.access_name.as_deref(), Some("Werkstatt-Skript"));
+    // Whoever reads the table can use neither the token nor the stored id.
+    let (id, row): (String, String) =
+        sqlx::query_as("SELECT id, sessions::text FROM sessions WHERE account_id = $1")
+            .bind(&account_id)
+            .fetch_one(&pool)
+            .await
+            .expect("read stored access");
+    assert!(!row.contains(&token));
+    assert!(restarted.get(&id).await.expect("as cookie").is_none());
+    assert!(restarted.get_access(&id).await.expect("as token").is_none());
+
+    restarted
+        .delete_by_device(&account_id, &access.device_id)
+        .await
+        .expect("revoke");
+    assert!(restarted
+        .get_access(&token)
+        .await
+        .expect("get revoked")
+        .is_none());
+    cleanup_account(&pool, &account_id).await;
+    pool.close().await;
 }
 
 #[tokio::test]

@@ -43,10 +43,10 @@ use self::{
         move_profile_tag_to_resource, update_own_garnrolle_profile,
     },
     auth::{
-        consume_login_get, consume_login_post, consume_step_up, dev_login, list_dev_accounts,
-        list_devices, logout, logout_all, me, passkey_auth_options, passkey_auth_verify,
-        passkey_register_options, passkey_register_verify, remove_device, request_login,
-        request_step_up, session, session_refresh, update_email,
+        consume_login_get, consume_login_post, consume_step_up, create_access, dev_login,
+        list_dev_accounts, list_devices, logout, logout_all, me, passkey_auth_options,
+        passkey_auth_verify, passkey_register_options, passkey_register_verify, remove_device,
+        request_login, request_step_up, session, session_refresh, update_email,
     },
     circles::{
         accept_invitation, create_circle, invite_account, leave_circle, list_circle_members,
@@ -333,7 +333,7 @@ pub fn api_router() -> Router<ApiState> {
         )
         .route("/auth/logout", post(logout))
         .route("/auth/logout-all", post(logout_all))
-        .route("/auth/devices", get(list_devices))
+        .route("/auth/devices", get(list_devices).post(create_access))
         .route("/auth/devices/{id}", axum::routing::delete(remove_device))
         .route("/auth/me", get(me))
         .route("/auth/me/email", axum::routing::put(update_email))

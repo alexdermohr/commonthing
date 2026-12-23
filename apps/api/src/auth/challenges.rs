@@ -14,6 +14,7 @@ pub enum ChallengeIntent {
     RemoveDevice { target_device_id: String },
     UpdateEmail { new_email: String },
     BeginPasskeyRegistration,
+    CreateAccess { name: String },
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]

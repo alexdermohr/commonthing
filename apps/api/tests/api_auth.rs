@@ -6194,3 +6194,227 @@ async fn passkey_auth_options_rejects_missing_body_with_json_error_without_cooki
     assert_eq!(json["error"], "INVALID_REQUEST");
     Ok(())
 }
+
+/// Everything a program does with an access, without a browser or a cookie.
+struct AccessClient {
+    app: Router,
+    state: ApiState,
+}
+
+impl AccessClient {
+    fn new() -> Result<Self> {
+        let state = test_state_with_accounts()?;
+        let app = Router::new()
+            .merge(api_router())
+            .route_layer(axum::middleware::from_fn_with_state(
+                state.clone(),
+                weltgewebe_api::middleware::auth::auth_middleware,
+            ))
+            .layer(axum::middleware::from_fn(
+                weltgewebe_api::middleware::csrf::require_csrf,
+            ))
+            .with_state(state.clone());
+        Ok(Self { app, state })
+    }
+
+    async fn send(
+        &self,
+        method: &str,
+        path: &str,
+        credential: (&str, &str),
+        body: Option<serde_json::Value>,
+    ) -> Result<(StatusCode, HeaderMap, serde_json::Value)> {
+        let request = Request::builder()
+            .method(method)
+            .uri(path)
+            .header("Host", "localhost")
+            .header(credential.0, credential.1)
+            .header("Content-Type", "application/json")
+            .body(body::Body::from(
+                body.map(|body| body.to_string()).unwrap_or_default(),
+            ))?;
+        let response = self.app.clone().oneshot(request).await?;
+        let (parts, body) = response.into_parts();
+        let bytes = body::to_bytes(body, usize::MAX).await?;
+        Ok((
+            parts.status,
+            parts.headers,
+            serde_json::from_slice(&bytes).unwrap_or_default(),
+        ))
+    }
+
+    /// Sets up an access for `u1` from a session that already exists.
+    async fn set_up(&self, name: &str) -> Result<(String, String)> {
+        let session = create_session(&self.state, "u1", None).await;
+        let cookie = format!("{SESSION_COOKIE_NAME}={}", session.id);
+        let request = Request::post("/auth/devices")
+            .header("Host", "localhost")
+            .header("Origin", "http://localhost")
+            .header("Cookie", &cookie)
+            .header("Content-Type", "application/json")
+            .body(body::Body::from(
+                serde_json::json!({ "name": name }).to_string(),
+            ))?;
+        let response = self.app.clone().oneshot(request).await?;
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+        let body = body::to_bytes(response.into_body(), usize::MAX).await?;
+        let body: serde_json::Value = serde_json::from_slice(&body)?;
+        assert_eq!(body["error"], "STEP_UP_REQUIRED");
+        let challenge_id = body["challenge_id"].as_str().context("challenge")?;
+
+        let mailed = self.state.step_up_tokens.create(
+            challenge_id.to_string(),
+            "u1".to_string(),
+            session.device_id,
+        );
+        let request = Request::post("/auth/step-up/magic-link/consume")
+            .header("Host", "localhost")
+            .header("Origin", "http://localhost")
+            .header("Cookie", &cookie)
+            .header("Content-Type", "application/json")
+            .body(body::Body::from(
+                serde_json::json!({ "token": mailed, "challenge_id": challenge_id }).to_string(),
+            ))?;
+        let response = self.app.clone().oneshot(request).await?;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()["cache-control"], "no-store");
+        assert!(response.headers().get(SET_COOKIE).is_none());
+        let body = body::to_bytes(response.into_body(), usize::MAX).await?;
+        let body: serde_json::Value = serde_json::from_slice(&body)?;
+        assert_eq!(body["access"]["name"], name.trim());
+        Ok((
+            body["token"].as_str().context("token")?.to_string(),
+            body["device_id"].as_str().context("device")?.to_string(),
+        ))
+    }
+}
+
+#[tokio::test]
+#[serial]
+async fn access_without_browser_acts_as_its_account_until_it_is_revoked() -> Result<()> {
+    let client = AccessClient::new()?;
+    let (token, device_id) = client.set_up(" Werkstattrechner ").await?;
+    let bearer = format!("Bearer {token}");
+    let access = ("Authorization", bearer.as_str());
+
+    let (status, headers, me) = client.send("GET", "/auth/me", access, None).await?;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(me["account_id"], "u1");
+    assert!(headers.get(SET_COOKIE).is_none(), "no cookie for a program");
+
+    // A write reaches its handler without an Origin, there is no cookie to abuse.
+    let (status, _, body) = client
+        .send(
+            "POST",
+            "/auth/devices",
+            access,
+            Some(serde_json::json!({ "name": "   " })),
+        )
+        .await?;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(body["error"], "ACCESS_NAME_INVALID");
+
+    let (_, _, devices) = client.send("GET", "/auth/devices", access, None).await?;
+    let listed: Vec<_> = devices
+        .as_array()
+        .context("devices")?
+        .iter()
+        .filter(|device| device.get("access").is_some())
+        .collect();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0]["device_id"], device_id);
+    assert_eq!(listed[0]["access"]["name"], "Werkstattrechner");
+    assert_eq!(listed[0]["current"], true);
+
+    // Another session of the account ends it at once, its own stays signed in.
+    let other = create_session(&client.state, "u1", None).await;
+    let request = Request::delete(format!("/auth/devices/{device_id}"))
+        .header("Host", "localhost")
+        .header("Origin", "http://localhost")
+        .header("Cookie", format!("{SESSION_COOKIE_NAME}={}", other.id))
+        .body(body::Body::empty())?;
+    let response = client.app.clone().oneshot(request).await?;
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    assert!(get_session(&client.state, &other.id).await.is_some());
+
+    for path in ["/auth/me", "/auth/session", "/nodes"] {
+        let (status, headers, body) = client.send("GET", path, access, None).await?;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}");
+        assert_eq!(body["error"], "ACCESS_INVALID");
+        assert_eq!(
+            headers["www-authenticate"],
+            "Bearer error=\"invalid_token\""
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[serial]
+async fn access_and_cookie_do_not_open_each_other() -> Result<()> {
+    let client = AccessClient::new()?;
+    let (token, device_id) = client.set_up("Skript").await?;
+
+    let stored = client.state.sessions.list_by_account("u1").await?;
+    let access = stored
+        .iter()
+        .find(|session| session.device_id == device_id)
+        .context("stored access")?;
+    assert!(
+        !access.id.contains(&token),
+        "the token itself is not stored"
+    );
+    let browser = stored
+        .iter()
+        .find(|session| session.device_id != device_id)
+        .context("browser session")?;
+
+    for value in [&token, &access.id] {
+        let cookie = format!("{SESSION_COOKIE_NAME}={value}");
+        let (_, _, body) = client
+            .send("GET", "/auth/session", ("Cookie", &cookie), None)
+            .await?;
+        assert_eq!(body["authenticated"], false);
+    }
+    for value in [&browser.id, &access.id, &String::new()] {
+        let bearer = format!("Bearer {value}");
+        let (status, _, _) = client
+            .send("GET", "/auth/session", ("Authorization", &bearer), None)
+            .await?;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+#[serial]
+async fn access_ends_with_logout_disabling_and_logout_everywhere() -> Result<()> {
+    let client = AccessClient::new()?;
+
+    let (token, _) = client.set_up("Eins").await?;
+    let bearer = format!("Bearer {token}");
+    let access = ("Authorization", bearer.as_str());
+    let (status, _, _) = client.send("POST", "/auth/logout", access, None).await?;
+    assert_eq!(status, StatusCode::OK);
+    let (status, _, _) = client.send("GET", "/auth/me", access, None).await?;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    let (token, _) = client.set_up("Zwei").await?;
+    client.state.sessions.delete_all_by_account("u1").await?;
+    assert!(client.state.sessions.get_access(&token).await?.is_none());
+
+    let (token, _) = client.set_up("Drei").await?;
+    {
+        let mut accounts = client.state.accounts.write().await;
+        let mut account = accounts.get("u1").context("account")?.clone();
+        account.public.disabled = true;
+        accounts.insert(account);
+    }
+    let bearer = format!("Bearer {token}");
+    let (status, _, _) = client
+        .send("GET", "/nodes", ("Authorization", &bearer), None)
+        .await?;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert!(client.state.sessions.get_access(&token).await?.is_none());
+    Ok(())
+}
