@@ -109,7 +109,7 @@ liegen hinter dem Titel.
 - Archivierte Gespräche bleiben lesbar und nehmen nichts mehr an.
 - Das Gespräch eines Antrags zeigt dessen Status und Frist und führt zum Antrag.
   Mit der Entscheidung schließt es (`lifecycle_state: closed`). Ein noch nicht
-  gesendeter Entwurf bleibt dann zum Kopieren stehen.
+  gesendeter Entwurf bleibt dann zum Kopieren stehen, bis er verworfen wird.
 - Wer angemeldet ist, kann auf jeden Beitrag antworten, einen Einwand erheben
   oder den Link dorthin kopieren. `&beitrag=…` öffnet das Gespräch an dieser
   Stelle.

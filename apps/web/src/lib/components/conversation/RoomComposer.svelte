@@ -65,8 +65,9 @@
   let left = false;
   onDestroy(() => (left = true));
   $effect(() => {
-    drafted = !!draft.trim();
+    // Stored first: a closed room asks the store whether to keep this field.
     save();
+    drafted = !!draft.trim();
   });
 
   function current(): Draft {
@@ -256,6 +257,10 @@
         ><path d="M12 19V5M6 11l6-6 6 6" /></svg
       >
     </button>
+  {:else}
+    <button type="button" class="wg-button discard" onclick={reset}
+      >Entwurf verwerfen</button
+    >
   {/if}
 </form>
 
@@ -278,6 +283,10 @@
   form.closed .unsent {
     color: var(--muted);
     font-size: 0.85rem;
+  }
+  .discard {
+    align-self: flex-end;
+    min-height: 44px;
   }
   form:has(textarea:focus-visible) {
     outline: 3px solid var(--accent);
