@@ -39,6 +39,7 @@ use config::{
 use middleware::auth::auth_middleware;
 use middleware::csrf::require_csrf;
 use middleware::domain_projection::ensure_current_domain_projection;
+use middleware::problem::json_problems;
 use routes::{api_router, health::health_routes, meta::meta_routes};
 use sqlx::{migrate::Migrator, postgres::PgPoolOptions, PgPool, Row};
 use state::ApiState;
@@ -553,7 +554,8 @@ async fn start(
                 // revalidates account status and role against the guarded
                 // current generation before admitting the handler.
                 .route_layer(from_fn_with_state(state.clone(), auth_middleware))
-                .layer(axum::middleware::from_fn(require_csrf)),
+                .layer(axum::middleware::from_fn(require_csrf))
+                .layer(axum::middleware::from_fn(json_problems)),
         )
         // Serve at /api for direct access (e.g. apps/web fallback)
         .nest(
@@ -568,7 +570,8 @@ async fn start(
                 // revalidates account status and role against the guarded
                 // current generation before admitting the handler.
                 .route_layer(from_fn_with_state(state.clone(), auth_middleware))
-                .layer(axum::middleware::from_fn(require_csrf)),
+                .layer(axum::middleware::from_fn(require_csrf))
+                .layer(axum::middleware::from_fn(json_problems)),
         )
         .merge(health_routes())
         .merge(meta_routes())

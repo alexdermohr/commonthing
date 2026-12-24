@@ -236,6 +236,10 @@ test("Ein Einwand meint die gelesene Fassung und folgt Änderung und Entfernung"
   const objection = entry(page, 40);
   await expect(objection).toContainText("Einwand gegen Jonas");
   await expect(objection).toContainText("Beitrag 1 zum Reparieren.");
+  // The log keeps its list: each contribution stays an item of it.
+  await expect(
+    page.getByRole("log").getByRole("list").getByRole("listitem").first(),
+  ).toBeVisible();
   expect(room.posts[0].body).toEqual({
     content: "Das gilt nicht überall.",
     references: [

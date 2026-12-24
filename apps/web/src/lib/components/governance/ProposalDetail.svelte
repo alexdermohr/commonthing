@@ -35,6 +35,13 @@
   let statusLabel = $state<HTMLSpanElement>();
   let withdrawalId: string | null = null;
 
+  // One veto per Garnrolle; a second one would only be refused.
+  let ownVeto = $derived.by(
+    () =>
+      !!proposal?.vetoes.some(
+        (item) => item.weber_account_id === $authStore.account_id,
+      ),
+  );
   let canDecide = $derived.by(
     () =>
       $authStore.authenticated &&
@@ -66,6 +73,10 @@
 
   function describeError(cause: unknown): string {
     if (cause instanceof GovernanceApiError) {
+      if (cause.code === "own_proposal")
+        return "Über den eigenen Antrag entscheiden andere.";
+      if (cause.code === "already_vetoed")
+        return "Du hast gegen diesen Antrag bereits ein Veto eingelegt.";
       if (cause.status === 403)
         return "Diese Aktion ist für deinen Account nicht zulässig.";
       if (cause.status === 409)
@@ -318,12 +329,9 @@
               <article>
                 <div class="entry-meta">
                   <strong
-                    >{item.objection
-                      ? "Einwand von"
-                      : "Beitrag von"}
+                    >{item.objection ? "Einwand von" : "Beitrag von"}
                     {item.author_title}</strong
-                  >{#if item.state === "changed"}<span
-                      >seitdem geändert</span
+                  >{#if item.state === "changed"}<span>seitdem geändert</span
                     >{/if}
                 </div>
                 <p>
@@ -449,7 +457,7 @@
       </section>
     {/if}
 
-    {#if canDecide && proposal.status === "consent"}
+    {#if canDecide && proposal.status === "consent" && !ownVeto}
       <section class="card action-card" aria-labelledby="veto-heading">
         <h2 id="veto-heading">Begründetes Veto einlegen</h2>
         <p>
@@ -457,7 +465,9 @@
           ersten sieben Tage eine weitere siebentägige Gesprächs- und
           Abstimmungsphase.
         </p>
+        <label for="veto-reason">Begründung</label>
         <textarea
+          id="veto-reason"
           bind:value={vetoReason}
           maxlength="2000"
           rows="4"
@@ -481,6 +491,7 @@
           {#each ["ja", "nein", "enthaltung"] as choice}
             <button
               class:active={proposal.own_vote === choice}
+              aria-pressed={proposal.own_vote === choice}
               onclick={() => vote(choice as VoteChoice)}
               disabled={submitting}
             >
@@ -542,10 +553,11 @@
     padding: 5px 10px;
     border-radius: 999px;
     background: var(--panel-border);
+    color: var(--text);
   }
   .topline span.open {
     background: var(--accent-soft);
-    color: var(--accent);
+    color: var(--text);
   }
   .eyebrow {
     margin: 28px 0 5px;
@@ -582,6 +594,9 @@
   dd {
     margin: 3px 0 0;
     font-weight: 700;
+  }
+  dd a {
+    color: var(--accent);
   }
   .card,
   .error {

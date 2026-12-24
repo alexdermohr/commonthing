@@ -206,6 +206,20 @@ describe("governance API", () => {
     await expect(submitVote("p1", "nein")).rejects.toMatchObject({
       status: 409,
       message: "wrong phase",
+      code: "",
+    });
+  });
+
+  it("carries the reason a refusal names", async () => {
+    const answer = { code: "own_proposal", message: "not on your own" };
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue(Response.json(answer, { status: 403 })),
+    );
+
+    await expect(submitVote("p1", "nein")).rejects.toMatchObject({
+      status: 403,
+      ...answer,
     });
   });
 });

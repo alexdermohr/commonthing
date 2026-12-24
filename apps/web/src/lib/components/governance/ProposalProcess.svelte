@@ -38,7 +38,6 @@
       <li
         class:complete={step.state === "complete"}
         class:current={step.state === "current"}
-        class:upcoming={step.state === "upcoming"}
         aria-current={step.state === "current" ? "step" : undefined}
         aria-label={`${step.label}: ${step.state === "complete" ? "abgeschlossen" : step.state === "current" ? "aktuell" : "steht noch aus"}`}
         data-testid={`proposal-process-step-${step.id}`}
@@ -138,11 +137,8 @@
   }
   .steps li.current {
     background: var(--accent-soft);
-    color: var(--accent);
+    color: var(--text);
     box-shadow: inset 0 0 0 1px var(--accent);
-  }
-  .steps li.upcoming {
-    opacity: 0.72;
   }
   .marker {
     display: grid;

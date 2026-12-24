@@ -1,4 +1,4 @@
-use std::sync::LazyLock;
+use std::{collections::BTreeMap, sync::LazyLock};
 
 use axum::{
     extract::{Path, State},
@@ -33,6 +33,9 @@ use super::{
 
 pub const MACHINE_PROTOCOL: &str = "weltgewebe-machine/1";
 const OPERATION_MANIFEST: &str = include_str!("../../../../contracts/machine/operations.json");
+/// What an operation takes and returns. Operations that are not listed here
+/// appear in the document without payloads instead of with guessed ones.
+const PAYLOAD_CONTRACT: &str = include_str!("../../../../contracts/machine/payloads.json");
 
 const DOMAIN_SCHEMAS: &[(&str, &str)] = &[
     (
@@ -101,6 +104,37 @@ struct ApiOperation {
     write_safety: String,
 }
 
+#[derive(Clone, Debug, Deserialize)]
+struct PayloadContract {
+    schemas: Map<String, Value>,
+    /// Reasons any operation can be refused for, by status.
+    common_refusals: BTreeMap<String, Vec<String>>,
+    /// Keyed by `METHOD path`, as in the operation manifest.
+    operations: BTreeMap<String, OperationPayload>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OperationPayload {
+    summary: String,
+    #[serde(default)]
+    query: Vec<QueryParameter>,
+    request: Option<String>,
+    /// Schema name by status, `[name]` for a list, null for an empty answer.
+    responses: BTreeMap<String, Value>,
+    /// The operation's own reasons by status.
+    #[serde(default)]
+    refusals: BTreeMap<String, Vec<String>>,
+    problem: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct QueryParameter {
+    name: String,
+    description: String,
+    schema: Value,
+}
+
 static MACHINE_MANIFEST: LazyLock<Result<MachineManifest, String>> =
     LazyLock::new(|| serde_json::from_str(OPERATION_MANIFEST).map_err(|error| error.to_string()));
 
@@ -108,7 +142,8 @@ static BUILD_INFO: LazyLock<BuildInfo> = LazyLock::new(BuildInfo::collect);
 
 static OPENAPI_DOCUMENT: LazyLock<Result<Value, String>> = LazyLock::new(|| {
     let manifest = machine_manifest().map_err(|error| error.to_string())?;
-    build_openapi_document(manifest)
+    let payloads = serde_json::from_str(PAYLOAD_CONTRACT).map_err(|error| error.to_string())?;
+    build_openapi_document(manifest, payloads)
 });
 
 static OPENAPI_BODY: LazyLock<Result<String, String>> = LazyLock::new(|| {
@@ -326,7 +361,7 @@ fn machine_descriptor_document(manifest: &MachineManifest, build: &BuildInfo) ->
                 "revoke": "DELETE /api/auth/devices/{id}",
                 "end_itself": "POST /api/auth/logout",
                 "lifetime_seconds": ACCESS_TTL_SECONDS,
-                "refused": "401 with error ACCESS_INVALID, never an anonymous answer",
+                "refused": "401 with code access_invalid, never an anonymous answer",
                 "csrf": "not applicable"
             }
         },
@@ -397,19 +432,25 @@ async fn openapi() -> Response {
     }
 }
 
-fn build_openapi_document(manifest: &MachineManifest) -> Result<Value, String> {
+fn build_openapi_document(
+    manifest: &MachineManifest,
+    payloads: PayloadContract,
+) -> Result<Value, String> {
     let mut paths = Map::new();
 
     for operation in &manifest.operations {
-        insert_openapi_operation(&mut paths, operation)?;
+        let payload = payloads
+            .operations
+            .get(&format!("{} {}", operation.method, operation.path));
+        insert_openapi_operation(&mut paths, operation, payload)?;
     }
 
-    Ok(json!({
+    let mut document = json!({
         "openapi": "3.1.0",
         "info": {
             "title": "commonThing Machine Surface",
             "version": manifest.schema_version.to_string(),
-            "description": "Machine-discoverable operation surface. Handler-specific payloads are explicitly marked instead of guessed; canonical JSON Schemas are linked separately."
+            "description": "Machine-discoverable operation surface. Operations marked x-weltgewebe-payload: not-listed have no published payloads yet; the others name what they take, answer and refuse. Reasons any operation can be refused for are in x-weltgewebe-common-codes."
         },
         "servers": [{ "url": "/" }],
         "paths": paths,
@@ -447,14 +488,20 @@ fn build_openapi_document(manifest: &MachineManifest) -> Result<Value, String> {
             }
         },
         "x-weltgewebe-contract": manifest.contract.as_str(),
-        "x-weltgewebe-completeness": "operation-surface-plus-core-schemas",
+        "x-weltgewebe-completeness": "operation-surface-plus-listed-payloads",
+        "x-weltgewebe-common-codes": payloads.common_refusals,
         "x-weltgewebe-discovery": "/.well-known/weltgewebe"
-    }))
+    });
+    if let Some(schemas) = document["components"]["schemas"].as_object_mut() {
+        schemas.extend(payloads.schemas);
+    }
+    Ok(document)
 }
 
 fn insert_openapi_operation(
     paths: &mut Map<String, Value>,
     operation: &ApiOperation,
+    payload: Option<&OperationPayload>,
 ) -> Result<(), String> {
     let item = paths
         .entry(operation.path.clone())
@@ -467,12 +514,57 @@ fn insert_openapi_operation(
     };
     item.insert(
         operation.method.to_ascii_lowercase(),
-        openapi_operation(operation),
+        openapi_operation(operation, payload),
     );
     Ok(())
 }
 
-fn openapi_operation(operation: &ApiOperation) -> Value {
+fn schema_content(name: &str, list: bool) -> Value {
+    let one = json!({ "$ref": format!("#/components/schemas/{name}") });
+    let schema = if list {
+        json!({ "type": "array", "items": one })
+    } else {
+        one
+    };
+    json!({ "application/json": { "schema": schema } })
+}
+
+fn payload_responses(payload: &OperationPayload) -> Value {
+    let problem = payload.problem.as_deref().unwrap_or("Problem");
+    let mut responses = Map::new();
+    for (status, body) in &payload.responses {
+        let mut response = Map::new();
+        response.insert("description".to_string(), json!("The answer"));
+        let named = body
+            .as_str()
+            .map(|name| (name, false))
+            .or_else(|| Some((body.get(0)?.as_str()?, true)));
+        if let Some((name, list)) = named {
+            response.insert("content".to_string(), schema_content(name, list));
+        }
+        responses.insert(status.clone(), Value::Object(response));
+    }
+    for (status, codes) in &payload.refusals {
+        responses.insert(
+            status.clone(),
+            json!({
+                "description": format!("Refused with code {}", codes.join(", ")),
+                "content": schema_content(problem, false),
+                "x-weltgewebe-codes": codes,
+            }),
+        );
+    }
+    responses.insert(
+        "default".to_string(),
+        json!({
+            "description": "Any other refusal",
+            "content": schema_content(problem, false),
+        }),
+    );
+    Value::Object(responses)
+}
+
+fn openapi_operation(operation: &ApiOperation, payload: Option<&OperationPayload>) -> Value {
     let mut object = Map::new();
     object.insert(
         "operationId".to_string(),
@@ -480,19 +572,30 @@ fn openapi_operation(operation: &ApiOperation) -> Value {
     );
     object.insert(
         "summary".to_string(),
-        Value::String(format!("{} {}", operation.method, operation.path)),
+        Value::String(payload.map_or_else(
+            || format!("{} {}", operation.method, operation.path),
+            |payload| payload.summary.clone(),
+        )),
     );
     object.insert(
         "responses".to_string(),
-        json!({
-            "200": { "description": "Successful response" },
-            "default": { "description": "Error response" }
-        }),
+        payload.map_or_else(
+            || {
+                json!({
+                    "200": { "description": "Successful response" },
+                    "default": { "description": "Error response" }
+                })
+            },
+            payload_responses,
+        ),
     );
     object.insert(
         "x-weltgewebe-auth".to_string(),
         Value::String(operation.auth.clone()),
     );
+    if payload.is_none() {
+        object.insert("x-weltgewebe-payload".to_string(), json!("not-listed"));
+    }
     object.insert(
         "x-weltgewebe-write-safety".to_string(),
         Value::String(operation.write_safety.clone()),
@@ -517,6 +620,15 @@ fn openapi_operation(operation: &ApiOperation) -> Value {
             "schema": { "type": "string", "format": "uuid" }
         }));
     }
+    for parameter in payload.iter().flat_map(|payload| &payload.query) {
+        parameters.push(json!({
+            "name": parameter.name,
+            "in": "query",
+            "required": false,
+            "description": parameter.description,
+            "schema": parameter.schema,
+        }));
+    }
     if !parameters.is_empty() {
         object.insert("parameters".to_string(), Value::Array(parameters));
     }
@@ -531,7 +643,12 @@ fn openapi_operation(operation: &ApiOperation) -> Value {
         );
     }
 
-    if operation.method == "POST" && operation.write_safety == "operation_id_required" {
+    if let Some(name) = payload.and_then(|payload| payload.request.as_deref()) {
+        object.insert(
+            "requestBody".to_string(),
+            json!({ "required": true, "content": schema_content(name, false) }),
+        );
+    } else if operation.method == "POST" && operation.write_safety == "operation_id_required" {
         object.insert(
             "requestBody".to_string(),
             json!({
@@ -649,7 +766,8 @@ mod tests {
     use serde_json::Value;
 
     use super::{
-        machine_manifest, openapi_document, DOMAIN_SCHEMAS, FEDERATION_SCHEMAS, MACHINE_PROTOCOL,
+        machine_manifest, openapi_document, PayloadContract, DOMAIN_SCHEMAS, FEDERATION_SCHEMAS,
+        MACHINE_PROTOCOL, PAYLOAD_CONTRACT,
     };
 
     /// Best-effort source smoke guard for literal router path declarations.
@@ -843,6 +961,74 @@ mod tests {
         let document = openapi_document().expect("OpenAPI contract must build");
         assert_eq!(document["openapi"], "3.1.0");
         assert_eq!(document["x-weltgewebe-contract"], MACHINE_PROTOCOL);
+    }
+
+    #[test]
+    fn listed_payloads_belong_to_known_operations_and_schemas() {
+        fn references<'a>(value: &'a Value, found: &mut BTreeSet<&'a str>) {
+            match value {
+                Value::Object(fields) => {
+                    for (name, value) in fields {
+                        match value.as_str() {
+                            Some(target) if name == "$ref" => {
+                                found.insert(target);
+                            }
+                            _ => references(value, found),
+                        }
+                    }
+                }
+                Value::Array(items) => items.iter().for_each(|item| references(item, found)),
+                _ => {}
+            }
+        }
+
+        let manifest = machine_manifest().expect("machine manifest must parse");
+        let payloads: PayloadContract =
+            serde_json::from_str(PAYLOAD_CONTRACT).expect("payload contract must parse");
+        let known: BTreeSet<_> = manifest
+            .operations
+            .iter()
+            .map(|operation| format!("{} {}", operation.method, operation.path))
+            .collect();
+        for operation in payloads.operations.keys() {
+            assert!(known.contains(operation), "{operation} is no operation");
+        }
+
+        let document = openapi_document().expect("OpenAPI document must build");
+        let mut found = BTreeSet::new();
+        references(document, &mut found);
+        for target in found.iter().filter_map(|target| target.strip_prefix('#')) {
+            assert!(document.pointer(target).is_some(), "#{target} is missing");
+        }
+    }
+
+    #[test]
+    fn listed_refusal_codes_are_ones_the_api_gives() {
+        let sources = [
+            include_str!("auth.rs"),
+            include_str!("conversations.rs"),
+            include_str!("governance.rs"),
+            include_str!("message_history.rs"),
+            include_str!("proposal_sources.rs"),
+            include_str!("standalone_conversations.rs"),
+            include_str!("../middleware/auth.rs"),
+            include_str!("../middleware/problem.rs"),
+        ];
+        let payloads: PayloadContract =
+            serde_json::from_str(PAYLOAD_CONTRACT).expect("payload contract must parse");
+        for code in payloads
+            .operations
+            .values()
+            .map(|operation| &operation.refusals)
+            .chain([&payloads.common_refusals])
+            .flat_map(|refusals| refusals.values().flatten())
+        {
+            let given = format!("\"{code}\"");
+            assert!(
+                sources.iter().any(|source| source.contains(&given)),
+                "no handler gives {code}"
+            );
+        }
     }
 
     #[test]

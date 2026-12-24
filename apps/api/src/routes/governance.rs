@@ -11,7 +11,7 @@
 //! und idempotent finalisiert (zusätzlich läuft der Sweeper in `lib.rs`).
 
 use axum::{
-    extract::{Path, Query, State},
+    extract::{rejection::JsonRejection, Path, Query, State},
     http::{header, HeaderMap, StatusCode},
     response::{IntoResponse, Response},
     Extension, Json,
@@ -20,15 +20,15 @@ use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sqlx::{PgPool, Postgres, Transaction};
-use std::{env, sync::OnceLock};
+use std::{borrow::Cow, env, sync::OnceLock};
 use tokio::{
     sync::SemaphorePermit,
     time::{timeout, Duration},
 };
 
 use super::conversations::{
-    parse_conversation_id, parse_idempotency_key, post_message, require_conversation_read_access,
-    ConversationApiError, CreateMessageRequest,
+    idempotency_conflict, json_body, parse_conversation_id, parse_idempotency_key, post_message,
+    require_conversation_read_access, ConversationApiError as ApiError, CreateMessageRequest,
 };
 use super::proposal_sources::{load_source, parse_source, ProposalSourceView};
 use super::webgemeindezentren::{
@@ -46,8 +46,6 @@ use crate::governance::{
 };
 use crate::middleware::auth::AuthContext;
 use crate::state::{reserve_postgres_domain_operation, ApiState};
-
-type ApiError = (StatusCode, String);
 
 const GUEST_EXIT_STEP_UP_ENABLED_ENV: &str = "AUTH_GUEST_EXIT_STEP_UP_ENABLED";
 static GUEST_EXIT_STEP_UP_ENABLED: OnceLock<bool> = OnceLock::new();
@@ -101,16 +99,19 @@ fn require_pool(state: &ApiState) -> Result<&PgPool, ApiError> {
     if state.config.domain_read_source != DomainReadSource::Postgres
         || state.config.domain_account_write_source != DomainAccountWriteSource::Postgres
     {
-        return Err((
+        return Err(ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
-            "governance requires PostgreSQL as the canonical account read and write source"
-                .to_string(),
+            "governance_unavailable",
+            "governance requires PostgreSQL as the canonical account read and write source",
         ));
     }
-    state.db_pool.as_ref().ok_or((
-        StatusCode::SERVICE_UNAVAILABLE,
-        "governance requires a configured PostgreSQL database".to_string(),
-    ))
+    state.db_pool.as_ref().ok_or_else(|| {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "governance_unavailable",
+            "governance requires a configured PostgreSQL database",
+        )
+    })
 }
 
 fn require_guest_exit_pool(state: &ApiState) -> Result<&PgPool, ApiError> {
@@ -119,24 +120,28 @@ fn require_guest_exit_pool(state: &ApiState) -> Result<&PgPool, ApiError> {
         || state.config.domain_node_write_source != DomainNodeWriteSource::Postgres
         || state.config.domain_edge_write_source != DomainEdgeWriteSource::Postgres
     {
-        return Err((
+        return Err(ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
-            "guest exit requires PostgreSQL as the canonical account, node and edge source"
-                .to_string(),
+            "guest_exit_unavailable",
+            "guest exit requires PostgreSQL as the canonical account, node and edge source",
         ));
     }
-    state.db_pool.as_ref().ok_or((
-        StatusCode::SERVICE_UNAVAILABLE,
-        "guest exit requires a configured PostgreSQL database".to_string(),
-    ))
+    state.db_pool.as_ref().ok_or_else(|| {
+        ApiError::new(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "guest_exit_unavailable",
+            "guest exit requires a configured PostgreSQL database",
+        )
+    })
 }
 
 fn internal_error(context: &'static str) -> impl Fn(sqlx::Error) -> ApiError {
     move |error| {
         tracing::error!(error = %error, context, "governance database operation failed");
-        (
+        ApiError::new(
             StatusCode::INTERNAL_SERVER_ERROR,
-            "governance operation failed".to_string(),
+            "governance_failed",
+            "governance operation failed",
         )
     }
 }
@@ -149,9 +154,10 @@ fn internal_error(context: &'static str) -> impl Fn(sqlx::Error) -> ApiError {
 // This also prevents another API process from publishing an old public node
 // target after its public -> private update has committed.
 fn proposal_privacy_unavailable() -> ApiError {
-    (
+    ApiError::new(
         StatusCode::SERVICE_UNAVAILABLE,
-        "proposal privacy snapshot unavailable".to_string(),
+        "governance_unavailable",
+        "proposal privacy snapshot unavailable",
     )
 }
 
@@ -216,9 +222,9 @@ async fn committed_proposal_response(
         .await;
         match checked {
             Ok(response) => return response,
-            Err((error_status, _)) => {
+            Err(error) => {
                 tracing::warn!(
-                    %error_status,
+                    error_status = %error.status(),
                     "Post-commit proposal privacy snapshot unavailable; returning successful redacted mutation result"
                 );
                 proposal.target_node_id = None;
@@ -229,29 +235,17 @@ async fn committed_proposal_response(
     (status, private_no_store_json(proposal_view(proposal, now))).into_response()
 }
 
-fn proposal_key_conflict() -> ApiError {
-    (
-        StatusCode::CONFLICT,
-        "the Idempotency-Key was already used for a different proposal".to_string(),
-    )
-}
-
 /// Ein Antrag darf ohne Schlüssel gestellt werden. Mit `Idempotency-Key` liefert
 /// jede Wiederholung derselben Anfrage den vorhandenen Antrag.
 fn proposal_idempotency(
     headers: &HeaderMap,
     normalized_request: &Value,
 ) -> Result<Option<ProposalIdempotency>, ApiError> {
-    let Some(raw) = headers.get("Idempotency-Key") else {
+    if !headers.contains_key("idempotency-key") {
         return Ok(None);
-    };
-    let key = raw
-        .to_str()
-        .ok()
-        .and_then(|raw| uuid::Uuid::parse_str(raw).ok())
-        .ok_or_else(|| bad_request("Idempotency-Key must be a UUID"))?;
+    }
     Ok(Some(ProposalIdempotency {
-        key: key.to_string(),
+        key: parse_idempotency_key(headers)?,
         fingerprint: super::conversations::request_fingerprint(normalized_request),
     }))
 }
@@ -267,7 +261,7 @@ async fn replayed_proposal_response(
     let proposal = governance::get_proposal(pool, proposal_id)
         .await
         .map_err(internal_error("get_replayed_proposal"))?
-        .ok_or((StatusCode::NOT_FOUND, "proposal not found".to_string()))?;
+        .ok_or_else(proposal_not_found)?;
     // The first attempt may have been lost between its commit and this
     // derived projection.
     if let Err((status, error)) = repair_webgemeindezentrum_activity_faden(
@@ -292,23 +286,28 @@ async fn replayed_proposal_response(
 
 fn require_account_id(auth: &AuthContext) -> Result<String, ApiError> {
     if !auth.authenticated {
-        return Err((
+        return Err(ApiError::new(
             StatusCode::UNAUTHORIZED,
-            "authentication required".to_string(),
+            "authentication_required",
+            "authentication required",
         ));
     }
-    auth.account_id.clone().ok_or((
-        StatusCode::UNAUTHORIZED,
-        "authenticated account context missing".to_string(),
-    ))
+    auth.account_id.clone().ok_or_else(|| {
+        ApiError::new(
+            StatusCode::UNAUTHORIZED,
+            "authentication_required",
+            "authenticated account context missing",
+        )
+    })
 }
 
 fn require_formal_governance_actor(auth: &AuthContext) -> Result<String, ApiError> {
     let account_id = require_account_id(auth)?;
     if !matches!(auth.role, Role::Weber | Role::Admin) {
-        return Err((
+        return Err(ApiError::new(
             StatusCode::FORBIDDEN,
-            "formal governance actions require Weber or administrator status".to_string(),
+            "weber_required",
+            "formal governance actions require Weber or administrator status",
         ));
     }
     Ok(account_id)
@@ -517,15 +516,16 @@ pub async fn governance_testing_advance_proposal(
     let before = governance::get_proposal(pool, &id)
         .await
         .map_err(internal_error("get_proposal"))?
-        .ok_or((StatusCode::NOT_FOUND, "proposal not found".to_string()))?;
+        .ok_or_else(proposal_not_found)?;
     if !before
         .applicant_account_id
         .as_deref()
         .is_some_and(|account_id| account_id.starts_with("proof-governance-"))
     {
-        return Err((
+        return Err(ApiError::new(
             StatusCode::FORBIDDEN,
-            "testing advance is restricted to governance proof accounts".to_string(),
+            "proof_account_required",
+            "testing advance is restricted to governance proof accounts",
         ));
     }
 
@@ -536,7 +536,7 @@ pub async fn governance_testing_advance_proposal(
     let after = governance::get_proposal(pool, &id)
         .await
         .map_err(internal_error("get_proposal"))?
-        .ok_or((StatusCode::NOT_FOUND, "proposal not found".to_string()))?;
+        .ok_or_else(proposal_not_found)?;
     Ok(committed_proposal_response(pool, after, StatusCode::OK, payload.now).await)
 }
 
@@ -557,14 +557,11 @@ pub async fn list_proposals(
         .source_conversation_id
         .as_deref()
         .map(parse_conversation_id)
-        .transpose()
-        .map_err(ConversationApiError::into_plain)?;
+        .transpose()?;
     finalize_due(&state, pool).await?;
     let (_slot, mut visibility_tx) = begin_proposal_privacy_fence(pool).await?;
     if let Some(conversation_id) = &source_conversation_id {
-        require_conversation_read_access(&mut visibility_tx, conversation_id, &auth)
-            .await
-            .map_err(ConversationApiError::into_plain)?;
+        require_conversation_read_access(&mut visibility_tx, conversation_id, &auth).await?;
     }
 
     let now = Utc::now();
@@ -597,13 +594,14 @@ pub async fn get_proposal(
     Path(id): Path<String>,
 ) -> Result<Response, ApiError> {
     let pool = require_pool(&state)?;
+    let id = parse_proposal_id(&id)?;
     finalize_due(&state, pool).await?;
     let (_slot, mut visibility_tx) = begin_proposal_privacy_fence(pool).await?;
 
     let proposal = governance::get_proposal(pool, &id)
         .await
         .map_err(internal_error("get_proposal"))?
-        .ok_or((StatusCode::NOT_FOUND, "proposal not found".to_string()))?;
+        .ok_or_else(proposal_not_found)?;
 
     let vetoes = governance::list_vetoes(pool, &id)
         .await
@@ -615,9 +613,7 @@ pub async fn get_proposal(
             .map_err(internal_error("get_own_vote"))?,
         _ => None,
     };
-    let source = load_source(&mut visibility_tx, &id, &auth)
-        .await
-        .map_err(ConversationApiError::into_plain)?;
+    let source = load_source(&mut visibility_tx, &id, &auth).await?;
 
     let response = private_no_store_json(ProposalDetailView {
         proposal: proposal_view(proposal, Utc::now()),
@@ -628,8 +624,23 @@ pub async fn get_proposal(
     finish_proposal_privacy_fence(visibility_tx, response).await
 }
 
-fn bad_request(message: &str) -> ApiError {
-    (StatusCode::BAD_REQUEST, message.to_string())
+/// An id that is no UUID names no proposal either.
+fn parse_proposal_id(value: &str) -> Result<String, ApiError> {
+    uuid::Uuid::parse_str(value)
+        .map(|id| id.to_string())
+        .map_err(|_| proposal_not_found())
+}
+
+fn proposal_not_found() -> ApiError {
+    ApiError::new(
+        StatusCode::NOT_FOUND,
+        "proposal_not_found",
+        "proposal not found",
+    )
+}
+
+fn bad_request(message: impl Into<Cow<'static, str>>) -> ApiError {
+    ApiError::new(StatusCode::BAD_REQUEST, "invalid_request", message)
 }
 
 fn optional_trimmed_text(
@@ -642,18 +653,18 @@ fn optional_trimmed_text(
         Some(Value::String(text)) => {
             let trimmed = text.trim();
             if trimmed.is_empty() {
-                return Err(bad_request(&format!(
+                return Err(bad_request(format!(
                     "{field} must not be blank when present"
                 )));
             }
             if trimmed.chars().count() > max_chars {
-                return Err(bad_request(&format!(
+                return Err(bad_request(format!(
                     "{field} exceeds the maximum length of {max_chars} characters"
                 )));
             }
             Ok(Some(trimmed.to_string()))
         }
-        Some(_) => Err(bad_request(&format!("{field} must be a string"))),
+        Some(_) => Err(bad_request(format!("{field} must be a string"))),
     }
 }
 
@@ -663,7 +674,7 @@ fn required_trimmed_text(
     max_chars: usize,
 ) -> Result<String, ApiError> {
     optional_trimmed_text(value, field, max_chars)?
-        .ok_or_else(|| bad_request(&format!("missing or empty field: {field}")))
+        .ok_or_else(|| bad_request(format!("missing or empty field: {field}")))
 }
 
 /// POST /proposals — Weberantrag für Gäste oder Sachantrag für Weber/Admin.
@@ -672,12 +683,13 @@ pub async fn create_proposal(
     State(state): State<ApiState>,
     Extension(auth): Extension<AuthContext>,
     headers: HeaderMap,
-    Json(payload): Json<Value>,
+    payload: Result<Json<Value>, JsonRejection>,
 ) -> Result<Response, ApiError> {
     let account_id = require_account_id(&auth)?;
 
     let pool = require_pool(&state)?;
 
+    let payload = json_body(payload)?;
     let object = payload
         .as_object()
         .ok_or_else(|| bad_request("proposal request must be a JSON object"))?;
@@ -699,7 +711,7 @@ pub async fn create_proposal(
     };
     for key in object.keys() {
         if !allowed_fields.contains(&key.as_str()) {
-            return Err(bad_request(&format!("unknown field for {kind}: {key}")));
+            return Err(bad_request(format!("unknown field for {kind}: {key}")));
         }
     }
     let summary = optional_trimmed_text(object.get("summary"), "summary", SUMMARY_MAX_CHARS)?;
@@ -712,7 +724,7 @@ pub async fn create_proposal(
     let title = optional_trimmed_text(object.get("title"), "title", PROPOSAL_TITLE_MAX_CHARS)?;
     let target_node_id =
         optional_trimmed_text(object.get("target_node_id"), "target_node_id", 200)?;
-    let source = parse_source(object.get("source")).map_err(ConversationApiError::into_plain)?;
+    let source = parse_source(object.get("source"))?;
     let mut normalized_request = serde_json::json!({
         "kind": kind,
         "title": title,
@@ -731,7 +743,7 @@ pub async fn create_proposal(
         Err(CreateProposalError::AlreadyCreated(id)) => {
             return replayed_proposal_response(&state, &auth, pool, &id).await;
         }
-        Err(CreateProposalError::IdempotencyConflict) => return Err(proposal_key_conflict()),
+        Err(CreateProposalError::IdempotencyConflict) => return Err(idempotency_conflict()),
         Err(CreateProposalError::Database(error)) => {
             return Err(internal_error("find_replayed_proposal")(error));
         }
@@ -742,9 +754,10 @@ pub async fn create_proposal(
     let proposal_result = match kind {
         "weberantrag" => {
             if auth.role != Role::Gast {
-                return Err((
+                return Err(ApiError::new(
                     StatusCode::CONFLICT,
-                    "account already holds Weber status".to_string(),
+                    "already_weber",
+                    "account already holds Weber status",
                 ));
             }
             governance::create_weber_proposal_at_center(
@@ -760,9 +773,10 @@ pub async fn create_proposal(
         }
         "sachantrag" => {
             if !matches!(auth.role, Role::Weber | Role::Admin) {
-                return Err((
+                return Err(ApiError::new(
                     StatusCode::FORBIDDEN,
-                    "Sachantraege require Weber or administrator status".to_string(),
+                    "weber_required",
+                    "Sachantraege require Weber or administrator status",
                 ));
             }
             let title =
@@ -788,35 +802,42 @@ pub async fn create_proposal(
     }
     let proposal = proposal_result.map_err(|error| match error {
         CreateProposalError::AlreadyCreated(_) | CreateProposalError::IdempotencyConflict => {
-            proposal_key_conflict()
+            idempotency_conflict()
         }
-        CreateProposalError::AlreadyOpen => (
+        CreateProposalError::AlreadyOpen => ApiError::new(
             StatusCode::CONFLICT,
-            "an open proposal of this kind already exists for this account".to_string(),
+            "proposal_already_open",
+            "an open proposal of this kind already exists for this account",
         ),
-        CreateProposalError::NotGuest => (
+        CreateProposalError::NotGuest => ApiError::new(
             StatusCode::CONFLICT,
-            "only an active guest account may apply for Weber status".to_string(),
+            "already_weber",
+            "only an active guest account may apply for Weber status",
         ),
-        CreateProposalError::NotSachApplicant => (
+        CreateProposalError::NotSachApplicant => ApiError::new(
             StatusCode::FORBIDDEN,
-            "only an active Weber or administrator may create a Sachantrag".to_string(),
+            "weber_required",
+            "only an active Weber or administrator may create a Sachantrag",
         ),
-        CreateProposalError::CenterUnavailable => (
+        CreateProposalError::CenterUnavailable => ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
-            "the requested Webgemeindezentrum is not an active governance center".to_string(),
+            "center_unavailable",
+            "the requested Webgemeindezentrum is not an active governance center",
         ),
-        CreateProposalError::TargetNodeNotFound => (
+        CreateProposalError::TargetNodeNotFound => ApiError::new(
             StatusCode::NOT_FOUND,
-            "the target node does not exist".to_string(),
+            "node_not_found",
+            "the target node does not exist",
         ),
-        CreateProposalError::SourceNotFound => (
+        CreateProposalError::SourceNotFound => ApiError::new(
             StatusCode::NOT_FOUND,
-            "the source conversation does not exist or is not public".to_string(),
+            "conversation_not_found",
+            "the source conversation does not exist or is not public",
         ),
-        CreateProposalError::SourceReferenceUnavailable => (
+        CreateProposalError::SourceReferenceUnavailable => ApiError::new(
             StatusCode::CONFLICT,
-            "a referenced contribution or version is missing or was removed".to_string(),
+            "referenced_message_unavailable",
+            "a referenced contribution or version is missing or was removed",
         ),
         CreateProposalError::Database(error) => internal_error("create_proposal")(error),
     })?;
@@ -860,23 +881,25 @@ pub async fn withdraw_proposal(
 ) -> Result<Response, ApiError> {
     let account_id = require_account_id(&auth)?;
     let pool = require_pool(&state)?;
+    let id = parse_proposal_id(&id)?;
     let proposal = governance::withdraw_proposal(pool, &id, &account_id, Utc::now())
         .await
         .map_err(|error| match error {
-            governance::WithdrawProposalError::NotFound => {
-                (StatusCode::NOT_FOUND, "proposal not found".to_string())
-            }
-            governance::WithdrawProposalError::NotApplicant => (
+            governance::WithdrawProposalError::NotFound => proposal_not_found(),
+            governance::WithdrawProposalError::NotApplicant => ApiError::new(
                 StatusCode::FORBIDDEN,
-                "only the applicant may withdraw this proposal".to_string(),
+                "applicant_required",
+                "only the applicant may withdraw this proposal",
             ),
-            governance::WithdrawProposalError::WrongPhase => (
+            governance::WithdrawProposalError::WrongPhase => ApiError::new(
                 StatusCode::CONFLICT,
-                "only a currently open proposal may be withdrawn".to_string(),
+                "wrong_phase",
+                "only a currently open proposal may be withdrawn",
             ),
-            governance::WithdrawProposalError::ActorUnavailable => (
+            governance::WithdrawProposalError::ActorUnavailable => ApiError::new(
                 StatusCode::UNAUTHORIZED,
-                "proposal applicant account is no longer active".to_string(),
+                "account_inactive",
+                "proposal applicant account is no longer active",
             ),
             governance::WithdrawProposalError::Database(error) => {
                 internal_error("withdraw_proposal")(error)
@@ -898,16 +921,18 @@ pub async fn request_repeal(
     State(state): State<ApiState>,
     Extension(auth): Extension<AuthContext>,
     Path(id): Path<String>,
-    Json(payload): Json<Value>,
+    payload: Result<Json<Value>, JsonRejection>,
 ) -> Result<Response, ApiError> {
     let account_id = require_formal_governance_actor(&auth)?;
     let pool = require_pool(&state)?;
+    let id = parse_proposal_id(&id)?;
+    let payload = json_body(payload)?;
     let object = payload
         .as_object()
         .ok_or_else(|| bad_request("repeal request must be a JSON object"))?;
     for key in object.keys() {
         if key != "summary" {
-            return Err(bad_request(&format!("unknown field: {key}")));
+            return Err(bad_request(format!("unknown field: {key}")));
         }
     }
     let summary = optional_trimmed_text(object.get("summary"), "summary", SUMMARY_MAX_CHARS)?;
@@ -922,32 +947,36 @@ pub async fn request_repeal(
     )
     .await
     .map_err(|error| match error {
-        governance::RepealProposalError::NotFound => {
-            (StatusCode::NOT_FOUND, "proposal not found".to_string())
-        }
-        governance::RepealProposalError::TargetNotSachProposal => (
+        governance::RepealProposalError::NotFound => proposal_not_found(),
+        governance::RepealProposalError::TargetNotSachProposal => ApiError::new(
             StatusCode::CONFLICT,
-            "only a Sachantrag decision can be repealed".to_string(),
+            "not_repealable",
+            "only a Sachantrag decision can be repealed",
         ),
-        governance::RepealProposalError::TargetNotAccepted => (
+        governance::RepealProposalError::TargetNotAccepted => ApiError::new(
             StatusCode::CONFLICT,
-            "only an accepted Sachantrag can be repealed".to_string(),
+            "not_repealable",
+            "only an accepted Sachantrag can be repealed",
         ),
-        governance::RepealProposalError::TargetIsRepeal => (
+        governance::RepealProposalError::TargetIsRepeal => ApiError::new(
             StatusCode::CONFLICT,
-            "a repeal proposal cannot itself be repealed".to_string(),
+            "not_repealable",
+            "a repeal proposal cannot itself be repealed",
         ),
-        governance::RepealProposalError::AlreadyHasRepeal => (
+        governance::RepealProposalError::AlreadyHasRepeal => ApiError::new(
             StatusCode::CONFLICT,
-            "an open or accepted repeal proposal already exists for this decision".to_string(),
+            "repeal_already_exists",
+            "an open or accepted repeal proposal already exists for this decision",
         ),
-        governance::RepealProposalError::ActorNotEligible => (
+        governance::RepealProposalError::ActorNotEligible => ApiError::new(
             StatusCode::FORBIDDEN,
-            "repeal proposals require Weber or administrator status".to_string(),
+            "weber_required",
+            "repeal proposals require Weber or administrator status",
         ),
-        governance::RepealProposalError::ActorUnavailable => (
+        governance::RepealProposalError::ActorUnavailable => ApiError::new(
             StatusCode::UNAUTHORIZED,
-            "repeal applicant account is no longer active".to_string(),
+            "account_inactive",
+            "repeal applicant account is no longer active",
         ),
         governance::RepealProposalError::Database(error) => {
             internal_error("create_repeal_proposal")(error)
@@ -990,17 +1019,19 @@ pub async fn veto_proposal(
     State(state): State<ApiState>,
     Extension(auth): Extension<AuthContext>,
     Path(id): Path<String>,
-    Json(payload): Json<Value>,
+    payload: Result<Json<Value>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Veto>), ApiError> {
     let account_id = require_formal_governance_actor(&auth)?;
     let pool = require_pool(&state)?;
+    let id = parse_proposal_id(&id)?;
 
+    let payload = json_body(payload)?;
     let object = payload
         .as_object()
         .ok_or_else(|| bad_request("veto request must be a JSON object"))?;
     for key in object.keys() {
         if key != "reason" {
-            return Err(bad_request(&format!("unknown field: {key}")));
+            return Err(bad_request(format!("unknown field: {key}")));
         }
     }
     let reason = required_trimmed_text(object.get("reason"), "reason", VETO_REASON_MAX_CHARS)?;
@@ -1008,31 +1039,36 @@ pub async fn veto_proposal(
     let proposal = governance::get_proposal(pool, &id)
         .await
         .map_err(internal_error("get_proposal_for_veto"))?
-        .ok_or((StatusCode::NOT_FOUND, "proposal not found".to_string()))?;
+        .ok_or_else(proposal_not_found)?;
     let title = account_title(&state, &account_id).await;
     let veto = governance::add_veto(pool, &id, &account_id, &title, &reason, Utc::now())
         .await
         .map_err(|error| match error {
-            VetoError::NotFound => (StatusCode::NOT_FOUND, "proposal not found".to_string()),
-            VetoError::WrongPhase => (
+            VetoError::NotFound => proposal_not_found(),
+            VetoError::WrongPhase => ApiError::new(
                 StatusCode::CONFLICT,
-                "veto is only possible during the open consent phase".to_string(),
+                "wrong_phase",
+                "veto is only possible during the open consent phase",
             ),
-            VetoError::AlreadyVetoed => (
+            VetoError::AlreadyVetoed => ApiError::new(
                 StatusCode::CONFLICT,
-                "this account already vetoed the proposal".to_string(),
+                "already_vetoed",
+                "this account already vetoed the proposal",
             ),
-            VetoError::ApplicantCannotDecide => (
+            VetoError::ApplicantCannotDecide => ApiError::new(
                 StatusCode::FORBIDDEN,
-                "the applicant cannot veto the own proposal".to_string(),
+                "own_proposal",
+                "the applicant cannot veto the own proposal",
             ),
-            VetoError::ActorNotEligible => (
+            VetoError::ActorNotEligible => ApiError::new(
                 StatusCode::FORBIDDEN,
-                "formal vetoes require Weber status".to_string(),
+                "weber_required",
+                "formal vetoes require Weber status",
             ),
-            VetoError::ActorUnavailable => (
+            VetoError::ActorUnavailable => ApiError::new(
                 StatusCode::UNAUTHORIZED,
-                "veto actor account is no longer active".to_string(),
+                "account_inactive",
+                "veto actor account is no longer active",
             ),
             VetoError::Database(error) => internal_error("add_veto")(error),
         })?;
@@ -1072,17 +1108,19 @@ pub async fn vote_proposal(
     State(state): State<ApiState>,
     Extension(auth): Extension<AuthContext>,
     Path(id): Path<String>,
-    Json(payload): Json<Value>,
+    payload: Result<Json<Value>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
     let account_id = require_formal_governance_actor(&auth)?;
     let pool = require_pool(&state)?;
+    let id = parse_proposal_id(&id)?;
 
+    let payload = json_body(payload)?;
     let object = payload
         .as_object()
         .ok_or_else(|| bad_request("vote request must be a JSON object"))?;
     for key in object.keys() {
         if key != "choice" {
-            return Err(bad_request(&format!("unknown field: {key}")));
+            return Err(bad_request(format!("unknown field: {key}")));
         }
     }
     let choice: VoteChoice = object
@@ -1094,27 +1132,31 @@ pub async fn vote_proposal(
     let proposal = governance::get_proposal(pool, &id)
         .await
         .map_err(internal_error("get_proposal_for_vote"))?
-        .ok_or((StatusCode::NOT_FOUND, "proposal not found".to_string()))?;
+        .ok_or_else(proposal_not_found)?;
 
     let vote_outcome = governance::upsert_vote(pool, &id, &account_id, choice, Utc::now())
         .await
         .map_err(|error| match error {
-            VoteError::NotFound => (StatusCode::NOT_FOUND, "proposal not found".to_string()),
-            VoteError::WrongPhase => (
+            VoteError::NotFound => proposal_not_found(),
+            VoteError::WrongPhase => ApiError::new(
                 StatusCode::CONFLICT,
-                "voting is only possible during the open voting phase".to_string(),
+                "wrong_phase",
+                "voting is only possible during the open voting phase",
             ),
-            VoteError::ApplicantCannotDecide => (
+            VoteError::ApplicantCannotDecide => ApiError::new(
                 StatusCode::FORBIDDEN,
-                "the applicant cannot vote on the own proposal".to_string(),
+                "own_proposal",
+                "the applicant cannot vote on the own proposal",
             ),
-            VoteError::ActorNotEligible => (
+            VoteError::ActorNotEligible => ApiError::new(
                 StatusCode::FORBIDDEN,
-                "formal votes require Weber status".to_string(),
+                "weber_required",
+                "formal votes require Weber status",
             ),
-            VoteError::ActorUnavailable => (
+            VoteError::ActorUnavailable => ApiError::new(
                 StatusCode::UNAUTHORIZED,
-                "vote actor account is no longer active".to_string(),
+                "account_inactive",
+                "vote actor account is no longer active",
             ),
             VoteError::Database(error) => internal_error("upsert_vote")(error),
         })?;
@@ -1161,13 +1203,14 @@ pub async fn list_proposal_messages(
     Path(id): Path<String>,
 ) -> Result<Json<Vec<ProposalMessage>>, ApiError> {
     let pool = require_pool(&state)?;
+    let id = parse_proposal_id(&id)?;
     finalize_due(&state, pool).await?;
 
     // 404 für unbekannte Anträge statt einer leeren Liste.
     governance::get_proposal(pool, &id)
         .await
         .map_err(internal_error("get_proposal"))?
-        .ok_or((StatusCode::NOT_FOUND, "proposal not found".to_string()))?;
+        .ok_or_else(proposal_not_found)?;
 
     let messages = governance::list_messages(pool, &id)
         .await
@@ -1182,23 +1225,25 @@ pub async fn post_proposal_message(
     Extension(auth): Extension<AuthContext>,
     Path(id): Path<String>,
     headers: HeaderMap,
-    Json(payload): Json<Value>,
+    payload: Result<Json<Value>, JsonRejection>,
 ) -> Result<(StatusCode, Json<ProposalMessage>), ApiError> {
     let pool = require_pool(&state)?;
+    let id = parse_proposal_id(&id)?;
     require_account_id(&auth)?;
 
+    let payload = json_body(payload)?;
     let object = payload
         .as_object()
         .ok_or_else(|| bad_request("message request must be a JSON object"))?;
     for key in object.keys() {
         if key != "body" {
-            return Err(bad_request(&format!("unknown field: {key}")));
+            return Err(bad_request(format!("unknown field: {key}")));
         }
     }
     let body = required_trimmed_text(object.get("body"), "body", MESSAGE_BODY_MAX_CHARS)?;
     // Ältere Aufrufer senden keinen Schlüssel und wiederholen auf eigene Gefahr.
     let idempotency_key = if headers.contains_key("idempotency-key") {
-        parse_idempotency_key(&headers).map_err(ConversationApiError::into_plain)?
+        parse_idempotency_key(&headers)?
     } else {
         uuid::Uuid::new_v4().to_string()
     };
@@ -1206,7 +1251,7 @@ pub async fn post_proposal_message(
     let conversation_id = governance::conversation_id(pool, &id)
         .await
         .map_err(internal_error("find_proposal_conversation"))?
-        .ok_or((StatusCode::NOT_FOUND, "proposal not found".to_string()))?;
+        .ok_or_else(proposal_not_found)?;
     let (status, message) = post_message(
         &state,
         &auth,
@@ -1214,12 +1259,14 @@ pub async fn post_proposal_message(
         idempotency_key,
         CreateMessageRequest::text(body),
     )
-    .await
-    .map_err(ConversationApiError::into_plain)?;
-    let body = message.content.ok_or((
-        StatusCode::GONE,
-        "this contribution was removed".to_string(),
-    ))?;
+    .await?;
+    let body = message.content.ok_or_else(|| {
+        ApiError::new(
+            StatusCode::GONE,
+            "message_removed",
+            "this contribution was removed",
+        )
+    })?;
     let created_at = message
         .created_at
         .parse()
@@ -1248,13 +1295,15 @@ pub(crate) async fn execute_guest_exit(state: &ApiState, account_id: &str) -> Re
     governance::delete_guest_account(pool, account_id)
         .await
         .map_err(|error| match error {
-            GuestExitError::NotEligible => (
+            GuestExitError::NotEligible => ApiError::new(
                 StatusCode::CONFLICT,
-                "account is no longer an active guest".to_string(),
+                "guest_required",
+                "account is no longer an active guest",
             ),
-            GuestExitError::AmbiguousLegacyEndpoint => (
+            GuestExitError::AmbiguousLegacyEndpoint => ApiError::new(
                 StatusCode::CONFLICT,
-                "guest exit is blocked by an ambiguous legacy relationship".to_string(),
+                "guest_exit_blocked",
+                "guest exit is blocked by an ambiguous legacy relationship",
             ),
             GuestExitError::Database(error) => internal_error("delete_guest_account")(error),
         })?;
@@ -1285,9 +1334,10 @@ pub async fn exit_own_account(
 ) -> Result<Response, ApiError> {
     let account_id = require_account_id(&auth)?;
     if auth.role != Role::Gast {
-        return Err((
+        return Err(ApiError::new(
             StatusCode::CONFLICT,
-            "only guest accounts can use the guest exit path".to_string(),
+            "guest_required",
+            "only guest accounts can use the guest exit path",
         ));
     }
 
@@ -1305,17 +1355,20 @@ pub async fn exit_own_account(
             env_var = GUEST_EXIT_STEP_UP_ENABLED_ENV,
             "Guest exit is temporarily unavailable until the step-up rollout gate is activated"
         );
-        return Err((
+        return Err(ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
-            "guest exit is temporarily unavailable while step-up confirmation is being activated"
-                .to_string(),
+            "guest_exit_unavailable",
+            "guest exit is temporarily unavailable while step-up confirmation is being activated",
         ));
     }
 
-    let device_id = auth.device_id.clone().ok_or((
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "authenticated context missing device_id".to_string(),
-    ))?;
+    let device_id = auth.device_id.clone().ok_or_else(|| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "governance_failed",
+            "authenticated context missing device_id",
+        )
+    })?;
 
     let challenge = match super::auth::create_shared_challenge(
         &state,

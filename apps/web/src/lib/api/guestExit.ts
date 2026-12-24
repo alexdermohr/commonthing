@@ -1,4 +1,4 @@
-import { GovernanceApiError } from "./governance";
+import { refusal } from "./governance";
 
 export type GuestExitResult =
   | { status: "exited" }
@@ -40,10 +40,7 @@ export async function exitGuestAccount(): Promise<GuestExitResult> {
     };
   }
 
-  throw new GovernanceApiError(
-    response.status,
-    responseText || `HTTP ${response.status}`,
-  );
+  throw refusal(response.status, responseText);
 }
 
 export async function requestGuestExitStepUp(
@@ -55,8 +52,5 @@ export async function requestGuestExitStepUp(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ challenge_id: challengeId }),
   });
-  if (!response.ok) {
-    const message = (await response.text()).trim() || `HTTP ${response.status}`;
-    throw new GovernanceApiError(response.status, message);
-  }
+  if (!response.ok) throw refusal(response.status, await response.text());
 }

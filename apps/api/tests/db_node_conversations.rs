@@ -26,7 +26,7 @@ use weltgewebe_api::{
         DomainReadSource,
     },
     domain_db::{delete_node_with_edges_in_postgres, NodeConversationDeleteEffect},
-    middleware::{auth::auth_middleware, csrf::require_csrf},
+    middleware::{auth::auth_middleware, csrf::require_csrf, problem::json_problems},
     notifications::WebPushService,
     routes::{
         accounts::{AccountInternal, AccountPublic, GarnrolleMapState},
@@ -36,6 +36,7 @@ use weltgewebe_api::{
     telemetry::{BuildInfo, Metrics},
 };
 
+mod machine_contract;
 #[path = "db_node_conversations/proposals.rs"]
 mod proposals;
 #[path = "db_node_conversations/standalone.rs"]
@@ -316,6 +317,7 @@ async fn app_with_web_push(
         .merge(api_router())
         .layer(from_fn_with_state(state.clone(), auth_middleware))
         .layer(axum::middleware::from_fn(require_csrf))
+        .layer(axum::middleware::from_fn(json_problems))
         .with_state(state);
     (
         router,
@@ -365,6 +367,12 @@ async fn json_response_with_headers(
     app: &Router,
     request: Request<body::Body>,
 ) -> (StatusCode, HeaderMap, serde_json::Value) {
+    let (parts, sent) = request.into_parts();
+    let sent = body::to_bytes(sent, usize::MAX)
+        .await
+        .expect("request body");
+    let (method, path) = (parts.method.to_string(), parts.uri.to_string());
+    let request = Request::from_parts(parts, body::Body::from(sent.clone()));
     let response = app.clone().oneshot(request).await.expect("response");
     let status = response.status();
     let headers = response.headers().clone();
@@ -377,6 +385,11 @@ async fn json_response_with_headers(
         serde_json::from_slice(&bytes)
             .unwrap_or_else(|error| panic!("{status} {error}: {}", String::from_utf8_lossy(&bytes)))
     };
+    machine_contract::assert_answer(&method, &path, status.as_u16(), &value);
+    if status.is_success() && !sent.is_empty() {
+        let sent = serde_json::from_slice(&sent).expect("JSON request body");
+        machine_contract::assert_accepted_request(&method, &path, &sent);
+    }
     (status, headers, value)
 }
 

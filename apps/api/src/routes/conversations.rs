@@ -30,6 +30,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Postgres, Transaction};
+use std::borrow::Cow;
 use tokio::sync::SemaphorePermit;
 use uuid::Uuid;
 
@@ -347,29 +348,32 @@ pub struct DirectConversationList {
 pub struct ConversationApiError {
     status: StatusCode,
     code: &'static str,
-    message: &'static str,
+    message: Cow<'static, str>,
     current: Option<Value>,
     retry_after_seconds: Option<u64>,
 }
 
 impl ConversationApiError {
-    pub(super) fn new(status: StatusCode, code: &'static str, message: &'static str) -> Self {
+    pub(super) fn new(
+        status: StatusCode,
+        code: &'static str,
+        message: impl Into<Cow<'static, str>>,
+    ) -> Self {
         Self {
             status,
             code,
-            message,
+            message: message.into(),
             current: None,
             retry_after_seconds: None,
         }
     }
 
-    pub(super) fn status(&self) -> StatusCode {
+    pub fn status(&self) -> StatusCode {
         self.status
     }
 
-    /// For routes that still answer with a status and a plain text.
-    pub(super) fn into_plain(self) -> (StatusCode, String) {
-        (self.status, self.message.to_string())
+    pub(super) fn message(&self) -> &str {
+        &self.message
     }
 
     fn current(self, message: &MessageView) -> Self {

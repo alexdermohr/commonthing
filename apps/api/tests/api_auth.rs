@@ -1,3 +1,5 @@
+mod machine_contract;
+
 use anyhow::{Context, Result};
 use axum::{
     body,
@@ -6236,30 +6238,29 @@ impl AccessClient {
         let response = self.app.clone().oneshot(request).await?;
         let (parts, body) = response.into_parts();
         let bytes = body::to_bytes(body, usize::MAX).await?;
-        Ok((
-            parts.status,
-            parts.headers,
-            serde_json::from_slice(&bytes).unwrap_or_default(),
-        ))
+        let answer = serde_json::from_slice(&bytes).unwrap_or_default();
+        machine_contract::assert_answer(method, path, parts.status.as_u16(), &answer);
+        Ok((parts.status, parts.headers, answer))
     }
 
     /// Asks for an access for `u1` and returns the request that confirms it.
     async fn ask(&self, name: &str) -> Result<Request<body::Body>> {
         let session = create_session(&self.state, "u1", None).await;
         let cookie = format!("{SESSION_COOKIE_NAME}={}", session.id);
+        let asked = serde_json::json!({ "name": name });
+        machine_contract::assert_accepted_request("POST", "/auth/devices", &asked);
         let request = Request::post("/auth/devices")
             .header("Host", "localhost")
             .header("Origin", "http://localhost")
             .header("Cookie", &cookie)
             .header("Content-Type", "application/json")
-            .body(body::Body::from(
-                serde_json::json!({ "name": name }).to_string(),
-            ))?;
+            .body(body::Body::from(asked.to_string()))?;
         let response = self.app.clone().oneshot(request).await?;
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
         let body = body::to_bytes(response.into_body(), usize::MAX).await?;
         let body: serde_json::Value = serde_json::from_slice(&body)?;
         assert_eq!(body["error"], "STEP_UP_REQUIRED");
+        machine_contract::assert_answer("POST", "/auth/devices", 403, &body);
         let challenge_id = body["challenge_id"].as_str().context("challenge")?;
 
         let mailed = self.state.step_up_tokens.create(
@@ -6285,6 +6286,7 @@ impl AccessClient {
         assert!(response.headers().get(SET_COOKIE).is_none());
         let body = body::to_bytes(response.into_body(), usize::MAX).await?;
         let body: serde_json::Value = serde_json::from_slice(&body)?;
+        machine_contract::assert_answer("POST", "/auth/step-up/magic-link/consume", 200, &body);
         assert_eq!(body["access"]["name"], name.trim());
         Ok((
             body["token"].as_str().context("token")?.to_string(),
@@ -6344,7 +6346,7 @@ async fn access_without_browser_acts_as_its_account_until_it_is_revoked() -> Res
     for path in ["/auth/me", "/auth/session", "/nodes"] {
         let (status, headers, body) = client.send("GET", path, access, None).await?;
         assert_eq!(status, StatusCode::UNAUTHORIZED, "{path}");
-        assert_eq!(body["error"], "ACCESS_INVALID");
+        assert_eq!(body["code"], "access_invalid");
         assert_eq!(
             headers["www-authenticate"],
             "Bearer error=\"invalid_token\""
@@ -6376,6 +6378,7 @@ async fn open_requests_cannot_pass_the_access_limit() -> Result<()> {
     let body = body::to_bytes(response.into_body(), usize::MAX).await?;
     let body: serde_json::Value = serde_json::from_slice(&body)?;
     assert_eq!(body["error"], "ACCESS_LIMIT_REACHED");
+    machine_contract::assert_answer("POST", "/auth/step-up/magic-link/consume", 409, &body);
 
     let stored = client.state.sessions.list_by_account("u1").await?;
     let accesses = stored.iter().filter(|entry| entry.access_name.is_some());

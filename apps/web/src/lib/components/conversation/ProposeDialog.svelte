@@ -91,6 +91,10 @@
 
   function describe(cause: unknown): string {
     if (cause instanceof GovernanceApiError) {
+      if (cause.code === "center_unavailable")
+        return "Für dieses Gespräch steht nicht fest, welches Zentrum entscheidet. Stelle den Antrag im Webrat des Zentrums. Dein Text bleibt hier erhalten.";
+      if (cause.code === "node_not_found")
+        return "Der Eintrag auf der Karte ist nicht mehr öffentlich.";
       if (cause.status === 401) return "Bitte melde dich erneut an.";
       if (cause.status === 403)
         return "Sachanträge können nur Weber stellen.";
