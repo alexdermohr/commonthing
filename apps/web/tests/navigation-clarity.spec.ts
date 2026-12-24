@@ -35,6 +35,23 @@ test("alte Wollschrift-Einstellungen bleiben wirkungslos, auch in Überschriften
   expect(headingFamily).not.toContain("Garnschrift C");
 });
 
+test("Ein gescheiterter Anmeldelink erklärt sich auf der Anmeldeseite", async ({
+  page,
+}) => {
+  await mockApiResponses(page);
+  for (const [code, text] of [
+    ["invalid_token", "abgelaufen oder wurde schon benutzt"],
+    ["account_disabled", "Dieses Konto ist gesperrt."],
+  ]) {
+    await page.goto(`/login?error=${code}`);
+    await expect(page.getByRole("alert")).toContainText(text);
+  }
+  // Only known reasons are shown, never text from the address.
+  await page.goto("/login?error=Bitte+anrufen");
+  await expect(page.getByRole("textbox", { name: "E-Mail" })).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
 test("Hauptmenü führt verständlich zu Kartenfunktionen und Seiten", async ({
   page,
 }) => {
