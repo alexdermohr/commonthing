@@ -2,10 +2,19 @@
   import { page } from "$app/stores";
   import { hasNodeOffer } from "$lib/map/nodeContribution";
   const contribution = hasNodeOffer();
+  /** Why a sign-in link led back here instead of signing in. */
+  const LINK_FAILURES: Record<string, string> = {
+    invalid_token:
+      "Der Link ist abgelaufen oder wurde schon benutzt. Fordere hier einen neuen an.",
+    account_disabled: "Dieses Konto ist gesperrt.",
+  };
   let email = $state("");
   let error: string | null = $state(null);
   let success = $state(false);
   let loading = $state(false);
+  let linkFailure = $derived(
+    LINK_FAILURES[$page.url.searchParams.get("error") ?? ""],
+  );
 
   async function handleSubmit() {
     loading = true;
@@ -73,6 +82,11 @@
           }}
           class="wg-stack"
         >
+          {#if linkFailure && !error}
+            <div class="wg-state wg-state--error" role="alert">
+              {linkFailure}
+            </div>
+          {/if}
           <div class="wg-field">
             <label class="wg-label" for="email">E-Mail</label>
             <input

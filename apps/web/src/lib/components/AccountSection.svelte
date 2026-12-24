@@ -142,7 +142,10 @@
                 "Zur Bestätigung wurde ein Bestätigungslink an deine hinterlegte E-Mail-Adresse versendet.";
             } else {
               actionVariant = "error";
-              actionMessage = "Bestätigungslink konnte nicht versendet werden.";
+              actionMessage =
+                stepUpRes.status === 429
+                  ? "Es wurden gerade schon mehrere Links versendet. Bitte versuche es später noch einmal."
+                  : "Bestätigungslink konnte nicht versendet werden.";
             }
           } catch {
             actionVariant = "error";

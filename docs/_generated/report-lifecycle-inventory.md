@@ -895,7 +895,7 @@ Schema: `contracts/audit-report-truth.schema.json`
     "The inventory evaluates repository metadata, exact path references and declared control contracts, not runtime behaviour."
   ],
   "schema_version": 2,
-  "source_snapshot_sha256": "a1a806b8998f2754b437b6aeb13ea9d534189714922eb499ce586d2cc6eb4f82",
+  "source_snapshot_sha256": "db3766ff1e525f0184c05d1861bff319edb793ec48e89669632d624f3a484afa",
   "sources": [
     {
       "path": ".wgx/generated-artifacts.yml",
@@ -975,7 +975,7 @@ Schema: `contracts/audit-report-truth.schema.json`
     },
     {
       "path": "docs/reports/auth-status-matrix.md",
-      "sha256": "dd6c4ba146d503144493dbe249bb4310243d626bdfac370d03f21f1ebbb84244"
+      "sha256": "f2e9b97f601a43357a99f424c70e28efeb6267c9d6637c909b6687cf8bdb198e"
     },
     {
       "path": "docs/reports/cost-report.md",

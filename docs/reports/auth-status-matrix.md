@@ -208,7 +208,7 @@ Der gehärtete Chromium-Proof läuft gegen einen direkten PostgreSQL-Service. Er
 ### /me/email
 
 **Soll:** Route, Methode, Step-up Pflicht, Session-Verhalten danach.
-**Ist:** `PUT /auth/me/email` validiert und normalisiert die E-Mail (Format, Eindeutigkeit). Erfordert Step-up Auth (`403 STEP_UP_REQUIRED` mit `challenge_id`). `request_step_up` routet den Token an die NEUE E-Mail. Consume des Intents `UpdateEmail` prüft Eindeutigkeit erneut und ändert die E-Mail. Damit ist der doppelte Besitznachweis aus bestehendem authentifiziertem Geräte-Kontext (`account_id` + `device_id`) und neuer E-Mail-Adresse erbracht.
+**Ist:** `PUT /auth/me/email` validiert und normalisiert die E-Mail (Format). Ob die Adresse vergeben ist, verrät die Antwort nicht. Erfordert Step-up Auth (`403 STEP_UP_REQUIRED` mit `challenge_id`). `request_step_up` routet den Token an die NEUE E-Mail. Consume des Intents `UpdateEmail` prüft die Eindeutigkeit und ändert die E-Mail. Damit ist der doppelte Besitznachweis aus bestehendem authentifiziertem Geräte-Kontext (`account_id` + `device_id`) und neuer E-Mail-Adresse erbracht.
 **Status:** OK
 
 ---

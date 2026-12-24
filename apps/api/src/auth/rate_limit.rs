@@ -364,6 +364,46 @@ impl AuthRateLimiter {
         Ok(())
     }
 
+    /// Budget for confirmation links a signed-in account asks for.
+    ///
+    /// The link of an email change goes to an address the account does not own
+    /// yet. The address therefore shares its budget with login mails, and the
+    /// account has one of the same size so that it cannot move on to others.
+    pub async fn check_confirmation_mail(
+        &self,
+        account_id: &str,
+        email_hash: &str,
+    ) -> Result<(), RateLimitError> {
+        let account = format!("account:{account_id}");
+        for subject in [account.as_str(), email_hash] {
+            let Some(pool) = &self.db else {
+                let subject = subject.to_string();
+                for limiter in [&self.email_limiter_min, &self.email_limiter_hour]
+                    .into_iter()
+                    .flatten()
+                {
+                    if limiter.check_key(&subject).is_err() {
+                        return Err(RateLimitError::EmailLimited);
+                    }
+                }
+                continue;
+            };
+            for (scope, seconds, limit) in [
+                ("identifier-minute", 60, self.email_per_min),
+                ("identifier-hour", 3600, self.email_per_hour),
+            ] {
+                let Some(limit) = limit else { continue };
+                if !Self::increment_window(pool, scope, subject, seconds, limit)
+                    .await
+                    .map_err(|error| RateLimitError::BackendUnavailable(error.to_string()))?
+                {
+                    return Err(RateLimitError::EmailLimited);
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// Process-local approximation of a fixed window for the in-memory
     /// fallback: `limit` requests may burst, then one more per window/limit.
     fn window_limiter(window_seconds: i64, limit: u32) -> AccountLimiter {

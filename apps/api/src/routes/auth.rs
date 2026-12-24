@@ -1523,14 +1523,9 @@ pub async fn update_email(
             }
         }
 
-        // Uniqueness check
-        if let Some(existing) = accounts.get_by_email(&new_email) {
-            if existing.public.id != account_id {
-                let err =
-                    serde_json::json!({"error": "CONFLICT", "message": "Email already in use"});
-                return (StatusCode::CONFLICT, Json(err)).into_response();
-            }
-        }
+        // Whether another account uses the address must not show here: the
+        // caller has not proven that it is theirs. The confirmation link goes
+        // to that address, and consuming it checks for the collision.
     }
 
     if let Err((status, message)) = reject_account_email_update_unless_writable(&state) {
@@ -2037,6 +2032,33 @@ pub async fn request_step_up(
         }
     };
 
+    // Same normalization as the login path, so both count against one budget.
+    let mut hasher = Sha256::new();
+    hasher.update(email.trim().to_ascii_lowercase().as_bytes());
+    let email_hash_full = crate::auth::digest::encode_sha256_digest(hasher.finalize());
+    let email_hash = &email_hash_full[..16];
+    if let Err(error) = state
+        .rate_limiter
+        .check_confirmation_mail(account_id, email_hash)
+        .await
+    {
+        if matches!(
+            error,
+            crate::auth::rate_limit::RateLimitError::BackendUnavailable(_)
+        ) {
+            return shared_auth_backend_json_response("rate_limit", &error);
+        }
+        tracing::warn!(
+            event = "auth.step_up.request.rate_limited",
+            request_id = %request_id,
+            account_id = %account_id,
+            email_hash = %email_hash,
+            "Step-up request rate limited"
+        );
+        let err_payload = serde_json::json!({"error": "RATE_LIMITED"});
+        return (StatusCode::TOO_MANY_REQUESTS, Json(err_payload)).into_response();
+    }
+
     // 3. Generate a Step-up Token bound to the challenge (NOT the email)
     let token = match state
         .step_up_tokens
@@ -2083,11 +2105,6 @@ pub async fn request_step_up(
             return (StatusCode::SERVICE_UNAVAILABLE, Json(err_payload)).into_response();
         }
     };
-
-    let mut hasher = Sha256::new();
-    hasher.update(email.as_bytes());
-    let email_hash_full = crate::auth::digest::encode_sha256_digest(hasher.finalize());
-    let email_hash = &email_hash_full[..16];
 
     match mailer.send_step_up_magic_link(&email, &link).await {
         Ok(_) => {

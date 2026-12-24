@@ -2803,6 +2803,63 @@ async fn test_device_management() -> Result<()> {
 
 #[tokio::test]
 #[serial]
+async fn confirmation_links_are_limited_per_account_and_per_address() -> Result<()> {
+    use weltgewebe_api::auth::challenges::ChallengeIntent;
+    let mut state = test_state_with_accounts()?;
+    state.config.app_base_url = Some("http://localhost".to_string());
+    state.config.smtp_host = Some("localhost".to_string());
+    state.config.smtp_from = Some("noreply@example.com".to_string());
+    state.config.auth_rl_email_per_min = Some(2);
+    state.rate_limiter = Arc::new(AuthRateLimiter::new(&state.config));
+    let sink = Arc::new(std::sync::Mutex::new(Vec::new()));
+    state.mailer = Some(Arc::new(
+        weltgewebe_api::mailer::Mailer::new(&state.config)?.with_test_sink(sink.clone()),
+    ));
+    let app = Router::new()
+        .merge(weltgewebe_api::routes::api_router())
+        .route_layer(axum::middleware::from_fn_with_state(
+            state.clone(),
+            weltgewebe_api::middleware::auth::auth_middleware,
+        ))
+        .with_state(state.clone());
+    let ask = |account: &'static str, new_email: &'static str| {
+        let (state, app) = (state.clone(), app.clone());
+        async move {
+            let session = create_session(&state, account, None).await;
+            let challenge = state.challenges.create(
+                account.to_string(),
+                session.device_id.clone(),
+                ChallengeIntent::UpdateEmail {
+                    new_email: new_email.to_string(),
+                },
+            );
+            let req = Request::post("/auth/step-up/magic-link/request")
+                .header("Content-Type", "application/json")
+                .header("Host", "localhost")
+                .header("Origin", "http://localhost")
+                .header("Cookie", format!("{SESSION_COOKIE_NAME}={}", session.id))
+                .body(body::Body::from(
+                    serde_json::json!({ "challenge_id": challenge.id }).to_string(),
+                ))?;
+            anyhow::Ok(app.oneshot(req).await?.status())
+        }
+    };
+
+    assert_eq!(ask("u1", "one@example.com").await?, StatusCode::NO_CONTENT);
+    assert_eq!(ask("u1", "two@example.com").await?, StatusCode::NO_CONTENT);
+    // Changing the address does not refill the budget of the account.
+    let status = ask("u1", "three@example.com").await?;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    // Another account cannot exceed what one address may receive.
+    assert_eq!(ask("a1", "one@example.com").await?, StatusCode::NO_CONTENT);
+    let status = ask("a1", "one@example.com").await?;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(sink.lock().expect("mail sink").len(), 3);
+    Ok(())
+}
+
+#[tokio::test]
+#[serial]
 async fn test_step_up_magic_link_request_missing_mailer() -> Result<()> {
     let mut state = test_state_with_accounts()?;
     state.config.auth_public_login = true;
@@ -3993,7 +4050,7 @@ async fn test_update_email_requires_step_up() -> Result<()> {
 
 #[tokio::test]
 #[serial]
-async fn test_update_email_conflict_with_existing_account() -> Result<()> {
+async fn test_update_email_does_not_reveal_registered_addresses() -> Result<()> {
     let mut state = test_state_with_accounts()?;
     state.config.auth_public_login = true;
 
@@ -4029,18 +4086,27 @@ async fn test_update_email_conflict_with_existing_account() -> Result<()> {
         });
     }
 
-    // Try to update to an email that is already used by u2
-    let req = Request::builder()
-        .method("PUT")
-        .uri("/auth/me/email")
-        .header("Cookie", cookie.clone())
-        .header("Origin", "http://localhost")
-        .header("Content-Type", "application/json")
-        .header("X-Forwarded-For", "127.0.0.1")
-        .body(body::Body::from(r#"{"new_email": "u2@example.com"}"#))?;
-
-    let res = app.oneshot(req).await?;
-    assert_eq!(res.status(), StatusCode::CONFLICT);
+    // A registered and a free address must be indistinguishable.
+    let mut answers = Vec::new();
+    for new_email in ["u2@example.com", "free@example.com"] {
+        let req = Request::builder()
+            .method("PUT")
+            .uri("/auth/me/email")
+            .header("Cookie", cookie.clone())
+            .header("Origin", "http://localhost")
+            .header("Content-Type", "application/json")
+            .body(body::Body::from(
+                serde_json::json!({ "new_email": new_email }).to_string(),
+            ))?;
+        let res = app.clone().oneshot(req).await?;
+        let status = res.status();
+        let bytes = body::to_bytes(res.into_body(), usize::MAX).await?;
+        let mut answer: serde_json::Value = serde_json::from_slice(&bytes)?;
+        assert!(answer["challenge_id"].take().is_string());
+        answers.push((status, answer));
+    }
+    assert_eq!(answers[0].0, StatusCode::FORBIDDEN);
+    assert_eq!(answers[0], answers[1]);
     Ok(())
 }
 
