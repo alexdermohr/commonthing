@@ -909,39 +909,42 @@
             {#each entries as { message, day, continues, renames } (message.id)}
               {#if day}<li class="day">{day}</li>{/if}
               <li id={`beitrag-${message.id}`} tabindex="-1" class:continues>
-                <RoomMessage
-                  {message}
-                  {continues}
-                  own={isOwn(message)}
-                  mayWrite={!readOnly}
-                  mayRemove={isOwn(message) || isAdmin}
-                  signedIn={$authStore.authenticated}
-                  {mayPropose}
-                  busy={busyId === message.id}
-                  onrefer={(kind) => void composer?.refer(kind, message)}
-                  onjump={(target) => void jump(target)}
-                  onsave={(content) =>
-                    change(message, () =>
-                      updateConversationMessage(
-                        conversationId,
-                        message.id,
-                        content,
-                        message.updated_at,
-                      ),
-                    )}
-                  onmark={(purpose) =>
-                    change(message, () =>
-                      updateConversationMessage(
-                        conversationId,
-                        message.id,
-                        { purpose },
-                        message.updated_at,
-                      ),
-                    )}
-                  onpropose={(source) => propose(message, source)}
-                  onremove={(source) => void askRemoval(message, source)}
-                  oncopylink={() => copyLink(message.id)}
-                />
+                {#key accountId}
+                  <RoomMessage
+                    {message}
+                    accountId={accountId ?? null}
+                    {continues}
+                    own={isOwn(message)}
+                    mayWrite={!readOnly}
+                    mayRemove={isOwn(message) || isAdmin}
+                    signedIn={$authStore.authenticated}
+                    {mayPropose}
+                    busy={busyId === message.id}
+                    onrefer={(kind) => void composer?.refer(kind, message)}
+                    onjump={(target) => void jump(target)}
+                    onsave={(content) =>
+                      change(message, () =>
+                        updateConversationMessage(
+                          conversationId,
+                          message.id,
+                          content,
+                          message.updated_at,
+                        ),
+                      )}
+                    onmark={(purpose) =>
+                      change(message, () =>
+                        updateConversationMessage(
+                          conversationId,
+                          message.id,
+                          { purpose },
+                          message.updated_at,
+                        ),
+                      )}
+                    onpropose={(source) => propose(message, source)}
+                    onremove={(source) => void askRemoval(message, source)}
+                    oncopylink={() => copyLink(message.id)}
+                  />
+                {/key}
               </li>
               {#each renames as rename (rename.changed_at)}
                 <li class="rename">

@@ -1,5 +1,10 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
+  import {
+    forgetDraft,
+    keepDraft,
+    readDraft,
+  } from "$lib/api/conversationDrafts";
   import {
     listMessageRevisions,
     type ConversationMessage,
@@ -13,6 +18,8 @@
 
   interface Props {
     message: ConversationMessage;
+    /** Whose unsaved changes are kept; the room renews this for another account. */
+    accountId: string | null;
     /** The author line repeats what is right above and is only read aloud. */
     continues: boolean;
     own: boolean;
@@ -32,6 +39,7 @@
 
   let {
     message,
+    accountId,
     continues,
     own,
     mayWrite,
@@ -74,6 +82,43 @@
       : `Bezug auf ${reference.author_title}`;
   }
 
+  interface Edit {
+    content: string;
+    revision: number;
+  }
+
+  const owner = untrack(() => accountId);
+  const slot = untrack(() => `edit:${message.id}`);
+  let restored = false;
+
+  // Unsaved changes survive a reload, like an unsent contribution does.
+  $effect(() => {
+    if (!own || !owner) return;
+    if (message.deleted_at) return keepDraft(owner, slot, null);
+    if (restored || !mayWrite) return;
+    restored = true;
+    const kept = readDraft<Edit>(owner, slot);
+    if (!kept) return;
+    editDraft = kept.content;
+    editedRevision = kept.revision;
+    editing = true;
+  });
+
+  function currentEdit(): Edit {
+    return { content: editDraft, revision: editedRevision };
+  }
+
+  function keepEdit() {
+    if (owner)
+      keepDraft(
+        owner,
+        slot,
+        editDraft.trim() && editDraft !== message.content
+          ? currentEdit()
+          : null,
+      );
+  }
+
   async function beginEdit() {
     editDraft = message.content ?? "";
     editedRevision = message.revision;
@@ -81,6 +126,11 @@
     actionsOpen = false;
     await tick();
     editor?.focus();
+  }
+
+  function cancelEdit() {
+    if (owner) keepDraft(owner, slot, null);
+    void endEdit();
   }
 
   async function endEdit() {
@@ -91,10 +141,16 @@
 
   async function saveEdit() {
     const content = editDraft.trim();
-    if (content && (await onsave(content))) {
+    if (!content) return;
+    const sent = currentEdit();
+    if (await onsave(content)) {
+      // Whoever left and came back may already be changing the text again.
+      if (owner) forgetDraft(owner, slot, sent);
       revisions = null;
       revisionsOpen = false;
-      await endEdit();
+      if (editDraft === sent.content) return endEdit();
+      editedRevision = message.revision;
+      keepEdit();
     }
   }
 
@@ -186,7 +242,8 @@
       rows="4"
       required
       aria-describedby={`edit-hint-${message.id}`}
-      bind:value={editDraft}></textarea>
+      bind:value={editDraft}
+      oninput={keepEdit}></textarea>
     <div role="status">
       {#if message.revision !== editedRevision}
         <p class="hint">
@@ -203,7 +260,7 @@
       <button
         type="button"
         class="wg-button wg-button--secondary"
-        onclick={() => void endEdit()}>Abbrechen</button
+        onclick={cancelEdit}>Abbrechen</button
       >
       <button
         type="submit"
