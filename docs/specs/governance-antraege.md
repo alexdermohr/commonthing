@@ -311,6 +311,15 @@ Mitreden ist ein Webungsrecht jedes angemeldeten Accounts. Formale Vetos und
 Stimmen setzen Weber- oder Administratorstatus voraus. Die Selbstentscheidung
 des Antragstellers bleibt zusätzlich ausgeschlossen.
 
+## Gesperrtes Konto und nicht auswertbare Anträge
+
+Ist das Konto eines Gastes gesperrt, wenn sein Weberantrag angenommen würde, bleibt
+der Antrag unentschieden. Eine Sperre befördert nicht und lehnt nicht endgültig ab.
+Sobald das Konto wieder frei ist, wertet der nächste Lauf den Antrag aus.
+
+Lässt sich ein einzelner Antrag nicht auswerten, wird das protokolliert. Die übrigen
+fälligen Anträge und alle Lesewege laufen weiter.
+
 ## Gast-Austritt
 
 Ein Gast kann den eigenen Account vollständig auflösen. Details zur Erhaltung

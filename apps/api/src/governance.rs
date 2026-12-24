@@ -1567,9 +1567,28 @@ pub async fn finalize_due_proposals(
         }
         let mut progressed = false;
         for proposal_id in due_ids {
-            if let Some(outcome) = finalize_one(pool, &proposal_id, now).await? {
-                progressed = true;
-                outcomes.push(outcome);
+            match finalize_one(pool, &proposal_id, now).await {
+                Ok(Some(outcome)) => {
+                    progressed = true;
+                    outcomes.push(outcome);
+                }
+                Ok(None) => {}
+                // Ein einzelner defekter Antrag darf weder die übrigen Fristen
+                // noch die Lesewege aufhalten, die diese Auswertung vorschalten.
+                Err(
+                    error @ (sqlx::Error::RowNotFound
+                    | sqlx::Error::Decode(_)
+                    | sqlx::Error::ColumnDecode { .. }
+                    | sqlx::Error::Database(_)),
+                ) => {
+                    tracing::error!(
+                        event = "governance.proposal.finalization_failed",
+                        proposal_id = %proposal_id,
+                        %error,
+                        "Governance proposal could not be finalized"
+                    );
+                }
+                Err(error) => return Err(error),
             }
         }
         if !progressed {
@@ -1665,9 +1684,12 @@ async fn finalize_one(
 
             match consent_phase_outcome(veto_count) {
                 ProposalStatus::Accepted => {
-                    let promoted =
+                    let Some(promoted) =
                         accept_proposal(&mut tx, proposal_id, &kind, &applicant_account_id, now)
-                            .await?;
+                            .await?
+                    else {
+                        return Ok(None);
+                    };
                     Some(FinalizationOutcome {
                         proposal_id: proposal_id.to_string(),
                         applicant_account_id,
@@ -1711,9 +1733,12 @@ async fn finalize_one(
 
             match voting_phase_outcome(yes_votes, no_votes) {
                 ProposalStatus::Accepted => {
-                    let promoted =
+                    let Some(promoted) =
                         accept_proposal(&mut tx, proposal_id, &kind, &applicant_account_id, now)
-                            .await?;
+                            .await?
+                    else {
+                        return Ok(None);
+                    };
                     Some(FinalizationOutcome {
                         proposal_id: proposal_id.to_string(),
                         applicant_account_id,
@@ -1763,13 +1788,15 @@ async fn finalize_one(
 /// erhält `role = 'weber'`. Profil, Verortung und Identität bleiben unverändert.
 /// Fehlt die Gastidentität, bricht die Transaktion fail-closed ab. Replays sind
 /// No-ops (Rolle bereits `weber`), Admin-Rollen werden nie herabgestuft.
+/// `None` heißt: Das Konto ist gesperrt, der Antrag bleibt unentschieden, bis es
+/// wieder frei ist. Eine Sperre soll weder befördern noch endgültig ablehnen.
 async fn accept_proposal(
     tx: &mut Transaction<'_, Postgres>,
     proposal_id: &str,
     kind: &str,
     applicant_account_id: &str,
     now: DateTime<Utc>,
-) -> Result<bool, sqlx::Error> {
+) -> Result<Option<bool>, sqlx::Error> {
     if kind == "sachantrag" {
         sqlx::query(
             "UPDATE governance_proposals \
@@ -1779,7 +1806,7 @@ async fn accept_proposal(
         .bind(now)
         .execute(&mut **tx)
         .await?;
-        return Ok(false);
+        return Ok(Some(false));
     }
 
     let result = sqlx::query(
@@ -1793,13 +1820,15 @@ async fn accept_proposal(
     .await?;
 
     if result.rows_affected() == 0 {
-        let role: Option<String> = sqlx::query_scalar(
-            "SELECT role FROM domain_accounts WHERE id = $1 AND disabled = FALSE",
-        )
-        .bind(applicant_account_id)
-        .fetch_optional(&mut **tx)
-        .await?;
-        if !matches!(role.as_deref(), Some("weber") | Some("admin")) {
+        let (role, disabled): (String, bool) =
+            sqlx::query_as("SELECT role, disabled FROM domain_accounts WHERE id = $1")
+                .bind(applicant_account_id)
+                .fetch_one(&mut **tx)
+                .await?;
+        if disabled {
+            return Ok(None);
+        }
+        if !matches!(role.as_str(), "weber" | "admin") {
             return Err(sqlx::Error::RowNotFound);
         }
     }
@@ -1813,7 +1842,7 @@ async fn accept_proposal(
     .execute(&mut **tx)
     .await?;
 
-    Ok(result.rows_affected() > 0)
+    Ok(Some(result.rows_affected() > 0))
 }
 
 /// Spiegle Beförderungen in den laufenden Account-Store, damit bestehende
