@@ -1,6 +1,6 @@
 use axum::http::Method;
 use axum::{body::Body, http::Request, middleware::Next, response::Response};
-use axum::{http::StatusCode, response::IntoResponse};
+use axum::{http::StatusCode, response::IntoResponse, Json};
 
 use crate::auth::role::Role;
 use crate::middleware::auth::AuthContext;
@@ -66,7 +66,11 @@ pub async fn require_write(req: Request<Body>, next: Next) -> Response {
         return StatusCode::UNAUTHORIZED.into_response();
     }
     if ctx.role == Role::Gast {
-        return StatusCode::FORBIDDEN.into_response();
+        let problem = serde_json::json!({
+            "code": "weber_required",
+            "message": "This action requires Weber or administrator status.",
+        });
+        return (StatusCode::FORBIDDEN, Json(problem)).into_response();
     }
 
     next.run(req).await

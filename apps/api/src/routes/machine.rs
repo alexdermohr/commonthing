@@ -1002,12 +1002,31 @@ mod tests {
         }
     }
 
+    /// Closed schemas cannot extend each other, so the detail repeats the node.
+    #[test]
+    fn node_detail_repeats_every_field_of_the_node() {
+        let payloads: PayloadContract =
+            serde_json::from_str(PAYLOAD_CONTRACT).expect("payload contract must parse");
+        let node: Value = serde_json::from_str(include_str!(
+            "../../../../contracts/domain/node.schema.json"
+        ))
+        .expect("node contract must parse");
+        let mut detail = payloads.schemas["NodeDetail"].clone();
+        let fields = detail["properties"].as_object_mut().expect("properties");
+        assert!(fields.remove("history").is_some());
+        assert!(fields.remove("created_by_account_current_title").is_some());
+        for word in ["properties", "if", "then", "additionalProperties"] {
+            assert_eq!(detail[word], node[word], "{word}");
+        }
+    }
+
     #[test]
     fn listed_refusal_codes_are_ones_the_api_gives() {
         let sources = [
             include_str!("auth.rs"),
             include_str!("conversations.rs"),
             include_str!("governance.rs"),
+            include_str!("machine.rs"),
             include_str!("message_history.rs"),
             include_str!("proposal_sources.rs"),
             include_str!("standalone_conversations.rs"),

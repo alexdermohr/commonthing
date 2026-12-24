@@ -414,6 +414,83 @@ async fn json_response_owned(app: Router, request: Request<body::Body>) -> (Stat
     json_response(&app, request).await
 }
 
+/// Every answer and refusal on the way is compared with the published contract
+/// by `json_response`.
+#[tokio::test]
+#[serial]
+#[ignore = "requires direct PostgreSQL"]
+async fn the_whole_procedure_answers_as_its_contract_says() {
+    let proof = proof().await;
+    let act = async |method: &str, path: &str, cookie: &str, body: Option<Value>| {
+        proof
+            .send(method, path, Some(cookie), body, None, None)
+            .await
+    };
+    seed_proposal(&proof.pool).await;
+    let path = format!("/proposals/{PROPOSAL_ID}");
+    let (veto, vote) = (format!("{path}/veto"), format!("{path}/vote"));
+    let (repeal, withdraw) = (format!("{path}/repeal"), format!("{path}/withdraw"));
+    let reason = Some(json!({ "reason": "Zu teuer" }));
+    let yes = Some(json!({ "choice": "ja" }));
+
+    for (cookie, code) in [
+        (&proof.guest, "weber_required"),
+        (&proof.author, "own_proposal"),
+    ] {
+        let (status, refused) = act("POST", &veto, cookie, reason.clone()).await;
+        assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+        assert_eq!(refused["code"], code);
+    }
+    let (status, early) = act("PUT", &vote, &proof.other, yes.clone()).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{early}");
+    let (status, given) = act("POST", &veto, &proof.other, reason.clone()).await;
+    assert_eq!(status, StatusCode::CREATED, "{given}");
+    let (status, second) = act("POST", &veto, &proof.other, reason).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{second}");
+    assert_eq!(second["code"], "already_vetoed");
+    assert_eq!(
+        proof.read_json(None, &path).await["vetoes"][0]["reason"],
+        "Zu teuer"
+    );
+
+    set_deadline(
+        &proof.pool,
+        "UPDATE governance_proposals SET consent_until = NOW() - INTERVAL '1 hour'
+         WHERE id = $1::uuid",
+    )
+    .await;
+    // Reading applies the due deadline; otherwise the sweeper does within a minute.
+    assert_eq!(proof.read_json(None, &path).await["status"], "voting");
+    let (status, voted) = act("PUT", &vote, &proof.other, yes).await;
+    assert_eq!(status, StatusCode::OK, "{voted}");
+    assert_eq!(voted["choice"], "ja");
+    let (status, _) = act("POST", &repeal, &proof.other, Some(json!({}))).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    set_deadline(
+        &proof.pool,
+        "UPDATE governance_proposals SET voting_until = NOW() - INTERVAL '1 minute'
+         WHERE id = $1::uuid",
+    )
+    .await;
+    assert_eq!(proof.read_json(None, &path).await["status"], "accepted");
+    let (status, _) = act("POST", &withdraw, &proof.author, None).await;
+    assert_eq!(status, StatusCode::CONFLICT);
+
+    let again = Some(json!({ "summary": "Hat sich nicht bewährt" }));
+    let (status, repealing) = act("POST", &repeal, &proof.other, again.clone()).await;
+    assert_eq!(status, StatusCode::CREATED, "{repealing}");
+    let (status, twice) = act("POST", &repeal, &proof.other, again).await;
+    assert_eq!(status, StatusCode::CONFLICT, "{twice}");
+    let withdraw = format!("/proposals/{}/withdraw", text(&repealing, "id"));
+    let (status, _) = act("POST", &withdraw, &proof.author, None).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, withdrawn) = act("POST", &withdraw, &proof.other, None).await;
+    assert_eq!(status, StatusCode::OK, "{withdrawn}");
+    assert_eq!(withdrawn["status"], "withdrawn");
+    proof.database.cleanup().await;
+}
+
 const SOURCE_DOWN: &str = include_str!("../../migrations/20261223000004_proposal_sources.down.sql");
 
 impl Proof {
