@@ -113,7 +113,9 @@
       submitError =
         submitFailure instanceof GovernanceApiError &&
         submitFailure.status === 409
-          ? "Für diese Garnrolle besteht bereits ein offener Weberantrag."
+          ? submitFailure.code === "already_weber"
+            ? "Diese Garnrolle ist bereits Weber."
+            : "Für diese Garnrolle besteht bereits ein offener Weberantrag."
           : "Der Weberantrag konnte nicht gespeichert werden.";
     } finally {
       submitting = false;

@@ -1076,6 +1076,28 @@ test("withdrawal explains the refusal and returns focus when the server rejects 
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
 });
 
+test("a Weber who vetoed is not asked for a second veto", async ({ page }) => {
+  await mockApiResponses(page, {
+    auth: { authenticated: true, account_id: WEBER_ID, role: "weber" },
+  });
+  await installGovernanceRoutes(page);
+  await page.route(`**/api/proposals/${PROPOSAL_ID}`, (route) =>
+    route.fulfill({
+      json: {
+        ...proposal("consent", 0),
+        veto_count: 1,
+        vetoes: proposal("voting", 0).vetoes,
+      },
+    }),
+  );
+  await page.goto(`/antraege?id=${PROPOSAL_ID}`);
+
+  await expect(page.getByRole("heading", { name: "Vetos" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Veto einlegen" })).toHaveCount(
+    0,
+  );
+});
+
 test("applicant cannot veto or vote on the own Weber application", async ({
   page,
 }) => {

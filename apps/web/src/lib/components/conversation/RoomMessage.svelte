@@ -151,9 +151,11 @@
       <button
         type="button"
         class="quote"
-        aria-label={`Zum Beitrag von ${reference.author_title}`}
         onclick={() => onjump(reference.message_id)}
-        >{reference.excerpt ?? "Der damalige Wortlaut ist nicht erhalten."}</button
+        ><span class="visually-hidden"
+          >Zum Beitrag von {reference.author_title}:
+        </span>{reference.excerpt ??
+          "Der damalige Wortlaut ist nicht erhalten."}</button
       >
     {/if}
   </div>
@@ -184,8 +186,7 @@
       rows="4"
       required
       aria-describedby={`edit-hint-${message.id}`}
-      bind:value={editDraft}
-    ></textarea>
+      bind:value={editDraft}></textarea>
     <div role="status">
       {#if message.revision !== editedRevision}
         <p class="hint">

@@ -510,10 +510,7 @@
     }
   }
 
-  async function askRemoval(
-    message: ConversationMessage,
-    source: HTMLElement,
-  ) {
+  async function askRemoval(message: ConversationMessage, source: HTMLElement) {
     removalSource = source;
     removalCandidate = message;
     await tick();
@@ -717,13 +714,18 @@
             <div class="detail-actions">
               {#if place}
                 {@const href = `/map?focus=node:${encodeURIComponent(place.id)}`}
-                <a {href} onclick={(event) => void navigateSiteLink(event, href)}
+                <a
+                  {href}
+                  onclick={(event) => void navigateSiteLink(event, href)}
                   >{conversation.conversation_type === "node"
                     ? "Auf der Karte zeigen"
                     : `${place.title} auf der Karte zeigen`}</a
                 >
               {/if}
-              <button type="button" onclick={() => void copyLink().then((text) => (detailsNotice = text))}
+              <button
+                type="button"
+                onclick={() =>
+                  void copyLink().then((text) => (detailsNotice = text))}
                 >Link kopieren</button
               >
               {#if mayPropose}
@@ -815,8 +817,11 @@
                 >{proposalTitle(item)}</a
               >
               <span
-                >{proposalStatusLabel(item)}{#if item.remaining_seconds !== undefined},
-                  noch {formatRemaining(item.remaining_seconds)}{/if}</span
+                >{proposalStatusLabel(
+                  item,
+                )}{#if item.remaining_seconds !== undefined}, noch {formatRemaining(
+                    item.remaining_seconds,
+                  )}{/if}</span
               >
             </li>
           {/each}
@@ -856,51 +861,53 @@
             >{loadingOlder ? "Lädt…" : "Ältere Beiträge laden"}</button
           >
         {/if}
-        <ol
+        <div
           role="log"
           aria-live="polite"
           aria-relevant="additions text"
           aria-label="Gesprächsbeiträge"
         >
-          {#each entries as { message, day, continues } (message.id)}
-            {#if day}<li class="day">{day}</li>{/if}
-            <li id={`beitrag-${message.id}`} tabindex="-1" class:continues>
-              <RoomMessage
-                {message}
-                {continues}
-                own={isOwn(message)}
-                mayWrite={!readOnly}
-                mayRemove={isOwn(message) || isAdmin}
-                signedIn={$authStore.authenticated}
-                {mayPropose}
-                busy={busyId === message.id}
-                onrefer={(kind) => void composer?.refer(kind, message)}
-                onjump={(target) => void jump(target)}
-                onsave={(content) =>
-                  change(message, () =>
-                    updateConversationMessage(
-                      conversationId,
-                      message.id,
-                      content,
-                      message.updated_at,
-                    ),
-                  )}
-                onmark={(purpose) =>
-                  change(message, () =>
-                    updateConversationMessage(
-                      conversationId,
-                      message.id,
-                      { purpose },
-                      message.updated_at,
-                    ),
-                  )}
-                onpropose={(source) => propose(message, source)}
-                onremove={(source) => void askRemoval(message, source)}
-                oncopylink={() => copyLink(message.id)}
-              />
-            </li>
-          {/each}
-        </ol>
+          <ol>
+            {#each entries as { message, day, continues } (message.id)}
+              {#if day}<li class="day">{day}</li>{/if}
+              <li id={`beitrag-${message.id}`} tabindex="-1" class:continues>
+                <RoomMessage
+                  {message}
+                  {continues}
+                  own={isOwn(message)}
+                  mayWrite={!readOnly}
+                  mayRemove={isOwn(message) || isAdmin}
+                  signedIn={$authStore.authenticated}
+                  {mayPropose}
+                  busy={busyId === message.id}
+                  onrefer={(kind) => void composer?.refer(kind, message)}
+                  onjump={(target) => void jump(target)}
+                  onsave={(content) =>
+                    change(message, () =>
+                      updateConversationMessage(
+                        conversationId,
+                        message.id,
+                        content,
+                        message.updated_at,
+                      ),
+                    )}
+                  onmark={(purpose) =>
+                    change(message, () =>
+                      updateConversationMessage(
+                        conversationId,
+                        message.id,
+                        { purpose },
+                        message.updated_at,
+                      ),
+                    )}
+                  onpropose={(source) => propose(message, source)}
+                  onremove={(source) => void askRemoval(message, source)}
+                  oncopylink={() => copyLink(message.id)}
+                />
+              </li>
+            {/each}
+          </ol>
+        </div>
       {/if}
     </div>
   </main>
@@ -1282,8 +1289,13 @@
     width: auto;
     box-shadow: var(--shadow);
   }
-  :is(.icon, .heading, .detail-actions > *, .aspects button, .room
-      a):focus-visible {
+  :is(
+    .icon,
+    .heading,
+    .detail-actions > *,
+    .aspects button,
+    .room a
+  ):focus-visible {
     outline: 3px solid var(--accent);
     outline-offset: 2px;
   }

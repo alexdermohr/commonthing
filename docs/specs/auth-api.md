@@ -194,7 +194,7 @@ Regeln:
 - Der Name hat 1 bis 80 Zeichen, sonst `422 ACCESS_NAME_INVALID`.
 - Schlüssel und Browser-Cookie öffnen einander nicht. Sendet eine Anfrage beides, gilt der Schlüssel.
 - Ein widerrufener, abgelaufener oder unbekannter Schlüssel ergibt
-  `401 ACCESS_INVALID`, nie eine anonyme Antwort. So merkt ein Programm, dass
+  `401` mit `code: "access_invalid"`, nie eine anonyme Antwort. So merkt ein Programm, dass
   sein Zugang endet.
 - Der Widerruf über `DELETE /auth/devices/:id` wirkt ab der nächsten Anfrage und
   verlangt keine Bestätigung. `POST /auth/logout` beendet den eigenen Zugang,

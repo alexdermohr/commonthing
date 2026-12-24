@@ -93,10 +93,28 @@ export class GovernanceApiError extends Error {
   constructor(
     public readonly status: number,
     message: string,
+    /** The stable reason; empty when the answer named none. */
+    public readonly code = "",
   ) {
     super(message);
     this.name = "GovernanceApiError";
   }
+}
+
+/** Reads why a request was refused, from an answer in JSON or plain text. */
+export function refusal(status: number, answer: string): GovernanceApiError {
+  let payload: { code?: unknown; message?: unknown } | null = null;
+  try {
+    payload = JSON.parse(answer);
+  } catch {
+    // An older API answers in plain text.
+  }
+  const { code, message } = payload ?? {};
+  return new GovernanceApiError(
+    status,
+    typeof message === "string" ? message : answer.trim() || `HTTP ${status}`,
+    typeof code === "string" ? code : "",
+  );
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -108,10 +126,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       ...init?.headers,
     },
   });
-  if (!response.ok) {
-    const message = (await response.text()).trim() || `HTTP ${response.status}`;
-    throw new GovernanceApiError(response.status, message);
-  }
+  if (!response.ok) throw refusal(response.status, await response.text());
   return response.json() as Promise<T>;
 }
 

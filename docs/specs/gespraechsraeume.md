@@ -209,3 +209,19 @@ Reihenfolge bleiben, und die Änderungsabfrage meldet nichts.
 Oberfläche und Schnittstelle verwenden dieselben Endpunkte, Rechte und Regeln.
 Handelnd ist immer die Garnrolle. Womit sie arbeitet, spielt für ihre Rechte
 keine Rolle.
+
+### Maschinenvertrag
+
+`/openapi.json` beschreibt für Gespräche, Beiträge, private Nachrichten,
+Anträge und Zugänge, was eine Anfrage enthält, was sie liefert und womit sie
+abgelehnt werden kann. Quelle ist `contracts/machine/payloads.json`. Vorgänge
+ohne veröffentlichte Schemas tragen `x-weltgewebe-payload: not-listed`.
+
+Eine Ablehnung hat die Form `{ "code": "…", "message": "…" }`. Programme
+richten sich nach `code`, der stabil bleibt. `message` ist für Menschen und darf
+sich ändern. Gründe, die überall vorkommen können, stehen gesammelt in
+`x-weltgewebe-common-codes`. Endpunkte unter `/auth` behalten zusätzlich ihre
+Form mit `error` aus `docs/specs/auth-api.md`.
+
+Die Datenbanktests zu Gesprächen vergleichen jede Antwort mit diesem Vertrag.
+Eine Abweichung lässt sie fehlschlagen.

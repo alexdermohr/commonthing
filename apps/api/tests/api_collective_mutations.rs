@@ -11,6 +11,7 @@ use tokio::sync::RwLock;
 use tower::ServiceExt;
 
 mod helpers;
+mod machine_contract;
 
 use helpers::set_gewebe_in_dir;
 use weltgewebe_api::{
@@ -1002,12 +1003,9 @@ async fn guest_can_create_and_mutate_own_node_with_server_owned_creator() -> Res
     let state = state_for_role(Role::Gast).await?;
     let (app, cookie) = authenticated_app(state.clone()).await;
 
-    let create = mutation_request(
-        "POST",
-        "/nodes",
-        &cookie,
-        r#"{"title":"Gastknoten","kind":"place","address":"Gastweg 1","location":{"lat":53.5,"lon":10.0},"tags":[],"operation_id":"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"}"#,
-    );
+    let sent = r#"{"title":"Gastknoten","kind":"place","address":"Gastweg 1","location":{"lat":53.5,"lon":10.0},"tags":[],"operation_id":"aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee"}"#;
+    machine_contract::assert_accepted_request("POST", "/nodes", &serde_json::from_str(sent)?);
+    let create = mutation_request("POST", "/nodes", &cookie, sent);
     let response = app.clone().oneshot(create).await?;
     let status = response.status();
     let bytes = body::to_bytes(response.into_body(), usize::MAX).await?;
@@ -1024,6 +1022,19 @@ async fn guest_can_create_and_mutate_own_node_with_server_owned_creator() -> Res
         "\"{}\"",
         created["updated_at"].as_str().expect("created updated_at")
     );
+    machine_contract::assert_answer("POST", "/nodes", 201, &created);
+
+    let detail_path = format!("/nodes/{node_id}");
+    let response = app
+        .clone()
+        .oneshot(Request::get(&detail_path).body(body::Body::empty())?)
+        .await?;
+    assert_eq!(response.status(), StatusCode::OK);
+    let bytes = body::to_bytes(response.into_body(), usize::MAX).await?;
+    let detail: serde_json::Value = serde_json::from_slice(&bytes)?;
+    assert_eq!(detail["created_by_account_current_title"], "Testgarnrolle");
+    assert_eq!(detail["history"][0]["kind"], "created");
+    machine_contract::assert_answer("GET", &detail_path, 200, &detail);
 
     let replace = mutation_request_with_etag(
         "PUT",

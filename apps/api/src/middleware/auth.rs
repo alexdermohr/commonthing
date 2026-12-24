@@ -256,7 +256,7 @@ fn access_refused_response() -> Response {
         StatusCode::UNAUTHORIZED,
         [(WWW_AUTHENTICATE, "Bearer error=\"invalid_token\"")],
         Json(serde_json::json!({
-            "error": "ACCESS_INVALID",
+            "code": "access_invalid",
             "message": "This access was revoked, has expired or never existed.",
         })),
     )

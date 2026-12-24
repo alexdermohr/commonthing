@@ -2258,12 +2258,12 @@ pub async fn consume_step_up(
                     );
                     (StatusCode::NO_CONTENT, jar.add(cookie)).into_response()
                 }
-                Err((status, message)) => {
+                Err(error) => {
                     let err = serde_json::json!({
                         "error": "GUEST_EXIT_FAILED",
-                        "message": message
+                        "message": error.message()
                     });
-                    (status, jar, Json(err)).into_response()
+                    (error.status(), jar, Json(err)).into_response()
                 }
             }
         }

@@ -5428,13 +5428,13 @@ async fn fenced_get_survives_guest_exit_governance_and_session_touch() -> Result
                 }),
                 axum::extract::Path(proposal_id),
                 axum::http::HeaderMap::new(),
-                axum::Json(serde_json::json!({
+                Ok(axum::Json(serde_json::json!({
                     "body": format!("blocked proposal-message {index}")
-                })),
+                }))),
             )
             .await
             .map(|(status, _)| status)
-            .map_err(|(status, _)| status)
+            .map_err(|error| error.status())
         }));
     }
     let session_store = DbSessionStore::new(pool.clone());
