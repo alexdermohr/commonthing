@@ -91,6 +91,12 @@ services:
       retries: 20
       start_period: 10s
     restart: unless-stopped
+    # YAML anchors end at the file, so this repeats compose.prod.yml.
+    logging:
+      driver: json-file
+      options:
+        max-size: 10m
+        max-file: "5"
     # Schaubild talks to nothing but Caddy.
     networks:
       - ingress

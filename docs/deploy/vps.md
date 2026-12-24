@@ -342,6 +342,14 @@ Richte einen Cronjob ein, um regelmäßig Dumps der Datenbank zu erstellen und a
 ## Wartung
 
 * **Logs ansehen**: `wg-compose logs -f` (Alias siehe Troubleshooting oben)
+* **Logs begrenzen**: Jeder Container behält höchstens 5 Dateien zu je 10 MB.
+  Das begrenzt die Größe, nicht das Alter: Bei wenig Betrieb bleiben Zeilen lange
+  erhalten. Beim Neuanlegen eines Containers entfallen seine bisherigen Logs.
+* **Speicher begrenzen**: API und Datenbank dürfen je 2 GiB belegen,
+  überschreibbar mit `WELTGEWEBE_API_MEMORY_LIMIT` und
+  `WELTGEWEBE_DB_MEMORY_LIMIT` in der Server-`.env`. Wer die Grenze ändert, legt
+  den Container beim nächsten vollständigen Deploy neu an. Bei der Datenbank
+  heißt das: kurz nicht erreichbar.
 * **Neustart**: `wg-compose restart`
 * **Updates**: Repository aktualisieren (`git pull`), dann `./scripts/weltgewebe-up` ausführen.
 
