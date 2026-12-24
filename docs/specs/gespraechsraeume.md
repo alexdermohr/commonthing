@@ -115,6 +115,8 @@ liegen hinter dem Titel.
 - Das Gespräch eines Antrags zeigt dessen Status und Frist und führt zum Antrag.
   Mit der Entscheidung schließt es (`lifecycle_state: closed`). Ein noch nicht
   gesendeter Entwurf bleibt dann zum Kopieren stehen, bis er verworfen wird.
+- Eine angefangene Änderung am eigenen Beitrag übersteht das Neuladen ebenso, bis
+  sie gespeichert oder abgebrochen ist.
 - Wer angemeldet ist, kann auf jeden Beitrag antworten, einen Einwand erheben
   oder den Link dorthin kopieren. `&beitrag=…` öffnet das Gespräch an dieser
   Stelle.

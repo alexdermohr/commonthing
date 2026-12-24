@@ -362,6 +362,37 @@ test("Wer bearbeitet, sieht eine inzwischen andernorts gespeicherte Fassung", as
   await expect(entry(page, 2)).not.toContainText("Am Telefon ergänzt.");
 });
 
+test("Eine angefangene Änderung übersteht das Neuladen, bis sie gespeichert oder verworfen ist", async ({
+  page,
+}) => {
+  const room = new Room([contribution(1), contribution(2)]);
+  await open(page, room);
+  const editor = page.getByLabel("Beitrag bearbeiten");
+  const edit = async () => {
+    await openActions(page, 2);
+    await page.getByRole("button", { name: "Bearbeiten" }).click();
+  };
+  await edit();
+  await editor.fill("Halb fertig");
+  await page.reload();
+  await expect(editor).toHaveValue("Halb fertig");
+
+  await page.getByRole("button", { name: "Abbrechen" }).click();
+  await page.reload();
+  await expect(entry(page, 2)).toContainText("Beitrag 2 zum Reparieren.");
+  await expect(editor).toHaveCount(0);
+
+  await edit();
+  await editor.fill("Ganz fertig");
+  await page.reload();
+  await page.getByRole("button", { name: "Änderung speichern" }).click();
+  await expect(entry(page, 2)).toContainText("Ganz fertig");
+  await expect(editor).toHaveCount(0);
+  await page.reload();
+  await expect(entry(page, 2)).toContainText("Ganz fertig");
+  await expect(editor).toHaveCount(0);
+});
+
 test("Ein Beitrag lässt sich beim Schreiben und danach kennzeichnen, muss es aber nicht", async ({
   page,
 }) => {
