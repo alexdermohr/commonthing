@@ -2007,6 +2007,9 @@ pub(super) async fn post_message(
     message_history::require_reference_targets(&mut tx, conversation_id, &references).await?;
 
     let message_id = Uuid::new_v4().to_string();
+    // Dated once the locks are held: read markers and title changes rely on
+    // the order in which writes took effect, not in which they began.
+    let dated_under_lock = matches!(subject.conversation_type.as_str(), "direct" | "standalone");
     sqlx::query(
         "WITH message_stamp AS (
              SELECT CASE WHEN $7 THEN clock_timestamp() ELSE NOW() END AS value
@@ -2025,7 +2028,7 @@ pub(super) async fn post_message(
     .bind(&author_title)
     .bind(&content)
     .bind(&idempotency_key)
-    .bind(subject.conversation_type == "direct")
+    .bind(dated_under_lock)
     .bind(&fingerprint)
     .bind(purpose)
     .execute(&mut *tx)

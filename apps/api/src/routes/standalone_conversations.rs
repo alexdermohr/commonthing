@@ -718,6 +718,8 @@ pub async fn update_conversation(
         lock_own_or_moderated_conversation(&mut tx, &id, &auth, &headers).await?;
     // A moderated heading must not stay comparable through the old request.
     let moderated = title.is_some() && !is_creator;
+    // The clock is read under the row lock, so a rename is dated after every
+    // contribution written under the old title.
     sqlx::query(
         "UPDATE domain_conversations
          SET title = COALESCE($2, title),
@@ -725,7 +727,7 @@ pub async fn update_conversation(
              create_request_fingerprint = CASE WHEN $3 THEN NULL
                                                ELSE create_request_fingerprint END,
              related_node_id = CASE WHEN $4 THEN $5 ELSE related_node_id END,
-             updated_at = GREATEST(NOW(), updated_at + INTERVAL '1 microsecond')
+             updated_at = GREATEST(clock_timestamp(), updated_at + INTERVAL '1 microsecond')
          WHERE id = $1::uuid",
     )
     .bind(&id)

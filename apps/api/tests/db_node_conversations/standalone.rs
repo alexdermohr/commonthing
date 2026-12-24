@@ -524,6 +524,103 @@ async fn a_rename_after_foreign_contributions_leaves_a_trace_until_moderation() 
     proof.database.cleanup().await;
 }
 
+/// Wait until another backend waits for a lock that `holder` has.
+async fn wait_until_blocked_by(pool: &sqlx::PgPool, holder: i32) {
+    for _ in 0..200 {
+        let blocked: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                            WHERE $1 = ANY(pg_blocking_pids(pid)))",
+        )
+        .bind(holder)
+        .fetch_one(pool)
+        .await
+        .expect("inspect lock waiters");
+        if blocked {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    panic!("no request waited for the lock");
+}
+
+#[tokio::test]
+#[serial]
+#[ignore = "requires direct PostgreSQL"]
+async fn renames_and_contributions_are_dated_in_the_order_they_took_effect() {
+    let proof = proof().await;
+    seed_node(&proof.pool, NODE_ID, "Fahrradwerkstatt", "public").await;
+    let created = proof
+        .open(&proof.author, json!({ "title": "Eins" }), 1)
+        .await;
+    let id = text(&created, "id").to_string();
+    let path = format!("/conversations/{id}");
+
+    // The rename begins first, but a contribution lands while it still waits.
+    let mut holder = proof.pool.begin().await.expect("begin node holder");
+    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *holder)
+        .await
+        .expect("node holder pid");
+    sqlx::query("SELECT id FROM domain_nodes WHERE id = $1 FOR UPDATE")
+        .bind(NODE_ID)
+        .execute(&mut *holder)
+        .await
+        .expect("hold node");
+    let rename = proof.send(
+        "PATCH",
+        &path,
+        Some(&proof.author),
+        Some(json!({ "title": "Zwei", "related_node_id": NODE_ID })),
+        None,
+        Some(text(&created, "updated_at")),
+    );
+    let contribution = async {
+        wait_until_blocked_by(&proof.pool, pid).await;
+        proof.write(&proof.other, &id, "Zu Eins", 2).await;
+        holder.commit().await.expect("release node");
+    };
+    let ((status, renamed), ()) = tokio::join!(rename, contribution);
+    assert_eq!(status, StatusCode::OK, "{renamed}");
+    let trace_follows: bool = sqlx::query_scalar(
+        "SELECT change.changed_at > message.created_at
+         FROM domain_conversation_title_changes AS change
+         JOIN domain_messages AS message USING (conversation_id)
+         WHERE conversation_id = $1::uuid",
+    )
+    .bind(&id)
+    .fetch_one(&proof.pool)
+    .await
+    .expect("compare rename with contribution");
+    assert!(trace_follows, "the contribution was written under Eins");
+
+    // A contribution that waits for a rename is dated after it.
+    let mut holder = proof.pool.begin().await.expect("begin rename holder");
+    let pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *holder)
+        .await
+        .expect("rename holder pid");
+    sqlx::query("SELECT id FROM domain_conversations WHERE id = $1::uuid FOR UPDATE")
+        .bind(&id)
+        .execute(&mut *holder)
+        .await
+        .expect("hold conversation");
+    let release = async {
+        wait_until_blocked_by(&proof.pool, pid).await;
+        let released: chrono::DateTime<chrono::Utc> =
+            sqlx::query_scalar("SELECT clock_timestamp()")
+                .fetch_one(&mut *holder)
+                .await
+                .expect("release time");
+        holder.commit().await.expect("release conversation");
+        released
+    };
+    let (message, released) = tokio::join!(proof.write(&proof.other, &id, "Zu Zwei", 3), release);
+    let created_at: chrono::DateTime<chrono::Utc> =
+        text(&message, "created_at").parse().expect("created_at");
+    assert!(created_at > released, "{created_at} must follow {released}");
+    proof.database.cleanup().await;
+}
+
 #[tokio::test]
 #[serial]
 #[ignore = "requires direct PostgreSQL"]
