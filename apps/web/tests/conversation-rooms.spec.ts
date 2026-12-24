@@ -664,3 +664,44 @@ test("Ein Kontowechsel übernimmt keinen fremden Entwurf", async ({ page }) => {
     await page.evaluate(() => JSON.stringify({ ...sessionStorage })),
   ).not.toContain("Nur für mich");
 });
+
+test("Eine Umbenennung steht im Raum dort, wo sie geschah", async ({
+  page,
+}) => {
+  await mockApiResponses(page, { auth: OWNER });
+  await serveRoom(page, {
+    conversation: room({
+      title_changes: [
+        {
+          changed_at: "2026-12-20T10:01:30.000001Z",
+          previous_title: "Reparaturcafé",
+          moderated: false,
+        },
+        {
+          changed_at: "2026-12-20T10:05:00Z",
+          previous_title: null,
+          moderated: true,
+        },
+      ],
+    }),
+    messages: [contribution(1), contribution(2)],
+  });
+  await page.goto(`/gespraeche?id=${ROOM_ID}`);
+  const lines = page.getByRole("log").getByRole("listitem");
+  await expect(
+    lines.filter({ hasText: /Beitrag \d mit|Titel geändert/ }),
+  ).toHaveText([
+    /Beitrag 1 mit/,
+    /Bis hierhin hieß das Gespräch „Reparaturcafé“/,
+    /Beitrag 2 mit/,
+    /Die Administration hat den Titel geändert/,
+  ]);
+
+  await page.getByRole("button", { name: TITLE }).click();
+  await page
+    .getByRole("button", { name: "Titel und Verbindung ändern" })
+    .click();
+  await expect(
+    page.getByText("Der bisherige Titel bleibt deshalb im Gespräch sichtbar."),
+  ).toBeVisible();
+});

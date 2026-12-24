@@ -26,6 +26,7 @@
     type ConversationMessage,
     type MessagePage,
     type PublicConversation,
+    type TitleChange,
   } from "$lib/api/nodeConversation";
   import {
     formatRemaining,
@@ -36,7 +37,7 @@
     type Proposal,
     type ProposalDetail,
   } from "$lib/api/governance";
-  import { dayKey, formatDay } from "$lib/utils/conversationTime";
+  import { dayKey, formatDay, formatRecent } from "$lib/utils/conversationTime";
   import {
     applyMessageChanges,
     hasAspect,
@@ -152,6 +153,18 @@
     message: ConversationMessage;
     day: string;
     continues: boolean;
+    /** Renames between this contribution and the next one. */
+    renames: TitleChange[];
+  }
+  /** A rename is only recorded after a contribution, so one always precedes it. */
+  function renamesAfter(index: number): TitleChange[] {
+    if (aspect) return [];
+    const next = messages[index + 1];
+    return (conversation?.title_changes ?? []).filter(
+      ({ changed_at }) =>
+        compareApiTimestamps(changed_at, messages[index].created_at) > 0 &&
+        (!next || compareApiTimestamps(changed_at, next.created_at) <= 0),
+    );
   }
   let entries = $derived(
     messages.map((message, index): Entry => {
@@ -161,6 +174,7 @@
         dayKey(previous.created_at) === dayKey(message.created_at);
       return {
         message,
+        renames: renamesAfter(index),
         day: sameDay ? "" : formatDay(message.created_at),
         continues:
           sameDay &&
@@ -172,6 +186,7 @@
           !message.deleted_at &&
           !!message.author_account_id &&
           previous.author_account_id === message.author_account_id &&
+          !renamesAfter(index - 1).length &&
           Date.parse(message.created_at) - Date.parse(previous.created_at) <
             PASSAGE_MS,
       };
@@ -695,6 +710,12 @@
                   bind:value={titleDraft}
                 />
               </div>
+              {#if messages.some((message) => !isOwn(message)) && conversation?.created_by_account_id === $authStore.account_id}
+                <p class="quiet">
+                  Andere haben schon geschrieben. Der bisherige Titel bleibt
+                  deshalb im Gespräch sichtbar.
+                </p>
+              {/if}
               <NodePicker bind:value={nodeDraft} />
               <div class="wg-actions">
                 <button
@@ -885,7 +906,7 @@
           aria-label="Gesprächsbeiträge"
         >
           <ol>
-            {#each entries as { message, day, continues } (message.id)}
+            {#each entries as { message, day, continues, renames } (message.id)}
               {#if day}<li class="day">{day}</li>{/if}
               <li id={`beitrag-${message.id}`} tabindex="-1" class:continues>
                 <RoomMessage
@@ -922,6 +943,20 @@
                   oncopylink={() => copyLink(message.id)}
                 />
               </li>
+              {#each renames as rename (rename.changed_at)}
+                <li class="rename">
+                  {#if rename.moderated}
+                    Die Administration hat den Titel geändert.
+                  {:else if rename.previous_title}
+                    Titel geändert. Bis hierhin hieß das Gespräch „{rename.previous_title}“.
+                  {:else}
+                    Titel geändert.
+                  {/if}
+                  <time datetime={rename.changed_at}
+                    >{formatRecent(rename.changed_at)}</time
+                  >
+                </li>
+              {/each}
             {/each}
           </ol>
         </div>
@@ -1257,6 +1292,13 @@
     outline: 0;
     background: var(--accent-soft);
     box-shadow: 0 0 0 0.6rem var(--accent-soft);
+  }
+  .rename {
+    margin-top: 1.4rem;
+    color: var(--muted);
+    font-size: 0.85rem;
+    text-align: center;
+    overflow-wrap: anywhere;
   }
   .day {
     margin-top: 2.2rem;

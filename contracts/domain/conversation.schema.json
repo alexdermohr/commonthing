@@ -50,6 +50,39 @@
       "description": "An administrator replaced the title chosen by the creator.",
       "type": "boolean"
     },
+    "title_changes": {
+      "description": "Renames of a standalone conversation since others contributed, oldest first, at most the newest 20.",
+      "type": "array",
+      "maxItems": 20,
+      "items": {
+        "type": "object",
+        "properties": {
+          "changed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "previous_title": {
+            "description": "The heading people saw before. NULL after moderation, which erases earlier headings.",
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 160
+          },
+          "moderated": {
+            "description": "An administrator changed the title.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "changed_at",
+          "previous_title",
+          "moderated"
+        ],
+        "additionalProperties": false
+      }
+    },
     "webgemeindezentrum_id": {
       "type": [
         "string",
@@ -340,6 +373,7 @@
         "required": [
           "title",
           "title_moderated",
+          "title_changes",
           "created_by_title"
         ],
         "properties": {

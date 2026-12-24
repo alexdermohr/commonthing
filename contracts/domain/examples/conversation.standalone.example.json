@@ -4,6 +4,13 @@
   "lifecycle_state": "active",
   "title": "Wie misst man den Nutzen geteilter Werkstätten?",
   "title_moderated": false,
+  "title_changes": [
+    {
+      "changed_at": "2026-12-23T12:00:00Z",
+      "previous_title": "Was bringen geteilte Werkstätten?",
+      "moderated": false
+    }
+  ],
   "node_id": null,
   "node_id_snapshot": null,
   "node_title_snapshot": null,

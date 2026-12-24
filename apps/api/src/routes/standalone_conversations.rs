@@ -595,6 +595,92 @@ async fn lock_own_or_moderated_conversation(
     }
 }
 
+/// Leave a trace when a heading changes above what other people wrote.
+///
+/// Renames nobody has answered since count as one, so the trace names the
+/// heading people saw when they contributed and grows only with the
+/// conversation. Moderation erases earlier headings, because they may carry
+/// the very text that had to go.
+async fn record_title_change(
+    tx: &mut Transaction<'_, Postgres>,
+    conversation_id: &str,
+    previous: &str,
+    title: &str,
+    moderated: bool,
+) -> Result<(), ConversationApiError> {
+    if moderated {
+        sqlx::query(
+            "UPDATE domain_conversation_title_changes SET previous_title = NULL
+             WHERE conversation_id = $1::uuid",
+        )
+        .bind(conversation_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(|error| database_error("erase moderated headings", error))?;
+    }
+    if previous == title {
+        return Ok(());
+    }
+    let unanswered: Option<(DateTime<Utc>, Option<String>)> = sqlx::query_as(
+        "SELECT latest.changed_at, latest.previous_title
+         FROM (
+             SELECT * FROM domain_conversation_title_changes
+             WHERE conversation_id = $1::uuid
+             ORDER BY changed_at DESC LIMIT 1
+         ) AS latest
+         JOIN domain_conversations AS conversation ON conversation.id = latest.conversation_id
+         WHERE NOT latest.moderated AND NOT $2
+           AND NOT EXISTS (
+               SELECT 1 FROM domain_messages AS message
+               WHERE message.conversation_id = latest.conversation_id
+                 AND message.created_at > latest.changed_at
+                 AND (message.author_account_id IS NULL
+                      OR message.author_account_id
+                         IS DISTINCT FROM conversation.created_by_account_id))",
+    )
+    .bind(conversation_id)
+    .bind(moderated)
+    .fetch_optional(&mut **tx)
+    .await
+    .map_err(|error| database_error("read latest title change", error))?;
+    if let Some((changed_at, seen)) = unanswered {
+        // Back to what people saw: nothing is left to tell.
+        if seen.as_deref() == Some(title) {
+            sqlx::query(
+                "DELETE FROM domain_conversation_title_changes
+                 WHERE conversation_id = $1::uuid AND changed_at = $2",
+            )
+            .bind(conversation_id)
+            .bind(changed_at)
+            .execute(&mut **tx)
+            .await
+            .map_err(|error| database_error("drop reverted title change", error))?;
+        }
+        return Ok(());
+    }
+    sqlx::query(
+        "INSERT INTO domain_conversation_title_changes
+             (conversation_id, changed_at, previous_title, moderated)
+         SELECT conversation.id, conversation.updated_at,
+                CASE WHEN $3 THEN NULL ELSE $2 END, $3
+         FROM domain_conversations AS conversation
+         WHERE conversation.id = $1::uuid
+           AND EXISTS (
+               SELECT 1 FROM domain_messages AS message
+               WHERE message.conversation_id = conversation.id
+                 AND (message.author_account_id IS NULL
+                      OR message.author_account_id
+                         IS DISTINCT FROM conversation.created_by_account_id))",
+    )
+    .bind(conversation_id)
+    .bind(previous)
+    .bind(moderated)
+    .execute(&mut **tx)
+    .await
+    .map_err(|error| database_error("record title change", error))?;
+    Ok(())
+}
+
 /// PATCH /conversations/{id} — rename or change the optional node reference.
 pub async fn update_conversation(
     State(state): State<ApiState>,
@@ -628,7 +714,8 @@ pub async fn update_conversation(
     if let Some(Some(node_id)) = &related_node_id {
         lock_public_node(&mut tx, node_id).await?;
     }
-    let (_, is_creator) = lock_own_or_moderated_conversation(&mut tx, &id, &auth, &headers).await?;
+    let (current, is_creator) =
+        lock_own_or_moderated_conversation(&mut tx, &id, &auth, &headers).await?;
     // A moderated heading must not stay comparable through the old request.
     let moderated = title.is_some() && !is_creator;
     sqlx::query(
@@ -649,6 +736,9 @@ pub async fn update_conversation(
     .execute(&mut *tx)
     .await
     .map_err(|error| database_error("update conversation", error))?;
+    if let (Some(previous), Some(title)) = (&current.title, &title) {
+        record_title_change(&mut tx, &id, previous, title, moderated).await?;
+    }
     let view = load_conversation(&mut tx, &id, &auth).await?;
     tx.commit()
         .await

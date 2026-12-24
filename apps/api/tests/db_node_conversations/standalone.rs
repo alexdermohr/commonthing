@@ -6,6 +6,8 @@ use serde_json::{json, Value};
 
 const PRIVATE_NODE_ID: &str = "61000000-0000-4000-8000-000000000006";
 const UP: &str = include_str!("../../migrations/20261223000001_standalone_conversations.up.sql");
+const TITLE_CHANGES_DOWN: &str =
+    include_str!("../../migrations/20261224000001_conversation_title_changes.down.sql");
 const DOWN: &str =
     include_str!("../../migrations/20261223000001_standalone_conversations.down.sql");
 
@@ -440,6 +442,85 @@ async fn standalone_change_and_removal_follow_owner_version_and_history() {
     assert_eq!(status, StatusCode::OK, "{removed}");
     let (status, _) = proof.send("GET", &empty_path, None, None, None, None).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
+    proof.database.cleanup().await;
+}
+
+#[tokio::test]
+#[serial]
+#[ignore = "requires direct PostgreSQL"]
+async fn a_rename_after_foreign_contributions_leaves_a_trace_until_moderation() {
+    let proof = proof().await;
+    let created = proof
+        .open(
+            &proof.author,
+            json!({ "title": "Eins", "content": "Anfang" }),
+            1,
+        )
+        .await;
+    let id = text(&created, "id").to_string();
+    let path = format!("/conversations/{id}");
+    let rename = |cookie: String, title: &'static str| {
+        let (proof, path) = (&proof, path.clone());
+        async move {
+            let (_, current) = proof.send("GET", &path, None, None, None, None).await;
+            let (status, changed) = proof
+                .send(
+                    "PATCH",
+                    &path,
+                    Some(&cookie),
+                    Some(json!({ "title": title })),
+                    None,
+                    Some(text(&current, "updated_at")),
+                )
+                .await;
+            assert_eq!(status, StatusCode::OK, "{changed}");
+            changed["title_changes"]
+                .as_array()
+                .expect("title changes")
+                .iter()
+                .map(|change| {
+                    (
+                        change["previous_title"].as_str().map(str::to_string),
+                        change["moderated"].as_bool().expect("moderated"),
+                    )
+                })
+                .collect::<Vec<_>>()
+        }
+    };
+    let own = |title: &str| (Some(title.to_string()), false);
+    let author = proof.author.clone();
+
+    assert_eq!(rename(author.clone(), "Zwei").await, [], "nobody answered");
+    proof.write(&proof.other, &id, "Zu Zwei", 2).await;
+    assert_eq!(rename(author.clone(), "Drei").await, [own("Zwei")]);
+    assert_eq!(rename(author.clone(), "Vier").await, [own("Zwei")]);
+    assert_eq!(rename(author.clone(), "Zwei").await, [], "taken back");
+    assert_eq!(rename(author.clone(), "Vier").await, [own("Zwei")]);
+    proof.write(&proof.author, &id, "Eigenes", 3).await;
+    assert_eq!(rename(author.clone(), "Vier").await, [own("Zwei")]);
+    assert_eq!(rename(author.clone(), "Fuenf").await, [own("Zwei")]);
+    proof.write(&proof.other, &id, "Zu Fuenf", 4).await;
+    let both = [own("Zwei"), own("Fuenf")];
+    assert_eq!(rename(author.clone(), "Sechs").await, both);
+
+    let moderated = [(None, false), (None, false), (None, true)];
+    assert_eq!(rename(proof.admin.clone(), "Sachlich").await, moderated);
+    let texts: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM domain_conversation_title_changes WHERE previous_title IS NOT NULL",
+    )
+    .fetch_one(&proof.pool)
+    .await
+    .expect("count kept headings");
+    assert_eq!(texts, 0, "moderated text must be gone");
+
+    let error = sqlx::raw_sql(TITLE_CHANGES_DOWN)
+        .execute(&proof.pool)
+        .await
+        .expect_err("must not erase the trace");
+    assert!(
+        error.to_string().contains("cannot roll back title changes"),
+        "{error}"
+    );
     proof.database.cleanup().await;
 }
 

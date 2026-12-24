@@ -1,3 +1,9 @@
+export interface TitleChange {
+  changed_at: string;
+  previous_title: string | null;
+  moderated: boolean;
+}
+
 export interface PublicConversation {
   id: string;
   conversation_type:
@@ -9,6 +15,8 @@ export interface PublicConversation {
   lifecycle_state: "active" | "closed" | "archived";
   title: string | null;
   title_moderated: boolean;
+  /** Renames since others contributed; absent while an older API answers. */
+  title_changes?: TitleChange[];
   webgemeindezentrum_id: string | null;
   proposal_id: string | null;
   related_node_id: string | null;
