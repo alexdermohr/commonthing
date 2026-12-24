@@ -1,4 +1,6 @@
 # Commonthing: independent public watcher and opt-in durable alert transport every five minutes (Heimberry user alex)
 # No cron mail; missing enrollment fails the sender closed without preventing watcher heartbeat.
+# Backup checks run only with COMMONTHING_BACKUP_READER=user@host in front of the watcher command.
+# Keep that assignment from the installed crontab: without it failed backups raise no alarm.
 MAILTO=""
 */5 * * * * /usr/bin/python3 -B /home/alex/.local/commonthing-production-watch.py >/dev/null 2>&1; /usr/bin/python3 -B /home/alex/.local/commonthing-production-watch-dispatch.py >/dev/null 2>&1

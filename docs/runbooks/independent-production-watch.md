@@ -58,6 +58,14 @@ Historischer Installationspfad auf Heimberry:
 Cron läuft unter dem Benutzer alex alle fünf Minuten. Die versionierte
 Crontab ist ein Sollvertrag, kein aktueller Runtime-Nachweis.
 
+Ob die Datenbanksicherung, ihr Wiederherstellungsnachweis und die externe Kopie
+gelingen, prüft die Wache nur, wenn `COMMONTHING_BACKUP_READER` in der Crontab
+den lesenden Zugang nennt. Der Wert steht bewusst nicht im
+Repository. Wer die Vorlage neu installiert, muss ihn übernehmen, sonst entfällt
+der Alarm bei gescheiterten Sicherungen ohne weiteren Hinweis. Ein eigenes
+`OnFailure=` an den Diensten ist deshalb nicht nötig. Stand 24. Dezember 2026
+läuft die Wache auf Heimberry mit diesem Zugang und reicht Alarme an Ntfy weiter.
+
 Vor jeder produktiven Änderung: Skript-/Crontab-SHA, Zustand von cron.service,
 letzten automatisch erzeugten Heartbeat und state.json über Grabowski lesen.
 Nach autorisierter Aktualisierung frisch auf der Zielmaschine gegen den

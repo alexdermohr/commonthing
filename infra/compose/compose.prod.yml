@@ -1,4 +1,12 @@
 ---
+# Docker keeps json-file logs without any limit unless told otherwise. This
+# bounds their size, not their age: quiet services keep old lines for long.
+x-logging: &bounded-logs
+  driver: json-file
+  options:
+    max-size: 10m
+    max-file: "5"
+
 services:
   api:
     image: weltgewebe-api:${API_VERSION:?API_VERSION must be set}
@@ -9,6 +17,11 @@ services:
         GIT_COMMIT_SHA: ${GIT_COMMIT_SHA:?GIT_COMMIT_SHA must be set}
         BUILD_TIMESTAMP: ${BUILD_TIMESTAMP:?BUILD_TIMESTAMP must be set}
     restart: always
+    logging: *bounded-logs
+    # The API holds its projection in memory: about 35 MiB with today's handful of
+    # nodes, 1.4 GiB at the peak of a reload with 100,000. Exceeding the limit
+    # restarts the API; search may then stay down until ollama is recreated too.
+    mem_limit: ${WELTGEWEBE_API_MEMORY_LIMIT:-2g}
     volumes:
       - gewebe_fs_data:/data
     environment:
@@ -74,6 +87,7 @@ services:
   ollama:
     image: ollama/ollama:0.12.6@sha256:352e045b937ac29d3d9550c22fb85525f60a89e064df34c26579bee5a93b3a16
     restart: always
+    logging: *bounded-logs
     network_mode: service:api
     volumes:
       - ollama_models:/root/.ollama
@@ -101,6 +115,7 @@ services:
   search-worker:
     image: weltgewebe-api:${API_VERSION:?API_VERSION must be set}
     restart: always
+    logging: *bounded-logs
     network_mode: service:api
     command: ["/usr/local/bin/search-worker-loop"]
     environment:
@@ -125,6 +140,10 @@ services:
   db:
     image: postgres:16.15@sha256:5db6dac2ef5dcff512f4f00a009c3c332b9f2f28f24277175bf3e4a3d02ef83a
     restart: always
+    logging: *bounded-logs
+    # Includes page cache, which the kernel reclaims first (peak 124 MiB in
+    # December 2026). Raise this together with shared_buffers.
+    mem_limit: ${WELTGEWEBE_DB_MEMORY_LIMIT:-2g}
     volumes:
       - pg_data_prod:/var/lib/postgresql/data
     environment:
@@ -146,6 +165,7 @@ services:
       - -m
       - "8222"
     restart: always
+    logging: *bounded-logs
     volumes:
       - nats_js:/data
     healthcheck:
@@ -158,6 +178,7 @@ services:
     build:
       context: ../caddy
     restart: always
+    logging: *bounded-logs
     ports:
       - "${CADDY_BIND:-127.0.0.1}:80:80"
       - "${CADDY_BIND:-127.0.0.1}:443:443"
