@@ -48,6 +48,16 @@ const returnKey = (accountId: string) =>
   `weltgewebe:garnrolle-return-location:${accountId}`;
 
 describe("sensitiveSession", () => {
+  it("erases unsent conversation drafts on logout", () => {
+    const storage = new MemoryStorage();
+    const key = "weltgewebe:conversation-drafts:account-a";
+    const guard = createSensitiveSessionGuard(() => storage);
+    guard.bindAuthoritativeAccount("account-a");
+    guard.write("account-a", key, "{}");
+    expect(guard.bindAuthoritativeAccount(null)).toBe(true);
+    expect(storage.peek(key)).toBeNull();
+  });
+
   it("preserves the authoritative account draft and clears other-account data on first bind", () => {
     const storage = new MemoryStorage();
     storage.seed(draftKey("account-a"), "current-a");

@@ -1,6 +1,7 @@
 export const SENSITIVE_SESSION_PREFIXES = [
   "weltgewebe:garnrolle-draft:",
   "weltgewebe:garnrolle-return-location:",
+  "weltgewebe:conversation-drafts:",
 ] as const;
 
 export type SessionStorageLike = Pick<

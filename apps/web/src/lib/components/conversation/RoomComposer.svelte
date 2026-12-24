@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
+  import { keepDraft, readDraft } from "$lib/api/conversationDrafts";
   import type {
     ConversationMessage,
     MessagePurpose,
@@ -13,7 +14,26 @@
     references?: MessageReferenceInput[];
   }
 
+  interface Target {
+    kind: ReferenceKind;
+    message_id: string;
+    /** The version on screen when the author chose to refer to it. */
+    revision: number;
+    author_title: string;
+    /** Never stored with the draft; unknown until the target is loaded. */
+    content?: string | null;
+  }
+
+  interface Draft {
+    content: string;
+    purpose: MessagePurpose | null;
+    target: Target | null;
+    operation: { key: string; request: string };
+  }
+
   interface Props {
+    accountId: string;
+    conversationId: string;
     onpost: (contribution: Contribution, key: string) => Promise<boolean>;
     /** The room closed meanwhile; what was written can still be copied. */
     readOnly?: boolean;
@@ -22,39 +42,67 @@
   }
 
   let {
+    accountId,
+    conversationId,
     onpost,
     readOnly = false,
     drafted = $bindable(false),
   }: Props = $props();
 
-  let draft = $state("");
-  let purpose = $state<MessagePurpose | null>(null);
-  let choosing = $state(false);
-  let target = $state<{
-    kind: ReferenceKind;
-    message: ConversationMessage;
-  } | null>(null);
+  const kept = untrack(() => readDraft<Draft>(accountId, conversationId));
+  let draft = $state(kept?.content ?? "");
+  let purpose = $state<MessagePurpose | null>(kept?.purpose ?? null);
+  let choosing = $state(!!kept?.purpose);
+  let target = $state<Target | null>(kept?.target ?? null);
   let posting = $state(false);
   let input: HTMLTextAreaElement | undefined = $state();
-  let operation = { key: "", request: "" };
+  // Kept with the text: a retry after a reload must not post twice either.
+  let operation = kept?.operation ?? { key: "", request: "" };
   $effect(() => {
     drafted = !!draft.trim();
+    save();
   });
+
+  function save() {
+    keepDraft(
+      accountId,
+      conversationId,
+      draft.trim()
+        ? {
+            content: draft,
+            purpose,
+            target: target && { ...target, content: undefined },
+            operation,
+          }
+        : null,
+    );
+  }
 
   export async function refer(
     kind: ReferenceKind,
     message: ConversationMessage,
   ) {
-    target = { kind, message };
+    target = {
+      kind,
+      message_id: message.id,
+      revision: message.revision,
+      author_title: message.author_title,
+      content: message.content,
+    };
     await tick();
     input?.focus();
   }
 
   /** A removed contribution must not stay readable in the open reference. */
   export function follow(changed: ConversationMessage[]) {
-    const current = changed.find(({ id }) => id === target?.message.id);
-    if (target && current?.deleted_at)
-      target = { kind: target.kind, message: current };
+    const current = changed.find(({ id }) => id === target?.message_id);
+    if (!target || !current) return;
+    if (current.deleted_at) target.content = null;
+    else if (
+      target.content === undefined &&
+      current.revision === target.revision
+    )
+      target.content = current.content;
   }
 
   function reset() {
@@ -76,9 +124,8 @@
             references: [
               {
                 kind: target.kind,
-                message_id: target.message.id,
-                // The version on screen when the author chose to refer to it.
-                revision: target.message.revision,
+                message_id: target.message_id,
+                revision: target.revision,
               },
             ],
           }
@@ -88,11 +135,14 @@
     const request = JSON.stringify(contribution);
     if (operation.request !== request)
       operation = { key: crypto.randomUUID(), request };
+    save();
     posting = true;
     try {
       if (await onpost(contribution, operation.key)) {
         if (draft.trim() === content) reset();
         else operation = { key: "", request: "" };
+        // Also after leaving the room, when no effect runs any more.
+        save();
       }
     } finally {
       posting = false;
@@ -122,9 +172,11 @@
     <p>
       <strong
         >{target.kind === "wendet_ein_gegen" ? "Einwand gegen" : "Antwort an"}
-        {target.message.author_title}</strong
+        {target.author_title}</strong
       >
-      <span>{target.message.content ?? "Der Beitrag wurde entfernt."}</span>
+      {#if target.content !== undefined}<span
+          >{target.content ?? "Der Beitrag wurde entfernt."}</span
+        >{/if}
     </p>
     <button
       type="button"

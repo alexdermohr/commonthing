@@ -8,6 +8,7 @@
     createConversation,
     type NodeReference,
   } from "$lib/api/conversations";
+  import { keepDraft, readDraft } from "$lib/api/conversationDrafts";
   import { NodeConversationApiError } from "$lib/api/nodeConversation";
   import NodePicker from "./NodePicker.svelte";
 
@@ -17,6 +18,18 @@
     return { id, title: page.url.searchParams.get("titel") || "Eintrag" };
   }
 
+  interface Draft {
+    title: string;
+    content: string;
+    node: NodeReference | null;
+    operation: { key: string; request: string };
+  }
+
+  // A draft belongs to the place it was begun from.
+  const slot = `neu:${requestedNode()?.id ?? ""}`;
+  let accountId = $derived(
+    $authStore.authenticated ? $authStore.account_id : undefined,
+  );
   let title = $state("");
   let content = $state("");
   let node: NodeReference | null = $state(requestedNode());
@@ -26,6 +39,17 @@
   let titleInput: HTMLInputElement | undefined = $state();
   let operation = { key: "", request: "" };
   let left = false;
+
+  function save() {
+    if (accountId)
+      keepDraft(
+        accountId,
+        slot,
+        title.trim() || content.trim()
+          ? { title, content, node, operation }
+          : null,
+      );
+  }
 
   function describe(cause: unknown): string {
     if (cause instanceof NodeConversationApiError) {
@@ -52,8 +76,10 @@
     if (operation.request !== request) {
       operation = { key: crypto.randomUUID(), request };
     }
+    save();
     try {
       const created = await createConversation(input, operation.key);
+      if (accountId) keepDraft(accountId, slot, null);
       if (!left) await goto(conversationHref(created.id), { replaceState: true });
     } catch (cause) {
       error = describe(cause);
@@ -64,10 +90,15 @@
 
   onMount(async () => {
     await authStore.checkAuth();
+    const kept = accountId ? readDraft<Draft>(accountId, slot) : null;
+    if (kept) ({ title, content, node, operation } = kept);
     authChecked = true;
   });
   onDestroy(() => (left = true));
   $effect(() => titleInput?.focus());
+  $effect(() => {
+    if (authChecked) save();
+  });
 </script>
 
 <main class="wg-page wg-page--paper" data-testid="new-conversation-page">

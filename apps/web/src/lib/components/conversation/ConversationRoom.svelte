@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onDestroy, onMount, tick } from "svelte";
+  import { onDestroy, onMount, tick, untrack } from "svelte";
   import { goto } from "$app/navigation";
   import { authStore } from "$lib/auth/store";
   import { invalidateAccountAttention } from "$lib/accountAttention";
@@ -11,6 +11,7 @@
     updateConversation,
     type NodeReference,
   } from "$lib/api/conversations";
+  import { readDraft } from "$lib/api/conversationDrafts";
   import {
     compareApiTimestamps,
     createConversationMessage,
@@ -115,6 +116,14 @@
   let readOnly = $derived(
     !!conversation && conversation.lifecycle_state !== "active",
   );
+  let accountId = $derived(
+    $authStore.authenticated ? $authStore.account_id : undefined,
+  );
+  // A room may close while a draft waits for its author to come back.
+  let unsent = $derived(
+    drafted ||
+      (readOnly && !!accountId && !!readDraft(accountId, conversationId)),
+  );
   let place = $derived.by((): NodeReference | null => {
     if (conversation?.conversation_type === "node" && conversation.node_id)
       return { id: conversation.node_id, title };
@@ -169,6 +178,12 @@
     }),
   );
 
+  // A kept draft may appear after the page that holds what it refers to.
+  $effect(() => {
+    const appeared = composer;
+    untrack(() => appeared?.follow(messages));
+  });
+
   function isOwn(message: ConversationMessage): boolean {
     return (
       $authStore.authenticated &&
@@ -202,6 +217,8 @@
           return "Der Beitrag, auf den du dich beziehst, wurde inzwischen entfernt. Ohne den Bezug kannst du weiter veröffentlichen.";
         case "invalid_message_content":
           return "Der Beitrag muss zwischen 1 und 4.000 Zeichen enthalten.";
+        case "conversation_write_busy":
+          return "In diesem Gespräch wird gerade viel geschrieben. Dein Entwurf bleibt erhalten, bitte versuche es gleich noch einmal.";
         case "message_rate_limited":
           return "Zu viele neue Beiträge in kurzer Zeit. Bitte versuche es in einer Minute erneut.";
         case "conversation_archived":
@@ -912,7 +929,7 @@
     </div>
   </main>
 
-  {#if conversation && (!readOnly || drafted || mutationError)}
+  {#if conversation && (!readOnly || unsent || mutationError)}
     <footer class="composer">
       {#if unseen}
         <button
@@ -925,13 +942,17 @@
         {#if mutationError}<p class="error" role="alert">
             {mutationError}
           </p>{/if}
-        {#if $authStore.authenticated && (!readOnly || drafted)}
-          <RoomComposer
-            bind:this={composer}
-            bind:drafted
-            {readOnly}
-            onpost={post}
-          />
+        {#if accountId && (!readOnly || unsent)}
+          {#key accountId}
+            <RoomComposer
+              bind:this={composer}
+              bind:drafted
+              {accountId}
+              {conversationId}
+              {readOnly}
+              onpost={post}
+            />
+          {/key}
         {:else if !readOnly}
           <p class="join">
             <a href="/login">Melde dich an</a>, um mitzuschreiben.

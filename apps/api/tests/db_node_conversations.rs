@@ -2964,6 +2964,76 @@ async fn busy_node_message_writes_do_not_starve_postgres_pool() {
     }
 }
 
+/// Two people writing at once, or a short change of the node itself, are
+/// ordinary. Neither may turn a contribution away.
+#[tokio::test]
+#[serial]
+#[ignore = "requires direct PostgreSQL"]
+async fn short_node_contention_never_turns_a_contribution_away() {
+    let database = pool().await;
+    let pool = database.app_pool();
+    seed_account(&pool, AUTHOR_ID, "Synthetic author", "weber").await;
+    seed_account(&pool, OTHER_ID, "Synthetic other", "weber").await;
+    sqlx::query(
+        "INSERT INTO domain_nodes (id,kind,title,payload,search_visibility)
+         VALUES ($1,'place','Synthetic public node',$2::jsonb,'public')",
+    )
+    .bind(NODE_ID)
+    .bind(serde_json::json!({"created_by_account_id": AUTHOR_ID}))
+    .execute(&pool)
+    .await
+    .expect("seed public node");
+    let conversation_id: String =
+        sqlx::query_scalar("SELECT weltgewebe_node_conversation_id($1)::text")
+            .bind(NODE_ID)
+            .fetch_one(&pool)
+            .await
+            .expect("derive conversation ID");
+    let (router, author, other, _, _) = app(pool.clone()).await;
+    let path = format!("/conversations/{conversation_id}/messages");
+
+    let mut held_node_lock = pool.begin().await.expect("begin node mutation guard");
+    sqlx::query("SELECT pg_advisory_xact_lock($1::bigint)")
+        .bind(node_mutation_lock_key_for_test(NODE_ID))
+        .execute(&mut *held_node_lock)
+        .await
+        .expect("hold same node advisory lock as node writes");
+    let release = async {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        held_node_lock.rollback().await.expect("release node lock");
+    };
+    let sends = [&author, &other]
+        .into_iter()
+        .enumerate()
+        .map(|(n, cookie)| {
+            let (router, path) = (&router, &path);
+            async move {
+                let key = format!("f0000000-0000-4000-8000-{:012x}", 200 + n);
+                json_response(
+                    router,
+                    request(
+                        "POST",
+                        path,
+                        Some(cookie),
+                        Some(r#"{"content":"Synthetic simultaneous contribution"}"#),
+                        Some(&key),
+                        None,
+                    ),
+                )
+                .await
+            }
+        });
+    let (responses, ()) = tokio::join!(futures_util::future::join_all(sends), release);
+    let (status, page) =
+        json_response(&router, request("GET", &path, None, None, None, None)).await;
+    database.cleanup().await;
+    for (status, result) in responses {
+        assert_eq!(status, StatusCode::CREATED, "{result}");
+    }
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert_eq!(page["items"].as_array().expect("items").len(), 2, "{page}");
+}
+
 /// Deleting an account must not deadlock with a message writer that needs
 /// both the creator's FK account row and that account's node mutation lock.
 #[tokio::test]

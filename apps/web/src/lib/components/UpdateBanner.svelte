@@ -36,6 +36,11 @@
     animation: slideDown 0.3s ease-out;
   }
 
+  /* A full-screen conversation keeps "Zurück" and its title at the top. */
+  :global(body:has([data-testid="conversation-room"])) .update-banner {
+    top: calc(56px + var(--spacing-4, 16px));
+  }
+
   .content {
     display: flex;
     align-items: center;
