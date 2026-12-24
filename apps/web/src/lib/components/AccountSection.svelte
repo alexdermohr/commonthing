@@ -2,6 +2,8 @@
   import { onMount } from "svelte";
   import { browser } from "$app/environment";
   import { authStore, type AuthRole } from "$lib/auth/store";
+  import { readAccess } from "$lib/api/access";
+  import AccessSection from "$lib/components/AccessSection.svelte";
   import { isRecord } from "$lib/utils/guards";
 
   const ROLE_LABELS: Record<AuthRole, string> = {
@@ -18,6 +20,10 @@
   }
 
   let devices: DeviceInfo[] = $state([]);
+  let accesses = $derived(
+    devices.map(readAccess).filter((access) => access !== null),
+  );
+  let browsers = $derived(devices.filter((device) => !readAccess(device)));
   let devicesStatus: "idle" | "loading" | "ok" | "unauthorized" | "error" =
     $state("idle");
   let actionMessage: string | null = $state(null);
@@ -251,11 +257,11 @@
         <p class="muted">Geräteliste benötigt eine aktive Sitzung.</p>
       {:else if devicesStatus === "error"}
         <p class="error">Geräteliste konnte nicht geladen werden.</p>
-      {:else if devices.length === 0}
+      {:else if browsers.length === 0}
         <p class="muted">Keine aktiven Geräte gefunden.</p>
       {:else}
         <ul>
-          {#each devices as device (device.device_id)}
+          {#each browsers as device (device.device_id)}
             <li
               class="device"
               class:current={device.current}
@@ -282,6 +288,10 @@
         </ul>
       {/if}
     </div>
+
+    {#if devicesStatus === "ok" || accesses.length}
+      <AccessSection {accesses} onrevoked={() => void loadDevices()} />
+    {/if}
 
     <div class="passkey" data-testid="account-section-passkey">
       <h3>Passkey</h3>

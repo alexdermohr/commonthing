@@ -158,9 +158,47 @@ Response:
 ]
 ```
 
+Ein Zugang ohne Browser trägt zusätzlich
+`"access": { "name": "...", "expires_at": "..." }`.
+
 ### Gerät entfernen
 
 `DELETE /auth/devices/:id`
+
+### Zugang ohne Browser einrichten
+
+`POST /auth/devices` mit `{ "name": "Werkstatt-Skript" }`
+
+Ein Zugang ist eine weitere Sitzung desselben Accounts. Er hat genau dessen
+Rechte, auch bei Antrag, Stimme und Veto, und keine eigene Stimme. commonThing
+unterscheidet, kennzeichnet und prüft nicht, wer oder was ihn benutzt.
+
+1. Die Anfrage antwortet mit `403 STEP_UP_REQUIRED` und einer `challenge_id`.
+   Bestätigt wird sie wie jede andere sensible Aktion.
+2. Die Bestätigung liefert den Schlüssel genau einmal:
+
+   ```json
+   {
+     "device_id": "...",
+     "access": { "name": "Werkstatt-Skript", "expires_at": "..." },
+     "token": "ct_..."
+   }
+   ```
+
+3. Jede Anfrage trägt ihn als `Authorization: Bearer ct_...`.
+
+Regeln:
+
+- Gespeichert wird nur ein Hash des Schlüssels. Er lässt sich nicht erneut anzeigen.
+- Ein Zugang gilt 90 Tage. Ein Account hat höchstens 20, danach `409 ACCESS_LIMIT_REACHED`, beim Anfordern wie beim Bestätigen.
+- Der Name hat 1 bis 80 Zeichen, sonst `422 ACCESS_NAME_INVALID`.
+- Schlüssel und Browser-Cookie öffnen einander nicht. Sendet eine Anfrage beides, gilt der Schlüssel.
+- Ein widerrufener, abgelaufener oder unbekannter Schlüssel ergibt
+  `401 ACCESS_INVALID`, nie eine anonyme Antwort. So merkt ein Programm, dass
+  sein Zugang endet.
+- Der Widerruf über `DELETE /auth/devices/:id` wirkt ab der nächsten Anfrage und
+  verlangt keine Bestätigung. `POST /auth/logout` beendet den eigenen Zugang,
+  `POST /auth/logout-all` auch alle anderen.
 
 ## Passkeys
 
@@ -323,7 +361,8 @@ Step-up Auth wird erzwungen für folgende Endpunkte / Aktionen:
 - `PUT /me/visibility` (Verortung hinzufügen/ändern)
 - `PUT /auth/me/email` (E-Mail ändern; erfordert Step-up Auth. E-Mail ist identitätskritisch: Änderung erfordert den doppelten Besitznachweis aus einem aktiven authentifizierten Geräte-Kontext für den Request und der **neuen** E-Mail-Adresse für den Empfang des Tokens. Das Consume ist an denselben authentifizierten Kontext aus `account_id` und `device_id` gebunden.)
 - `POST /auth/passkeys/register/*` und `DELETE /auth/passkeys/:id` (Passkey hinzufügen/entfernen)
-- `DELETE /auth/devices/:id` (sofern es sich **nicht** um das aktuell anfragende Gerät handelt)
+- `DELETE /auth/devices/:id` (sofern es sich **nicht** um das aktuell anfragende Gerät oder einen Zugang ohne Browser handelt)
+- `POST /auth/devices` (Zugang ohne Browser einrichten)
 - `POST /auth/logout-all` (alle Sessions widerrufen)
 
 API Response bei fehlender Berechtigung für diese Endpunkte:
@@ -443,6 +482,10 @@ um keine semantisch reichhaltigen Fehlerdetails über abgelaufene oder fremde Ch
 - Beim Logout wird primär die dem anfragenden `device_id` zugehörige Session (inkl. Refresh Token) gelöscht.
 
 ## Session-Transport und Request-Schutz
+
+Ein Zugang ohne Browser sendet seinen Schlüssel im `Authorization`-Header. Ein
+Browser fügt ihn nie von selbst hinzu, deshalb braucht er keinen Schutz gegen
+fremde Seiten. Alles Folgende gilt für Cookies.
 
 Sobald die Session (speziell der `session_refresh_token` oder `session_access_token`)
 über HttpOnly-Cookies transportiert wird, muss die API zwingend vor Cross-Site-Angriffen geschützt werden:

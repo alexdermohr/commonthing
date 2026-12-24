@@ -5,7 +5,7 @@ use super::domain_write_guard::{
 use axum::{
     extract::Path as AxumPath,
     extract::{rejection::JsonRejection, ConnectInfo, Form, Json, Query, State},
-    http::{HeaderMap, StatusCode},
+    http::{header::CACHE_CONTROL, HeaderMap, StatusCode},
     response::{Html, IntoResponse, Redirect},
     Extension,
 };
@@ -30,7 +30,7 @@ use crate::{
         RegistrationInput,
     },
     auth::passkeys_runtime::{self, PasskeyCredentialRuntimeError},
-    auth::session::SessionBackendError,
+    auth::session::{Session, SessionBackendError, MAX_ACCESSES_PER_ACCOUNT},
     auth::step_up_tokens::ConsumeMatchResult,
     auth::{role::Role, tokens::TokenStore},
     config::{DomainAccountWriteSource, DEFAULT_TRUSTED_PROXIES, TRUSTED_PROXIES_NONE},
@@ -38,7 +38,7 @@ use crate::{
         find_account_by_normalized_email, insert_account_from_jsonl_record,
         update_account_email_in_postgres, AccountEmailUpdateError, AccountWriteError,
     },
-    middleware::auth::AuthContext,
+    middleware::auth::{bearer_token, AuthContext},
     routes::accounts::{
         append_account_line, latest_jsonl_account_record, map_json_to_public_account,
         AccountInternal,
@@ -1367,7 +1367,18 @@ pub async fn consume_login_post(
     Redirect::to("/login?error=invalid_token").into_response()
 }
 
-pub async fn logout(State(state): State<ApiState>, jar: CookieJar) -> impl IntoResponse {
+pub async fn logout(
+    State(state): State<ApiState>,
+    headers: HeaderMap,
+    jar: CookieJar,
+) -> impl IntoResponse {
+    if let Some(token) = bearer_token(&headers) {
+        return match state.sessions.delete_access(token).await {
+            Ok(()) => StatusCode::OK.into_response(),
+            Err(error) => session_backend_status_response("logout.delete_access", &error),
+        };
+    }
+
     if let Some(cookie) = jar.get(SESSION_COOKIE_NAME) {
         if let Err(error) = state.sessions.delete(cookie.value()).await {
             return session_backend_status_response("logout.delete", &error);
@@ -1665,6 +1676,94 @@ pub struct DeviceInfo {
     pub created_at: chrono::DateTime<chrono::Utc>,
     pub last_active: chrono::DateTime<chrono::Utc>,
     pub current: bool,
+    /// Present for an access without a browser, together with its end.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub access: Option<AccessInfo>,
+}
+
+#[derive(Serialize)]
+pub struct AccessInfo {
+    pub name: String,
+    pub expires_at: chrono::DateTime<chrono::Utc>,
+}
+
+impl AccessInfo {
+    fn of(session: &Session) -> Option<Self> {
+        Some(Self {
+            name: session.access_name.clone()?,
+            expires_at: session.expires_at,
+        })
+    }
+}
+
+#[derive(Deserialize)]
+pub struct CreateAccessPayload {
+    pub name: String,
+}
+
+fn access_limit_reached() -> axum::response::Response {
+    let err_payload = serde_json::json!({
+        "error": "ACCESS_LIMIT_REACHED",
+        "message": "Revoke an access before setting up another one.",
+    });
+    (StatusCode::CONFLICT, Json(err_payload)).into_response()
+}
+
+/// POST /auth/devices
+///
+/// Asks for an access without a browser. Like other lasting changes to who can
+/// act for an account it needs a confirmation by mail; confirming returns the
+/// token once.
+pub async fn create_access(
+    State(state): State<ApiState>,
+    Extension(ctx): Extension<AuthContext>,
+    Json(payload): Json<CreateAccessPayload>,
+) -> impl IntoResponse {
+    let (true, Some(account_id), Some(device_id)) =
+        (ctx.authenticated, ctx.account_id, ctx.device_id)
+    else {
+        let err_payload = serde_json::json!({"error": "UNAUTHORIZED"});
+        return (StatusCode::UNAUTHORIZED, Json(err_payload)).into_response();
+    };
+
+    let name = payload.name.trim().to_string();
+    if name.is_empty() || name.chars().count() > 80 || name.chars().any(char::is_control) {
+        let err_payload = serde_json::json!({
+            "error": "ACCESS_NAME_INVALID",
+            "message": "name must contain 1 to 80 printable characters",
+        });
+        return (StatusCode::UNPROCESSABLE_ENTITY, Json(err_payload)).into_response();
+    }
+
+    match state.sessions.list_by_account(&account_id).await {
+        Err(error) => return session_backend_json_response("create_access.list", &error),
+        Ok(sessions) => {
+            let accesses = sessions
+                .iter()
+                .filter(|session| session.access_name.is_some());
+            if accesses.count() >= MAX_ACCESSES_PER_ACCOUNT {
+                return access_limit_reached();
+            }
+        }
+    }
+
+    match create_shared_challenge(
+        &state,
+        account_id,
+        device_id,
+        ChallengeIntent::CreateAccess { name },
+    )
+    .await
+    {
+        Ok(challenge) => {
+            let err_payload = serde_json::json!({
+                "error": "STEP_UP_REQUIRED",
+                "challenge_id": challenge.id
+            });
+            (StatusCode::FORBIDDEN, Json(err_payload)).into_response()
+        }
+        Err(response) => response,
+    }
 }
 
 pub async fn list_devices(
@@ -1721,6 +1820,7 @@ pub async fn list_devices(
                 created_at: session.created_at,
                 last_active: session.last_active,
                 current: session.device_id == current_device_id,
+                access: AccessInfo::of(&session),
             });
     }
 
@@ -1763,6 +1863,34 @@ pub async fn remove_device(
         }
     };
 
+    // An access may be revoked at once: this only ever takes a right away, and
+    // waiting for a mail would leave a leaked token usable meanwhile.
+    let account_sessions = match state.sessions.list_by_account(&account_id).await {
+        Ok(sessions) => sessions,
+        Err(error) => {
+            return session_backend_json_response_with_jar(
+                "remove_device.list_by_account",
+                &error,
+                jar,
+            );
+        }
+    };
+    if account_sessions
+        .iter()
+        .any(|session| session.device_id == device_id && session.access_name.is_some())
+    {
+        return match state
+            .sessions
+            .delete_by_device(&account_id, &device_id)
+            .await
+        {
+            Ok(()) => StatusCode::NO_CONTENT.into_response(),
+            Err(error) => {
+                session_backend_json_response_with_jar("remove_device.delete_access", &error, jar)
+            }
+        };
+    }
+
     if *current_device_id == device_id {
         // Logging out current device -> delete all sessions for it and clear cookie
         if let Err(error) = state
@@ -1785,16 +1913,6 @@ pub async fn remove_device(
     }
 
     // Removing another device -> first check if it even exists for this account
-    let account_sessions = match state.sessions.list_by_account(&account_id).await {
-        Ok(sessions) => sessions,
-        Err(error) => {
-            return session_backend_json_response_with_jar(
-                "remove_device.list_by_account",
-                &error,
-                jar,
-            );
-        }
-    };
     let target_device_exists = account_sessions.iter().any(|s| s.device_id == device_id);
 
     if !target_device_exists {
@@ -2389,6 +2507,34 @@ pub async fn consume_step_up(
             let mut accounts = state.accounts.write().await;
             accounts.insert(account);
             (StatusCode::NO_CONTENT, jar).into_response()
+        }
+        ChallengeIntent::CreateAccess { name } => {
+            match state.sessions.create_access(account_id.clone(), name).await {
+                Err(error) => {
+                    session_backend_json_response_with_jar("consume_step_up.access", &error, jar)
+                }
+                // Requests that were still open have used up the last place.
+                Ok(None) => access_limit_reached(),
+                Ok(Some((session, token))) => {
+                    tracing::info!(
+                        event = "auth.step_up.consume.access_created",
+                        request_id = %request_id,
+                        account_id = %account_id,
+                        device_id = %session.device_id,
+                        "Step-up consume: set up an access without a browser"
+                    );
+                    (
+                        StatusCode::OK,
+                        [(CACHE_CONTROL, "no-store")],
+                        Json(serde_json::json!({
+                            "device_id": session.device_id,
+                            "access": AccessInfo::of(&session),
+                            "token": token,
+                        })),
+                    )
+                        .into_response()
+                }
+            }
         }
         ChallengeIntent::BeginPasskeyRegistration => {
             let grant_id = match state

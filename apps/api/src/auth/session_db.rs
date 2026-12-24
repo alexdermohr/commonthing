@@ -2,7 +2,10 @@ use async_trait::async_trait;
 use sqlx::{postgres::PgRow, PgPool, Row};
 use uuid::Uuid;
 
-use super::session::{Session, SessionBackendError, SessionLifetime, SessionOps, SessionResult};
+use super::session::{
+    Session, SessionBackendError, SessionLifetime, SessionOps, SessionResult, ACCESS_TTL_SECONDS,
+    MAX_ACCESSES_PER_ACCOUNT,
+};
 
 // Trusted static SQL fragment shared by the session queries below. It must
 // never contain configuration or request data; all external values remain
@@ -18,7 +21,7 @@ async fn reserve_sqlx_session_capacity() -> SessionResult<tokio::sync::Semaphore
 }
 
 const SESSION_COLUMNS_WITH_REMAINING_LIFETIME: &str =
-    "id, account_id, device_id, created_at, last_active, expires_at, \
+    "id, account_id, device_id, created_at, last_active, expires_at, access_name, \
      GREATEST(0, FLOOR(EXTRACT(EPOCH FROM (expires_at - NOW()))))::BIGINT \
      AS cookie_max_age_seconds";
 
@@ -57,6 +60,7 @@ impl DbSessionStore {
             created_at: row.try_get("created_at")?,
             last_active: row.try_get("last_active")?,
             expires_at: row.try_get("expires_at")?,
+            access_name: row.try_get("access_name")?,
             cookie_max_age_seconds: row.try_get("cookie_max_age_seconds")?,
         })
     }
@@ -90,6 +94,55 @@ impl SessionOps for DbSessionStore {
             .map_err(|_| SessionBackendError::Unavailable)?;
 
         Self::session_from_row(row).map_err(|_| SessionBackendError::Unavailable)
+    }
+
+    async fn create_access(
+        &self,
+        id: String,
+        account_id: String,
+        name: String,
+    ) -> SessionResult<Option<Session>> {
+        let _session_budget = reserve_sqlx_session_capacity().await?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|_| SessionBackendError::Unavailable)?;
+        // Two confirmations at once must not both see the last free place.
+        sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
+            .bind(format!("access:{account_id}"))
+            .execute(&mut *tx)
+            .await
+            .map_err(|_| SessionBackendError::Unavailable)?;
+        // SAFETY: the only interpolated fragment is the trusted module constant;
+        // all values remain parameter-bound below.
+        let query = format!(
+            "INSERT INTO sessions
+                 (id, account_id, device_id, created_at, last_active, expires_at, access_name)
+             SELECT $1, $2, $3, NOW(), NOW(),
+                    NOW() + ($4::DOUBLE PRECISION * INTERVAL '1 second'), $5
+             WHERE (SELECT COUNT(*) FROM sessions
+                    WHERE account_id = $2 AND access_name IS NOT NULL
+                      AND expires_at > NOW()) < $6
+             RETURNING {SESSION_COLUMNS_WITH_REMAINING_LIFETIME}"
+        );
+        let row = sqlx::query(&query)
+            .bind(&id)
+            .bind(&account_id)
+            .bind(Uuid::new_v4().to_string())
+            .bind(ACCESS_TTL_SECONDS)
+            .bind(&name)
+            .bind(MAX_ACCESSES_PER_ACCOUNT as i64)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(|_| SessionBackendError::Unavailable)?;
+        tx.commit()
+            .await
+            .map_err(|_| SessionBackendError::Unavailable)?;
+
+        row.map(Self::session_from_row)
+            .transpose()
+            .map_err(|_| SessionBackendError::Unavailable)
     }
 
     async fn get(&self, session_id: &str) -> SessionResult<Option<Session>> {

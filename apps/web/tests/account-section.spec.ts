@@ -11,6 +11,7 @@ type DeviceInfo = {
   created_at: string;
   last_active: string;
   current: boolean;
+  access?: { name: string; expires_at: string };
 };
 
 interface MockOptions {
@@ -354,5 +355,87 @@ test.describe("Settings — AccountSection", () => {
     );
     await expect(message).toBeVisible();
     await expect(message).toContainText("konnte nicht versendet werden");
+  });
+
+  test("an access without a browser is requested, shown once and revoked", async ({
+    page,
+  }) => {
+    const devices: DeviceInfo[] = [
+      {
+        device_id: "browser-1",
+        created_at: "2026-12-01T12:00:00Z",
+        last_active: "2026-12-23T08:30:00Z",
+        current: true,
+      },
+    ];
+    await setupAuthMocks(page, {
+      initial: { authenticated: true, account_id: "acc-7", role: "weber" },
+      devices,
+    });
+    const requested: unknown[] = [];
+    await page.route("**/api/auth/devices", (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      requested.push(route.request().postDataJSON());
+      return route.fulfill({
+        status: 403,
+        json: { error: "STEP_UP_REQUIRED", challenge_id: "challenge-7" },
+      });
+    });
+    await page.route("**/api/auth/step-up/magic-link/consume", (route) => {
+      const access = {
+        name: "Werkstattrechner",
+        expires_at: "2027-03-23T08:30:00Z",
+      };
+      devices.push({
+        device_id: "access-1",
+        created_at: "2026-12-23T08:30:00Z",
+        last_active: "2026-12-23T08:30:00Z",
+        current: false,
+        access,
+      });
+      return route.fulfill({
+        json: { device_id: "access-1", access, token: "ct_einmalig" },
+      });
+    });
+    await page.route("**/api/auth/devices/access-1", (route) => {
+      expect(route.request().method()).toBe("DELETE");
+      devices.pop();
+      return route.fulfill({ status: 204 });
+    });
+
+    await page.goto("/settings");
+    const section = page.getByTestId("access-section");
+    await section
+      .getByLabel("Name des neuen Zugangs")
+      .fill(" Werkstattrechner ");
+    await section.getByRole("button", { name: "Zugang einrichten" }).click();
+    await expect(section.getByRole("status")).toContainText(
+      "Bestätigungslink geschickt",
+    );
+    expect(requested).toEqual([{ name: "Werkstattrechner" }]);
+
+    await page.goto("/auth/step-up/consume?token=t&challenge_id=challenge-7");
+    await page.getByRole("button", { name: "Jetzt bestätigen" }).click();
+    await expect(page.getByLabel(/^Schlüssel/)).toHaveValue("ct_einmalig");
+    await page.getByRole("link", { name: "Einstellungen" }).click();
+
+    await expect(page.getByTestId("account-section-device")).toHaveCount(1);
+    await expect(section.getByText("Werkstattrechner")).toBeVisible();
+    await section
+      .getByRole("button", { name: "Werkstattrechner widerrufen" })
+      .click();
+    await expect(section.getByRole("status")).toContainText("ist widerrufen");
+    await expect(section.getByRole("listitem")).toHaveCount(0);
+  });
+
+  test("confirming an access beyond the limit says what to do", async ({
+    page,
+  }) => {
+    await page.route("**/api/auth/step-up/magic-link/consume", (route) =>
+      route.fulfill({ status: 409, json: { error: "ACCESS_LIMIT_REACHED" } }),
+    );
+    await page.goto("/auth/step-up/consume?token=t&challenge_id=challenge-7");
+    await page.getByRole("button", { name: "Jetzt bestätigen" }).click();
+    await expect(page.getByText("Du hast schon 20 Zugänge.")).toBeVisible();
   });
 });

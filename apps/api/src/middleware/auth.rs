@@ -2,11 +2,12 @@ use axum::{
     body::Body,
     extract::State,
     http::{
-        header::{CONTENT_LENGTH, SET_COOKIE},
-        HeaderValue, Request, StatusCode,
+        header::{AUTHORIZATION, CONTENT_LENGTH, SET_COOKIE, WWW_AUTHENTICATE},
+        HeaderMap, HeaderValue, Request, StatusCode,
     },
     middleware::Next,
     response::{IntoResponse, Response},
+    Json,
 };
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use chrono::{DateTime, Utc};
@@ -236,6 +237,32 @@ async fn normalize_session_cookie_headers(
     }
 }
 
+/// The token of an access without a browser, if the request presents one. It is
+/// empty where the token is missing or unreadable: such a request meant to sign
+/// in and must not continue anonymously.
+pub fn bearer_token(headers: &HeaderMap) -> Option<&str> {
+    let value = headers.get(AUTHORIZATION)?.as_bytes();
+    let end = value.iter().position(|byte| *byte == b' ');
+    let (scheme, token) = value.split_at(end.unwrap_or(value.len()));
+    scheme
+        .eq_ignore_ascii_case(b"bearer")
+        .then(|| std::str::from_utf8(token).unwrap_or_default().trim())
+}
+
+/// Answers instead of continuing anonymously: a program must learn that its
+/// access ended rather than silently see only what is public.
+fn access_refused_response() -> Response {
+    (
+        StatusCode::UNAUTHORIZED,
+        [(WWW_AUTHENTICATE, "Bearer error=\"invalid_token\"")],
+        Json(serde_json::json!({
+            "error": "ACCESS_INVALID",
+            "message": "This access was revoked, has expired or never existed.",
+        })),
+    )
+        .into_response()
+}
+
 fn unavailable_response() -> Response {
     StatusCode::SERVICE_UNAVAILABLE.into_response()
 }
@@ -256,8 +283,16 @@ pub async fn auth_middleware(
     let mut session_id_to_touch = None;
     let mut clear_session_cookie = false;
 
-    if let Some(cookie) = jar.get(SESSION_COOKIE_NAME) {
-        let session = match state.sessions.get(cookie.value()).await {
+    let access_token = bearer_token(request.headers());
+    let by_access = access_token.is_some();
+    let cookie = jar.get(SESSION_COOKIE_NAME).map(Cookie::value);
+
+    if by_access || cookie.is_some() {
+        let session = match access_token {
+            Some(token) => state.sessions.get_access(token).await,
+            None => state.sessions.get(cookie.unwrap_or_default()).await,
+        };
+        let session = match session {
             Ok(session) => session,
             Err(error) => {
                 tracing::error!(
@@ -320,7 +355,7 @@ pub async fn auth_middleware(
                     session_id_to_touch = Some(session.id);
                 }
                 Some((true, _)) | None => {
-                    clear_session_cookie = true;
+                    clear_session_cookie = !by_access;
                     if let Err(error) = state.sessions.delete(&session.id).await {
                         tracing::error!(
                             event = "auth.middleware.session_backend_failed",
@@ -333,7 +368,10 @@ pub async fn auth_middleware(
                 }
             }
         } else {
-            clear_session_cookie = true;
+            clear_session_cookie = !by_access;
+        }
+        if by_access && !ctx.authenticated {
+            return access_refused_response();
         }
     }
 
@@ -389,6 +427,7 @@ mod tests {
             created_at: Utc::now(),
             last_active: Utc::now(),
             expires_at: expiry,
+            access_name: None,
             cookie_max_age_seconds: expiry.signed_duration_since(Utc::now()).num_seconds(),
         }
     }
