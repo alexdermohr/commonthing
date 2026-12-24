@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { tick, untrack } from "svelte";
-  import { keepDraft, readDraft } from "$lib/api/conversationDrafts";
+  import { onDestroy, tick, untrack } from "svelte";
+  import { forgetDraft, keepDraft, readDraft } from "$lib/api/conversationDrafts";
   import type {
     ConversationMessage,
     MessagePurpose,
@@ -49,7 +49,11 @@
     drafted = $bindable(false),
   }: Props = $props();
 
-  const kept = untrack(() => readDraft<Draft>(accountId, conversationId));
+  // The room makes a new field for another account; an answer that arrives
+  // later still belongs to this one.
+  const owner = untrack(() => accountId);
+  const slot = untrack(() => conversationId);
+  const kept = readDraft<Draft>(owner, slot);
   let draft = $state(kept?.content ?? "");
   let purpose = $state<MessagePurpose | null>(kept?.purpose ?? null);
   let choosing = $state(!!kept?.purpose);
@@ -58,24 +62,24 @@
   let input: HTMLTextAreaElement | undefined = $state();
   // Kept with the text: a retry after a reload must not post twice either.
   let operation = kept?.operation ?? { key: "", request: "" };
+  let left = false;
+  onDestroy(() => (left = true));
   $effect(() => {
     drafted = !!draft.trim();
     save();
   });
 
+  function current(): Draft {
+    return {
+      content: draft,
+      purpose,
+      target: target && { ...target, content: undefined },
+      operation,
+    };
+  }
+
   function save() {
-    keepDraft(
-      accountId,
-      conversationId,
-      draft.trim()
-        ? {
-            content: draft,
-            purpose,
-            target: target && { ...target, content: undefined },
-            operation,
-          }
-        : null,
-    );
+    keepDraft(owner, slot, draft.trim() ? current() : null);
   }
 
   export async function refer(
@@ -136,12 +140,14 @@
     if (operation.request !== request)
       operation = { key: crypto.randomUUID(), request };
     save();
+    const sent = current();
     posting = true;
     try {
       if (await onpost(contribution, operation.key)) {
+        // Whoever came back meanwhile may already be writing something new.
+        if (left) return forgetDraft(owner, slot, sent);
         if (draft.trim() === content) reset();
         else operation = { key: "", request: "" };
-        // Also after leaving the room, when no effect runs any more.
         save();
       }
     } finally {

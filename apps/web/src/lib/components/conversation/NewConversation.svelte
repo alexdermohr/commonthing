@@ -8,7 +8,7 @@
     createConversation,
     type NodeReference,
   } from "$lib/api/conversations";
-  import { keepDraft, readDraft } from "$lib/api/conversationDrafts";
+  import { forgetDraft, keepDraft, readDraft } from "$lib/api/conversationDrafts";
   import { NodeConversationApiError } from "$lib/api/nodeConversation";
   import NodePicker from "./NodePicker.svelte";
 
@@ -40,14 +40,18 @@
   let operation = { key: "", request: "" };
   let left = false;
 
+  let owner: string | undefined;
+
+  function current(): Draft {
+    return { title, content, node, operation };
+  }
+
   function save() {
-    if (accountId)
+    if (owner)
       keepDraft(
-        accountId,
+        owner,
         slot,
-        title.trim() || content.trim()
-          ? { title, content, node, operation }
-          : null,
+        title.trim() || content.trim() ? current() : null,
       );
   }
 
@@ -77,9 +81,11 @@
       operation = { key: crypto.randomUUID(), request };
     }
     save();
+    const author = owner;
+    const sent = current();
     try {
       const created = await createConversation(input, operation.key);
-      if (accountId) keepDraft(accountId, slot, null);
+      if (author) forgetDraft(author, slot, sent);
       if (!left) await goto(conversationHref(created.id), { replaceState: true });
     } catch (cause) {
       error = describe(cause);
@@ -90,14 +96,26 @@
 
   onMount(async () => {
     await authStore.checkAuth();
-    const kept = accountId ? readDraft<Draft>(accountId, slot) : null;
-    if (kept) ({ title, content, node, operation } = kept);
     authChecked = true;
   });
   onDestroy(() => (left = true));
   $effect(() => titleInput?.focus());
   $effect(() => {
-    if (authChecked) save();
+    if (!authChecked || !accountId) return;
+    if (owner !== accountId) {
+      // Text never passes from one account to another.
+      owner = accountId;
+      ({ title, content, node, operation } = readDraft<Draft>(
+        accountId,
+        slot,
+      ) ?? {
+        title: "",
+        content: "",
+        node: requestedNode(),
+        operation: { key: "", request: "" },
+      });
+    }
+    save();
   });
 </script>
 

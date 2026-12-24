@@ -601,3 +601,66 @@ test("Der Hinweis auf eine neue Version verdeckt Zurück nicht", async ({
   await page.getByRole("button", { name: "Zurück" }).click({ timeout: 5_000 });
   await expect(page.getByTestId("conversations-page")).toBeVisible();
 });
+
+test("Eine späte Antwort löscht keinen inzwischen neu geschriebenen Entwurf", async ({
+  page,
+}) => {
+  await mockApiResponses(page, { auth: OWNER });
+  await serveRoom(page, { conversation: room(), messages: [contribution(1)] });
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(
+    `**/api/conversations/${ROOM_ID}/messages`,
+    async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      await answered;
+      await route.fulfill({ status: 201, json: contribution(2) });
+    },
+  );
+  const draft = page.locator("#room-draft");
+
+  await page.goto("/gespraeche");
+  await page
+    .getByRole("link", { name: new RegExp(TITLE.slice(0, 20)) })
+    .click();
+  await draft.fill("Erster Gedanke");
+  await page.getByRole("button", { name: "Beitrag veröffentlichen" }).click();
+  await page.getByRole("button", { name: "Zurück" }).click();
+  await page
+    .getByRole("link", { name: new RegExp(TITLE.slice(0, 20)) })
+    .click();
+  await expect(draft).toHaveValue("Erster Gedanke");
+  await draft.fill("Etwas Neues");
+  const response = page.waitForResponse(
+    (candidate) => candidate.request().method() === "POST",
+  );
+  answer();
+  await (await response).finished();
+  await page.waitForTimeout(300);
+  await page.reload();
+  await expect(draft).toHaveValue("Etwas Neues");
+});
+
+test("Ein Kontowechsel übernimmt keinen fremden Entwurf", async ({ page }) => {
+  await mockApiResponses(page, { auth: OWNER });
+  await serveRoom(page, { conversation: room(), messages: [] });
+  await page.goto("/gespraeche?neu=1");
+  const title = page.getByLabel("Worum geht es?");
+  await title.fill("Nur für mich");
+  await page.route("**/api/auth/me", (route) =>
+    route.fulfill({ json: { ...OWNER, account_id: "e2e-other" } }),
+  );
+  await page.evaluate(() =>
+    (
+      window as unknown as {
+        __commonthingE2ERecheckAuth: () => Promise<unknown>;
+      }
+    ).__commonthingE2ERecheckAuth(),
+  );
+  await expect(title).toHaveValue("");
+  await page.reload();
+  await expect(title).toHaveValue("");
+  expect(
+    await page.evaluate(() => JSON.stringify({ ...sessionStorage })),
+  ).not.toContain("Nur für mich");
+});

@@ -42,3 +42,14 @@ export function keepDraft(
       JSON.stringify(Object.fromEntries(entries.slice(-MAX_DRAFTS))),
     );
 }
+
+/** Drops what was sent, but never text that replaced it in the meantime. */
+export function forgetDraft(
+  accountId: string,
+  slot: string,
+  sent: object,
+): void {
+  const stored = readDraft<object>(accountId, slot);
+  if (JSON.stringify(stored) === JSON.stringify(sent))
+    keepDraft(accountId, slot, null);
+}
