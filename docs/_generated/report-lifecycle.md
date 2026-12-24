@@ -160,7 +160,7 @@ Schema: `contracts/audit-report-truth.schema.json`
     "The report reflects repository files only and does not execute product runtime checks."
   ],
   "schema_version": 2,
-  "source_snapshot_sha256": "f2258ccc7ff22be9d060f6f77aa648d375218cd0826ca48df5d44c9664d144d6",
+  "source_snapshot_sha256": "069adc51832c7008692cc786b87fe23ebacb7e267ad4cbcb5df54fe2c5590bbd",
   "sources": [
     {
       "path": "docs/reports/agent-readiness-audit.md",
@@ -236,7 +236,7 @@ Schema: `contracts/audit-report-truth.schema.json`
     },
     {
       "path": "docs/reports/auth-status-matrix.md",
-      "sha256": "dd6c4ba146d503144493dbe249bb4310243d626bdfac370d03f21f1ebbb84244"
+      "sha256": "f2e9b97f601a43357a99f424c70e28efeb6267c9d6637c909b6687cf8bdb198e"
     },
     {
       "path": "docs/reports/cost-report.md",
