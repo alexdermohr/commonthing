@@ -63,6 +63,11 @@ Ein eigenständiges Gespräch trägt den Typ `standalone`.
 - Titel und Knotenbezug ändert, wer das Gespräch eröffnet hat, oder die
   Administration. Eine Änderung durch die Administration wird mit
   `title_moderated` sichtbar gemacht.
+- Haben schon andere geschrieben, hinterlässt eine Umbenennung eine Spur. Sie
+  steht in `title_changes` und im Raum an ihrer Stelle zwischen den Beiträgen,
+  mit dem Titel, den die anderen beim Schreiben sahen. Mehrere Umbenennungen
+  ohne neuen fremden Beitrag dazwischen zählen als eine. Ändert die
+  Administration den Titel, werden alle früheren Titel aus der Spur gelöscht.
 - Ein Gespräch ohne jeden Beitrag darf entfernt werden. Sobald ein Beitrag
   geschrieben wurde, bleibt das Gespräch bestehen, auch wenn der Beitrag
   zurückgezogen ist.

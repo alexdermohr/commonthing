@@ -65,6 +65,7 @@ pub(super) struct ConversationRow {
     conversation_type: String,
     title: Option<String>,
     title_moderated: bool,
+    title_changes: sqlx::types::Json<Vec<TitleChange>>,
     node_id: Option<String>,
     node_id_snapshot: Option<String>,
     node_title_snapshot: Option<String>,
@@ -122,6 +123,19 @@ pub(super) const CONVERSATION_COLUMNS: &str = concat!(
     conversation_heading!(),
     " AS title,
     conversation.title_moderated,
+    COALESCE((
+        SELECT jsonb_agg(jsonb_build_object(
+                   'changed_at', renamed.changed_at,
+                   'previous_title', renamed.previous_title,
+                   'moderated', renamed.moderated
+               ) ORDER BY renamed.changed_at)
+        FROM (
+            SELECT * FROM domain_conversation_title_changes AS title_change
+            WHERE title_change.conversation_id = conversation.id
+            ORDER BY title_change.changed_at DESC
+            LIMIT 20
+        ) AS renamed
+    ), '[]'::jsonb) AS title_changes,
     conversation.node_id,
     conversation.node_id_snapshot,
     conversation.node_title_snapshot,
@@ -272,6 +286,15 @@ const DIRECT_CONVERSATION_PROJECTION: &str = "\
            AND conversation.deleted_at IS NULL
            AND mine.account_id = $1";
 
+/// One rename of a standalone conversation.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TitleChange {
+    pub changed_at: DateTime<Utc>,
+    /// Null after moderation, which also erases earlier headings.
+    pub previous_title: Option<String>,
+    pub moderated: bool,
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct ConversationView {
     pub id: String,
@@ -283,6 +306,8 @@ pub struct ConversationView {
     pub title: Option<String>,
     /// An administrator replaced the title chosen by the creator.
     pub title_moderated: bool,
+    /// Renames since others contributed, oldest first, at most the newest 20.
+    pub title_changes: Vec<TitleChange>,
     pub node_id: Option<String>,
     pub node_id_snapshot: Option<String>,
     pub node_title_snapshot: Option<String>,
@@ -455,6 +480,7 @@ pub(super) fn conversation_from_row(row: ConversationRow) -> ConversationView {
         lifecycle_state: lifecycle_state.to_string(),
         title: row.title,
         title_moderated: row.title_moderated,
+        title_changes: row.title_changes.0,
         node_id: row.node_id,
         node_id_snapshot: row.node_id_snapshot,
         node_title_snapshot: row.node_title_snapshot,
@@ -1981,6 +2007,9 @@ pub(super) async fn post_message(
     message_history::require_reference_targets(&mut tx, conversation_id, &references).await?;
 
     let message_id = Uuid::new_v4().to_string();
+    // Dated once the locks are held: read markers and title changes rely on
+    // the order in which writes took effect, not in which they began.
+    let dated_under_lock = matches!(subject.conversation_type.as_str(), "direct" | "standalone");
     sqlx::query(
         "WITH message_stamp AS (
              SELECT CASE WHEN $7 THEN clock_timestamp() ELSE NOW() END AS value
@@ -1999,7 +2028,7 @@ pub(super) async fn post_message(
     .bind(&author_title)
     .bind(&content)
     .bind(&idempotency_key)
-    .bind(subject.conversation_type == "direct")
+    .bind(dated_under_lock)
     .bind(&fingerprint)
     .bind(purpose)
     .execute(&mut *tx)
@@ -2703,6 +2732,7 @@ mod tests {
             deleted_at: None,
             title: None,
             title_moderated: false,
+            title_changes: sqlx::types::Json(Vec::new()),
             webgemeindezentrum_id: None,
             proposal_id: None,
             related_node_id: None,

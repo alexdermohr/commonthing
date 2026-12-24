@@ -274,6 +274,13 @@ Nur lesbare Belegkopie der Antragsbeiträge aus der Zeit vor der Umschaltung auf
 übernommener Beitrag entfernt, verschwindet auch seine Kopie. Eine spätere eigene
 Migration löscht die Tabelle.
 
+### `domain_conversation_title_changes`
+
+`domain_conversation_title_changes` hält Umbenennungen eigenständiger Gespräche
+fest, sobald andere darin geschrieben haben. Ändert die Administration einen
+Titel, wird `previous_title` in allen Zeilen des Gesprächs gelöscht. Die Zeilen
+verschwinden mit dem Gespräch.
+
 ### `governance_proposal_references`
 
 `governance_proposals.source_conversation_id` nennt freiwillig das Gespräch, aus
