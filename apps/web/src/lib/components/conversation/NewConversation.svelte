@@ -8,6 +8,7 @@
     createConversation,
     type NodeReference,
   } from "$lib/api/conversations";
+  import { forgetDraft, keepDraft, readDraft } from "$lib/api/conversationDrafts";
   import { NodeConversationApiError } from "$lib/api/nodeConversation";
   import NodePicker from "./NodePicker.svelte";
 
@@ -17,6 +18,18 @@
     return { id, title: page.url.searchParams.get("titel") || "Eintrag" };
   }
 
+  interface Draft {
+    title: string;
+    content: string;
+    node: NodeReference | null;
+    operation: { key: string; request: string };
+  }
+
+  // A draft belongs to the place it was begun from.
+  const slot = `neu:${requestedNode()?.id ?? ""}`;
+  let accountId = $derived(
+    $authStore.authenticated ? $authStore.account_id : undefined,
+  );
   let title = $state("");
   let content = $state("");
   let node: NodeReference | null = $state(requestedNode());
@@ -26,6 +39,21 @@
   let titleInput: HTMLInputElement | undefined = $state();
   let operation = { key: "", request: "" };
   let left = false;
+
+  let owner: string | undefined;
+
+  function current(): Draft {
+    return { title, content, node, operation };
+  }
+
+  function save() {
+    if (owner)
+      keepDraft(
+        owner,
+        slot,
+        title.trim() || content.trim() ? current() : null,
+      );
+  }
 
   function describe(cause: unknown): string {
     if (cause instanceof NodeConversationApiError) {
@@ -52,8 +80,12 @@
     if (operation.request !== request) {
       operation = { key: crypto.randomUUID(), request };
     }
+    save();
+    const author = owner;
+    const sent = current();
     try {
       const created = await createConversation(input, operation.key);
+      if (author) forgetDraft(author, slot, sent);
       if (!left) await goto(conversationHref(created.id), { replaceState: true });
     } catch (cause) {
       error = describe(cause);
@@ -68,6 +100,23 @@
   });
   onDestroy(() => (left = true));
   $effect(() => titleInput?.focus());
+  $effect(() => {
+    if (!authChecked || !accountId) return;
+    if (owner !== accountId) {
+      // Text never passes from one account to another.
+      owner = accountId;
+      ({ title, content, node, operation } = readDraft<Draft>(
+        accountId,
+        slot,
+      ) ?? {
+        title: "",
+        content: "",
+        node: requestedNode(),
+        operation: { key: "", request: "" },
+      });
+    }
+    save();
+  });
 </script>
 
 <main class="wg-page wg-page--paper" data-testid="new-conversation-page">

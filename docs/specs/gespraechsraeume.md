@@ -103,10 +103,13 @@ liegen hinter dem Titel.
   Ansicht nicht, solange jemand weiter oben liest.
 - Entwürfe bleiben nach einem Fehler erhalten. Ein erneuter Versuch sendet
   denselben `Idempotency-Key`, solange der Text gleich ist.
+- Ungesendete Texte überstehen „Zurück“ und Neuladen, auch in der Maske für ein
+  neues Gespräch. Sie liegen nur in diesem Browser-Tab und verschwinden mit dem
+  Abmelden oder einem Kontowechsel.
 - Archivierte Gespräche bleiben lesbar und nehmen nichts mehr an.
 - Das Gespräch eines Antrags zeigt dessen Status und Frist und führt zum Antrag.
   Mit der Entscheidung schließt es (`lifecycle_state: closed`). Ein noch nicht
-  gesendeter Entwurf bleibt dann zum Kopieren stehen.
+  gesendeter Entwurf bleibt dann zum Kopieren stehen, bis er verworfen wird.
 - Wer angemeldet ist, kann auf jeden Beitrag antworten, einen Einwand erheben
   oder den Link dorthin kopieren. `&beitrag=…` öffnet das Gespräch an dieser
   Stelle.
@@ -198,6 +201,10 @@ Antwortet die API mit `410`, kennt sie die Position nicht mehr, etwa nach einer
 Wiederherstellung. Dann wird das Gespräch neu gelesen.
 
 ## Gleichzeitige Änderungen
+
+Schreiben mehrere zugleich im Gespräch eines Knotens, wartet die API kurz (bis
+etwa 1,5 Sekunden), statt sofort abzuweisen. Erst danach antwortet sie mit `503`
+und `conversation_write_busy`; derselbe Versuch darf dann wiederholt werden.
 
 Änderungen verlangen `If-Match` mit dem zuletzt gelesenen `updated_at`. Ist der
 Stand veraltet, antwortet die API mit `412` und liefert den aktuellen Stand mit.

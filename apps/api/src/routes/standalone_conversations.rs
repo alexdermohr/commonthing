@@ -30,7 +30,7 @@ use super::{
         request_fingerprint, require_conversation_read_access, require_pool,
         reserve_conversation_pool_capacity, timestamp, validate_author_title, validate_content,
         ConversationApiError, ConversationRow, ConversationView, CONVERSATION_COLUMNS,
-        CONVERSATION_JOINS,
+        CONVERSATION_HEADING, CONVERSATION_JOINS, CONVERSATION_SUBJECT_JOINS,
     },
     nodes::reader_account_id,
     query::{decode_cursor, encode_cursor},
@@ -253,14 +253,22 @@ pub async fn list_conversations(
 
     let mut tx = begin_consistent_conversation_read(pool).await?;
     let rows: Vec<ConversationListRow> = sqlx::query_as(&format!(
-        "WITH visible AS (
-             SELECT {CONVERSATION_COLUMNS},
-                    conversation.id AS sort_id,
+        "SELECT {CONVERSATION_COLUMNS},
+                page.activity_at,
+                page.latest_author_title,
+                page.latest_excerpt,
+                page.latest_created_at,
+                (SELECT count(*)::bigint FROM domain_messages AS counted
+                 WHERE counted.conversation_id = page.id
+                   AND counted.deleted_at IS NULL) AS message_count
+         {CONVERSATION_JOINS}
+         JOIN (
+             SELECT conversation.id,
                     COALESCE(latest.created_at, conversation.created_at) AS activity_at,
                     latest.author_title AS latest_author_title,
                     latest.excerpt AS latest_excerpt,
                     latest.created_at AS latest_created_at
-             {CONVERSATION_JOINS}
+             {CONVERSATION_SUBJECT_JOINS}
              LEFT JOIN LATERAL (
                  SELECT message.author_title, left(message.content, 160) AS excerpt,
                         message.created_at
@@ -273,31 +281,42 @@ pub async fn list_conversations(
              WHERE conversation.deleted_at IS NULL
                AND conversation.archived_at IS NULL
                AND conversation.visibility = 'public'
-               AND (
-                   conversation.conversation_type = 'standalone'
-                   OR (conversation.conversation_type IN ('webgemeindezentrum', 'governance_proposal')
-                       AND latest.created_at IS NOT NULL)
-                   OR (conversation.conversation_type = 'node'
-                       AND latest.created_at IS NOT NULL
-                       AND weltgewebe_node_readable_to(
-                           subject_node.id, subject_node.search_visibility,
-                           weltgewebe_search_node_owner_account_id(subject_node.payload),
-                           $1::text))
-               )
-         )
-         SELECT page.*,
-                (SELECT count(*)::bigint FROM domain_messages AS counted
-                 WHERE counted.conversation_id = page.sort_id
-                   AND counted.deleted_at IS NULL) AS message_count
-         FROM (
-             SELECT * FROM visible
-             WHERE ($2::timestamptz IS NULL OR (activity_at, sort_id) < ($2, $3::uuid))
-               AND ($4::text IS NULL OR title ILIKE $4)
-               AND ($5::text IS NULL OR node_id = $5 OR related_node_id = $5)
-             ORDER BY activity_at DESC, sort_id DESC
+               AND conversation.conversation_type IN
+                   ('standalone', 'webgemeindezentrum', 'governance_proposal', 'node')
+               -- Every node owns a conversation, but few were ever written in.
+               -- Only those have a change counter; drop the others first.
+               AND (conversation.conversation_type = 'standalone'
+                    OR conversation.id IN (
+                        SELECT written.conversation_id
+                        FROM domain_conversation_change_counters AS written))
+               AND (conversation.conversation_type = 'standalone'
+                    OR latest.created_at IS NOT NULL)
+               -- The rule itself starts with 'public'. Naming it here saves one
+               -- function call for almost every row.
+               AND (conversation.conversation_type <> 'node'
+                    OR subject_node.search_visibility = 'public'
+                    OR weltgewebe_node_readable_to(
+                        subject_node.id, subject_node.search_visibility,
+                        weltgewebe_search_node_owner_account_id(subject_node.payload),
+                        $1::text))
+               AND ($2::timestamptz IS NULL
+                    OR (COALESCE(latest.created_at, conversation.created_at), conversation.id)
+                       < ($2, $3::uuid))
+               AND ($4::text IS NULL OR {CONVERSATION_HEADING} ILIKE $4)
+               -- A reference that the reader may not see must not be findable.
+               AND ($5::text IS NULL
+                    OR conversation.node_id = $5
+                    OR (conversation.related_node_id = $5 AND EXISTS (
+                        SELECT 1 FROM domain_nodes AS referenced
+                        WHERE referenced.id = $5
+                          AND weltgewebe_node_readable_to(
+                              referenced.id, referenced.search_visibility,
+                              weltgewebe_search_node_owner_account_id(referenced.payload),
+                              $1::text))))
+             ORDER BY activity_at DESC, conversation.id DESC
              LIMIT $6
-         ) AS page
-         ORDER BY page.activity_at DESC, page.sort_id DESC"
+         ) AS page ON page.id = conversation.id
+         ORDER BY page.activity_at DESC, page.id DESC"
     ))
     .bind(reader_account_id(Some(&auth)))
     .bind(cursor_at)

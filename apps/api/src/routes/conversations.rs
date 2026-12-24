@@ -31,7 +31,10 @@ use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Postgres, Transaction};
 use std::borrow::Cow;
-use tokio::sync::SemaphorePermit;
+use tokio::{
+    sync::SemaphorePermit,
+    time::{Duration, Instant},
+};
 use uuid::Uuid;
 
 use crate::{
@@ -79,20 +82,45 @@ pub(super) struct ConversationRow {
     deleted_at: Option<DateTime<Utc>>,
 }
 
-/// One projection for every conversation kind. `title` is the heading a reader
-/// sees: its own for standalone conversations, otherwise the current one of the
-/// node, center or proposal.
-pub(super) const CONVERSATION_COLUMNS: &str = "\
-    conversation.id::text AS id,
-    conversation.conversation_type,
-    CASE conversation.conversation_type
+/// The heading a reader sees: its own for standalone conversations, otherwise
+/// the current one of the node, center or proposal. Needs
+/// [`CONVERSATION_SUBJECT_JOINS`].
+macro_rules! conversation_heading {
+    () => {
+        "CASE conversation.conversation_type
         WHEN 'standalone' THEN conversation.title
         WHEN 'node' THEN COALESCE(subject_node.title, conversation.node_title_snapshot)
         WHEN 'webgemeindezentrum' THEN subject_center.name
         WHEN 'governance_proposal' THEN left(COALESCE(
             subject_proposal.title,
             'Weberstatus für ' || subject_proposal.applicant_title), 200)
-    END AS title,
+    END"
+    };
+}
+
+macro_rules! conversation_subject_joins {
+    () => {
+        "\
+    FROM domain_conversations AS conversation
+    LEFT JOIN domain_nodes AS subject_node ON subject_node.id = conversation.node_id
+    LEFT JOIN webgemeindezentren AS subject_center
+      ON subject_center.id = conversation.webgemeindezentrum_id
+    LEFT JOIN governance_proposals AS subject_proposal
+      ON subject_proposal.id = conversation.proposal_id"
+    };
+}
+
+pub(super) const CONVERSATION_HEADING: &str = conversation_heading!();
+pub(super) const CONVERSATION_SUBJECT_JOINS: &str = conversation_subject_joins!();
+
+/// One projection for every conversation kind.
+pub(super) const CONVERSATION_COLUMNS: &str = concat!(
+    "\
+    conversation.id::text AS id,
+    conversation.conversation_type,
+    ",
+    conversation_heading!(),
+    " AS title,
     conversation.title_moderated,
     conversation.node_id,
     conversation.node_id_snapshot,
@@ -108,22 +136,20 @@ pub(super) const CONVERSATION_COLUMNS: &str = "\
     conversation.updated_at,
     conversation.archived_at,
     COALESCE(subject_proposal.status NOT IN ('consent', 'voting'), FALSE) AS closed,
-    conversation.deleted_at";
+    conversation.deleted_at"
+);
 
 /// `$1` binds the reading account. A referenced node stays invisible to anyone
 /// who may not read it now, even if it was public when it was referenced.
-pub(super) const CONVERSATION_JOINS: &str = "\
-    FROM domain_conversations AS conversation
-    LEFT JOIN domain_nodes AS subject_node ON subject_node.id = conversation.node_id
-    LEFT JOIN webgemeindezentren AS subject_center
-      ON subject_center.id = conversation.webgemeindezentrum_id
-    LEFT JOIN governance_proposals AS subject_proposal
-      ON subject_proposal.id = conversation.proposal_id
+pub(super) const CONVERSATION_JOINS: &str = concat!(
+    conversation_subject_joins!(),
+    "
     LEFT JOIN domain_nodes AS related_node
       ON related_node.id = conversation.related_node_id
      AND weltgewebe_node_readable_to(
              related_node.id, related_node.search_visibility,
-             weltgewebe_search_node_owner_account_id(related_node.payload), $1::text)";
+             weltgewebe_search_node_owner_account_id(related_node.payload), $1::text)"
+);
 
 #[derive(Debug, sqlx::FromRow)]
 pub(super) struct MessageRow {
@@ -889,6 +915,7 @@ pub(super) async fn require_conversation_read_access(
 
 /// Answered while a proposal conversation accepts no further contributions.
 const CONVERSATION_CLOSED: &str = "conversation_closed";
+const CONVERSATION_WRITE_BUSY: &str = "conversation_write_busy";
 
 /// A private conversation only carries new messages while both sides are live.
 ///
@@ -961,10 +988,80 @@ async fn require_direct_message_send_allowed(
 fn conversation_write_busy() -> ConversationApiError {
     ConversationApiError::new(
         StatusCode::SERVICE_UNAVAILABLE,
-        "conversation_write_busy",
+        CONVERSATION_WRITE_BUSY,
         "the conversation is temporarily busy; retry this request",
     )
     .retry_after(1)
+}
+
+/// How long a write waits for a node that somebody else is changing right now.
+const BUSY_RETRY_BUDGET: Duration = Duration::from_millis(1_500);
+const BUSY_RETRY_MIN_DELAY_MS: u64 = 20;
+const BUSY_RETRY_MAX_DELAY_MS: u64 = 160;
+
+#[derive(Clone, Copy)]
+enum ConversationWrite {
+    Contribute,
+    Tombstone,
+}
+
+/// A transaction together with the pool capacity reserved for it.
+struct ConversationWriteTransaction {
+    tx: Transaction<'static, Postgres>,
+    budget: SemaphorePermit<'static>,
+}
+
+/// Open the transaction of one message write and authorize its target.
+///
+/// Writing into a node conversation takes the node's mutation lock without
+/// waiting, because a waiter would occupy pool connections that the lock holder
+/// needs. Two people writing at the same moment are ordinary, though. So a busy
+/// attempt gives back its connection and its budget, pauses and starts over.
+/// Only a node that stays busy is reported to the client.
+async fn begin_conversation_write(
+    pool: &PgPool,
+    conversation_id: &str,
+    auth: &AuthContext,
+    write: ConversationWrite,
+) -> Result<
+    (
+        ConversationWriteTransaction,
+        Result<(), ConversationApiError>,
+    ),
+    ConversationApiError,
+> {
+    let started = Instant::now();
+    let mut longest_delay = BUSY_RETRY_MIN_DELAY_MS;
+    loop {
+        let budget =
+            reserve_conversation_pool_capacity("reserve conversation transaction pool").await?;
+        let mut tx = pool
+            .begin()
+            .await
+            .map_err(|error| database_error("begin conversation write", error))?;
+        let allowed = match write {
+            ConversationWrite::Contribute => {
+                require_conversation_writable(&mut tx, conversation_id, auth).await
+            }
+            ConversationWrite::Tombstone => {
+                require_conversation_tombstone_allowed(&mut tx, conversation_id, auth).await
+            }
+        };
+        let busy = matches!(&allowed, Err(refusal) if refusal.code == CONVERSATION_WRITE_BUSY);
+        if !busy || started.elapsed() >= BUSY_RETRY_BUDGET {
+            return Ok((ConversationWriteTransaction { tx, budget }, allowed));
+        }
+        tx.rollback()
+            .await
+            .map_err(|error| database_error("release busy conversation write", error))?;
+        drop(budget);
+        // Different pauses keep competing writers from meeting again.
+        let chance = u64::from(Uuid::new_v4().as_bytes()[0]);
+        let delay = BUSY_RETRY_MIN_DELAY_MS
+            + (longest_delay - BUSY_RETRY_MIN_DELAY_MS) * chance / u64::from(u8::MAX);
+        tokio::time::sleep(Duration::from_millis(delay)).await;
+        longest_delay = (longest_delay * 2).min(BUSY_RETRY_MAX_DELAY_MS);
+    }
 }
 
 // Classify the current *locked* archive after a previously observed active
@@ -1736,13 +1833,14 @@ pub(super) async fn post_message(
     };
 
     settle_due_proposal(state, pool, conversation_id).await?;
-    let _conversation_budget =
-        reserve_conversation_pool_capacity("reserve conversation transaction pool").await?;
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|error| database_error("begin create message", error))?;
-    if let Err(refusal) = require_conversation_writable(&mut tx, conversation_id, auth).await {
+    let (write, allowed) =
+        begin_conversation_write(pool, conversation_id, auth, ConversationWrite::Contribute)
+            .await?;
+    let ConversationWriteTransaction {
+        mut tx,
+        budget: _conversation_budget,
+    } = write;
+    if let Err(refusal) = allowed {
         // The proposal may have closed between a lost answer and its retry.
         if refusal.code == CONVERSATION_CLOSED {
             let earlier = find_idempotent_message(
@@ -2041,13 +2139,14 @@ pub async fn update_message(
     let conversation_id = parse_conversation_id(&conversation_id)?;
     let message_id = parse_message_id(&message_id)?;
     settle_due_proposal(&state, pool, &conversation_id).await?;
-    let _conversation_budget =
-        reserve_conversation_pool_capacity("reserve conversation transaction pool").await?;
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|error| database_error("begin message update", error))?;
-    require_conversation_writable(&mut tx, &conversation_id, &auth).await?;
+    let (write, allowed) =
+        begin_conversation_write(pool, &conversation_id, &auth, ConversationWrite::Contribute)
+            .await?;
+    let ConversationWriteTransaction {
+        mut tx,
+        budget: _conversation_budget,
+    } = write;
+    allowed?;
     let current = load_message_for_update(&mut tx, &conversation_id, &message_id).await?;
     require_author(&auth, &current)?;
     check_precondition(&headers, &current)?;
@@ -2112,13 +2211,14 @@ pub async fn delete_message(
     let pool = require_pool(&state)?;
     let conversation_id = parse_conversation_id(&conversation_id)?;
     let message_id = parse_message_id(&message_id)?;
-    let _conversation_budget =
-        reserve_conversation_pool_capacity("reserve conversation transaction pool").await?;
-    let mut tx = pool
-        .begin()
-        .await
-        .map_err(|error| database_error("begin message tombstone", error))?;
-    require_conversation_tombstone_allowed(&mut tx, &conversation_id, &auth).await?;
+    let (write, allowed) =
+        begin_conversation_write(pool, &conversation_id, &auth, ConversationWrite::Tombstone)
+            .await?;
+    let ConversationWriteTransaction {
+        mut tx,
+        budget: _conversation_budget,
+    } = write;
+    allowed?;
     let conversation_type: String = sqlx::query_scalar(
         "SELECT conversation_type FROM domain_conversations WHERE id = $1::uuid",
     )

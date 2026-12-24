@@ -503,3 +503,164 @@ test("Der Karteneintrag zeigt sein Gespräch und verbundene eigenständige Räum
   await expect(page.getByTestId("new-conversation-page")).toBeVisible();
   await expect(page).toHaveURL(/neu=1&knoten=/);
 });
+
+test("Ein Entwurf übersteht Zurück und Neuladen samt Schlüssel, bis er gesendet ist", async ({
+  page,
+}) => {
+  await mockApiResponses(page, { auth: OWNER });
+  await serveRoom(page, {
+    conversation: room(),
+    messages: [contribution(1), contribution(2)],
+  });
+  const sent: { key: string; body: unknown }[] = [];
+  await page.route(`**/api/conversations/${ROOM_ID}/messages`, (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    sent.push({
+      key: route.request().headers()["idempotency-key"] ?? "",
+      body: route.request().postDataJSON(),
+    });
+    if (sent.length === 1) return route.abort("connectionreset");
+    return route.fulfill({
+      status: 201,
+      contentType: "application/json",
+      body: JSON.stringify(contribution(3)),
+    });
+  });
+  const draft = page.locator("#room-draft");
+  const send = page.getByRole("button", { name: "Beitrag veröffentlichen" });
+
+  await page.goto(`/gespraeche?id=${ROOM_ID}`);
+  const other = page.locator(`#beitrag-${contribution(1).id}`);
+  await other.getByRole("button", { name: /^Aktionen/ }).click();
+  await other.getByRole("button", { name: "Einwand erheben" }).click();
+  await draft.fill("Das sehe ich anders.");
+  await send.click();
+  await expect(page.getByRole("alert")).toContainText("bleibt erhalten");
+
+  await page.getByRole("button", { name: "Zurück" }).click();
+  await expect(page.getByTestId("conversations-page")).toBeVisible();
+  await page.goto(`/gespraeche?id=${ROOM_ID}`);
+  await expect(draft).toHaveValue("Das sehe ich anders.");
+  await expect(page.locator(".target")).toContainText("Einwand gegen Jonas");
+  await expect(page.locator(".target")).toContainText("Beitrag 1 mit");
+
+  await send.click();
+  await expect(draft).toHaveValue("");
+  expect(sent[1]).toEqual(sent[0]);
+  await page.reload();
+  await expect(draft).toHaveValue("");
+});
+
+test("Ein noch nicht begonnenes Gespräch übersteht das Neuladen", async ({
+  page,
+}) => {
+  await mockApiResponses(page, { auth: OWNER });
+  await serveRoom(page, { conversation: room(), messages: [] });
+  await page.goto("/gespraeche?neu=1");
+  await page.getByLabel("Worum geht es?").fill(TITLE);
+  await page.getByLabel(/^Dein erster Beitrag/).fill("Ein langer Anfang");
+  await page.reload();
+  await expect(page.getByLabel("Worum geht es?")).toHaveValue(TITLE);
+  await expect(page.getByLabel(/^Dein erster Beitrag/)).toHaveValue(
+    "Ein langer Anfang",
+  );
+  await page.getByRole("button", { name: "Beginnen", exact: true }).click();
+  await expect(page.getByTestId("conversation-room")).toBeVisible();
+  await page.goto("/gespraeche?neu=1");
+  await expect(page.getByLabel("Worum geht es?")).toHaveValue("");
+});
+
+test("Ein Entwurf bleibt zum Kopieren, wenn das Gespräch inzwischen geschlossen ist", async ({
+  page,
+}) => {
+  await mockApiResponses(page, { auth: OWNER });
+  const state = { conversation: room(), messages: [contribution(1)] };
+  await serveRoom(page, state);
+  await page.goto(`/gespraeche?id=${ROOM_ID}`);
+  await page.locator("#room-draft").fill("Zu spät");
+  state.conversation = room({ lifecycle_state: "archived" });
+  await page.reload();
+  await expect(
+    page.getByLabel("Ungesendeter Entwurf zum Kopieren"),
+  ).toHaveValue("Zu spät");
+});
+
+test("Der Hinweis auf eine neue Version verdeckt Zurück nicht", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockApiResponses(page, { auth: OWNER });
+  await serveRoom(page, { conversation: room(), messages: [contribution(1)] });
+  await page.route("**/_app/version.json", (route) =>
+    route.fulfill({ json: { version: "neuer" } }),
+  );
+  await page.goto(`/gespraeche?id=${ROOM_ID}`);
+  await expect(
+    page.getByText("Eine neue Version ist verfügbar."),
+  ).toBeVisible();
+  await page.getByRole("button", { name: "Zurück" }).click({ timeout: 5_000 });
+  await expect(page.getByTestId("conversations-page")).toBeVisible();
+});
+
+test("Eine späte Antwort löscht keinen inzwischen neu geschriebenen Entwurf", async ({
+  page,
+}) => {
+  await mockApiResponses(page, { auth: OWNER });
+  await serveRoom(page, { conversation: room(), messages: [contribution(1)] });
+  let answer = () => {};
+  const answered = new Promise<void>((resolve) => (answer = resolve));
+  await page.route(
+    `**/api/conversations/${ROOM_ID}/messages`,
+    async (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      await answered;
+      await route.fulfill({ status: 201, json: contribution(2) });
+    },
+  );
+  const draft = page.locator("#room-draft");
+
+  await page.goto("/gespraeche");
+  await page
+    .getByRole("link", { name: new RegExp(TITLE.slice(0, 20)) })
+    .click();
+  await draft.fill("Erster Gedanke");
+  await page.getByRole("button", { name: "Beitrag veröffentlichen" }).click();
+  await page.getByRole("button", { name: "Zurück" }).click();
+  await page
+    .getByRole("link", { name: new RegExp(TITLE.slice(0, 20)) })
+    .click();
+  await expect(draft).toHaveValue("Erster Gedanke");
+  await draft.fill("Etwas Neues");
+  const response = page.waitForResponse(
+    (candidate) => candidate.request().method() === "POST",
+  );
+  answer();
+  await (await response).finished();
+  await page.waitForTimeout(300);
+  await page.reload();
+  await expect(draft).toHaveValue("Etwas Neues");
+});
+
+test("Ein Kontowechsel übernimmt keinen fremden Entwurf", async ({ page }) => {
+  await mockApiResponses(page, { auth: OWNER });
+  await serveRoom(page, { conversation: room(), messages: [] });
+  await page.goto("/gespraeche?neu=1");
+  const title = page.getByLabel("Worum geht es?");
+  await title.fill("Nur für mich");
+  await page.route("**/api/auth/me", (route) =>
+    route.fulfill({ json: { ...OWNER, account_id: "e2e-other" } }),
+  );
+  await page.evaluate(() =>
+    (
+      window as unknown as {
+        __commonthingE2ERecheckAuth: () => Promise<unknown>;
+      }
+    ).__commonthingE2ERecheckAuth(),
+  );
+  await expect(title).toHaveValue("");
+  await page.reload();
+  await expect(title).toHaveValue("");
+  expect(
+    await page.evaluate(() => JSON.stringify({ ...sessionStorage })),
+  ).not.toContain("Nur für mich");
+});

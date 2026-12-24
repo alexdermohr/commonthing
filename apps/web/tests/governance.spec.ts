@@ -579,7 +579,13 @@ test("a decision while writing closes the room and keeps the draft to copy", asy
     room.getByRole("button", { name: "Beitrag veröffentlichen" }),
   ).toHaveCount(0);
 
-  // Opened afresh, the closed room is there to read and offers no field.
+  await page.reload();
+  await expect(room.getByText("Willkommen im öffentlichen")).toBeVisible();
+  // The draft outlives the reload until its author lets go of it.
+  await expect(room.getByRole("textbox")).toHaveValue("Noch nicht gesendet");
+  await room.getByRole("button", { name: "Entwurf verwerfen" }).click();
+  await expect(room.getByRole("textbox")).toHaveCount(0);
+  // Without a draft the closed room is there to read and offers no field.
   await page.reload();
   await expect(room.getByText("Willkommen im öffentlichen")).toBeVisible();
   await expect(room.getByRole("textbox")).toHaveCount(0);
