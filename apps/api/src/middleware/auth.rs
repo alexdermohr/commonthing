@@ -237,12 +237,16 @@ async fn normalize_session_cookie_headers(
     }
 }
 
-/// The token of an access without a browser, if the request presents one.
+/// The token of an access without a browser, if the request presents one. It is
+/// empty where the token is missing or unreadable: such a request meant to sign
+/// in and must not continue anonymously.
 pub fn bearer_token(headers: &HeaderMap) -> Option<&str> {
-    let (scheme, token) = headers.get(AUTHORIZATION)?.to_str().ok()?.split_once(' ')?;
+    let value = headers.get(AUTHORIZATION)?.as_bytes();
+    let end = value.iter().position(|byte| *byte == b' ');
+    let (scheme, token) = value.split_at(end.unwrap_or(value.len()));
     scheme
-        .eq_ignore_ascii_case("bearer")
-        .then_some(token.trim())
+        .eq_ignore_ascii_case(b"bearer")
+        .then(|| std::str::from_utf8(token).unwrap_or_default().trim())
 }
 
 /// Answers instead of continuing anonymously: a program must learn that its

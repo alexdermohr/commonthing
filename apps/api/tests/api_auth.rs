@@ -6417,6 +6417,13 @@ async fn access_and_cookie_do_not_open_each_other() -> Result<()> {
             .await?;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
     }
+    // An empty variable in a script must not turn into an anonymous request.
+    for value in ["Bearer", "bearer"] {
+        let (status, _, _) = client
+            .send("GET", "/nodes", ("Authorization", value), None)
+            .await?;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
     Ok(())
 }
 
