@@ -881,6 +881,59 @@ async fn no_veto_promotes_guest_atomically_and_idempotently() {
 #[tokio::test]
 #[serial]
 #[ignore = "requires direct PostgreSQL"]
+async fn a_disabled_applicant_stays_undecided_without_holding_up_others() {
+    let pool = pool().await;
+    cleanup(&pool).await;
+    let t0 = Utc.with_ymd_and_hms(2026, 7, 1, 12, 0, 0).unwrap();
+    let set_disabled = |disabled: bool| {
+        sqlx::query("UPDATE domain_accounts SET disabled = $2 WHERE id = $1")
+            .bind(GUEST_A)
+            .bind(disabled)
+            .execute(&pool)
+    };
+    let mut proposals = Vec::new();
+    // The disabled applicant comes first, so an error would hide the other one.
+    for (index, guest) in [GUEST_A, GUEST_B].into_iter().enumerate() {
+        seed_account(&pool, guest, "gast").await;
+        let created = create_weber_proposal(
+            &pool,
+            guest,
+            guest,
+            Some("Ich möchte mitweben."),
+            t0 + Duration::minutes(index as i64),
+        )
+        .await
+        .expect("create proposal");
+        proposals.push(created);
+    }
+    set_disabled(true).await.expect("disable applicant");
+
+    let due = t0 + Duration::days(8);
+    let outcomes = finalize_due_proposals(&pool, due)
+        .await
+        .expect("one undecidable proposal must not fail the others");
+    assert_eq!(outcomes.len(), 1);
+    assert_eq!(outcomes[0].proposal_id, proposals[1].id);
+    assert!(outcomes[0].promoted);
+    let waiting = get_proposal(&pool, &proposals[0].id)
+        .await
+        .expect("read proposal")
+        .expect("proposal");
+    assert_eq!(waiting.status, ProposalStatus::Consent);
+
+    set_disabled(false).await.expect("enable applicant");
+    let outcomes = finalize_due_proposals(&pool, due)
+        .await
+        .expect("finalize after the account is enabled again");
+    assert_eq!(outcomes.len(), 1);
+    assert_eq!(outcomes[0].proposal_id, proposals[0].id);
+    assert!(outcomes[0].promoted);
+    cleanup(&pool).await;
+}
+
+#[tokio::test]
+#[serial]
+#[ignore = "requires direct PostgreSQL"]
 async fn veto_opens_exact_second_phase_and_yes_must_exceed_no() {
     let pool = pool().await;
     cleanup(&pool).await;
