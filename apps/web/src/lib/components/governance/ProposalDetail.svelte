@@ -456,26 +456,27 @@
     {/if}
 
     {#if canDecide && proposal.status === "consent" && !ownVeto}
-      <section class="card action-card" aria-labelledby="veto-heading">
-        <h2 id="veto-heading">Begründetes Veto einlegen</h2>
-        <p>
-          Ein Veto verhindert keine Entscheidung. Es eröffnet nach Ablauf der
-          ersten sieben Tage eine weitere siebentägige Gesprächs- und
-          Abstimmungsphase.
-        </p>
-        <label for="veto-reason">Begründung</label>
-        <textarea
-          id="veto-reason"
-          bind:value={vetoReason}
-          maxlength="2000"
-          rows="4"
-          placeholder="Konkreter Einwand und mögliche Lösung"></textarea>
-        <button
-          class="primary"
-          onclick={veto}
-          disabled={!vetoReason.trim() || submitting}>Veto einlegen</button
-        >
-      </section>
+      <details class="card action-card" data-testid="veto-form">
+        <summary>Begründetes Veto einlegen</summary>
+        <div class="veto-fields">
+          <p>
+            Ein Veto lehnt nicht ab. Es führt nach der Einspruchsfrist zu sieben
+            Tagen Gespräch und Abstimmung.
+          </p>
+          <label for="veto-reason">Begründung</label>
+          <textarea
+            id="veto-reason"
+            bind:value={vetoReason}
+            maxlength="2000"
+            rows="4"
+            placeholder="Konkreter Einwand und mögliche Lösung"></textarea>
+          <button
+            class="primary"
+            onclick={veto}
+            disabled={!vetoReason.trim() || submitting}>Veto einlegen</button
+          >
+        </div>
+      </details>
     {/if}
 
     {#if canDecide && proposal.status === "voting"}
@@ -670,9 +671,24 @@
     background: var(--accent);
     color: var(--bg);
   }
-  .action-card {
+  .action-card,
+  .veto-fields {
     display: grid;
     gap: 12px;
+  }
+  details.action-card {
+    display: block;
+    padding-block: 8px;
+  }
+  .action-card summary {
+    display: list-item;
+    align-content: center;
+    min-height: 44px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .veto-fields {
+    padding-block: 4px 12px;
   }
   dialog {
     box-sizing: border-box;
@@ -704,7 +720,7 @@
     border-color: var(--danger);
     color: var(--danger);
   }
-  .action-card button:focus-visible,
+  .action-card :is(button, summary):focus-visible,
   .topline span:focus-visible {
     outline: 3px solid var(--accent);
     outline-offset: 2px;

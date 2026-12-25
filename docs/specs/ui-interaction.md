@@ -104,6 +104,7 @@ Typische Tabs:
 - Knoten: Übersicht, Gespräch, Verlauf, Anträge und bei Berechtigung Bearbeiten (Stiftsymbol mit zugänglichem Namen);
 - Garnrolle: Profil, Aktivität, Knoten;
 - Faden: Art, beteiligte Endpunkte, Zeit und vorhandene Notiz.
+- Fadenliste an Knoten, Garnrolle und Zentrum: jede Zeile nennt zuerst, was am anderen Ende liegt, darunter die Fadenart. Der Name stammt nur aus gerade sichtbaren Kartenobjekten; fehlt er, steht dort die Fadenart.
 
 Tabs sind lokal. Sie werden erst Teil der URL, wenn ein eigener verbindlicher Tab-Vertrag existiert.
 

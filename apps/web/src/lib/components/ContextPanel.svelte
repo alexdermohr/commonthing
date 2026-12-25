@@ -45,6 +45,29 @@
     panelEdges?: MapEdge[];
     panelMarkers?: MapEntityViewModel[];
   } = $props();
+  // A Faden is recognised by what waits at its other end, not by a number.
+  let threadRows = $derived.by(() => {
+    const ends = new Map<string, MapEntityViewModel | null>();
+    for (const edge of panelEdges) {
+      ends.set(edge.source_id, null);
+      ends.set(edge.target_id, null);
+    }
+    if (ends.size)
+      for (const marker of panelMarkers) {
+        const key =
+          marker.type === "webgemeindezentrum"
+            ? marker.faden_endpoint_id
+            : marker.id;
+        if (ends.has(key)) ends.set(key, marker);
+      }
+    return panelEdges.map((edge) => ({
+      id: edge.id,
+      label: edge.faden_type ? FADEN_TYPE_LABELS[edge.faden_type] : "Faden",
+      title: [edge.source_id, edge.target_id]
+        .map((key) => ends.get(key))
+        .find((marker) => marker && marker.id !== $selection?.id)?.title,
+    }));
+  });
   let panelContent = $state<HTMLDivElement>();
   // A hairline below the header appears only while content runs beneath it.
   let scrolled = $state(false);
@@ -286,22 +309,17 @@
     <section class="fp-section" aria-label="Sichtbare Fäden">
       <h4>{panelEdges.length === 1 ? "Faden" : "Fäden"}</h4>
       <ul class="fp-rows">
-        {#each panelEdges as edge, i (edge.id)}
-          {@const label = edge.faden_type
-            ? FADEN_TYPE_LABELS[edge.faden_type]
-            : "Faden"}
-          {@const position =
-            panelEdges.length > 1 ? `${i + 1} von ${panelEdges.length}` : ""}
+        {#each threadRows as { id, label, title } (id)}
           <li>
             <button
               type="button"
               class="fp-row"
-              aria-label={`${label} öffnen${position ? ` · ${position}` : ""}`}
-              onclick={() => follow({ type: "edge", id: edge.id })}
+              aria-label={`${title ? `${title}, ` : ""}${label} öffnen`}
+              onclick={() => follow({ type: "edge", id })}
             >
               <span
-                >{label}
-                {#if position}<small>{position}</small>{/if}</span
+                >{title ?? label}
+                {#if title}<small>{label}</small>{/if}</span
               >
             </button>
           </li>
