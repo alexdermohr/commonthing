@@ -319,10 +319,7 @@
   tabindex="-1"
 >
   <div class="section-heading">
-    <div>
-      <p class="eyebrow">Push für private Nachrichten</p>
-      <h2 id="notification-settings-heading">Benachrichtigungen</h2>
-    </div>
+    <h2 id="notification-settings-heading">Benachrichtigungen</h2>
     <a class="inbox-link touch-target" href="/nachrichten">Zum Postfach</a>
   </div>
 
@@ -517,11 +514,8 @@
     margin: 0;
   }
 
-  .eyebrow {
-    color: var(--muted);
-    font-size: 0.78rem;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
+  h2 {
+    font-size: 1.3rem;
   }
 
   .explanation,

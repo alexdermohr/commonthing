@@ -250,15 +250,17 @@ export async function submitVote(
   return vote;
 }
 
-export function formatRemaining(seconds?: number): string {
-  if (seconds === undefined) return "abgeschlossen";
-  const clamped = Math.max(0, seconds);
-  const days = Math.floor(clamped / 86_400);
-  const hours = Math.floor((clamped % 86_400) / 3_600);
-  if (days > 0) return `${days} T. ${hours} Std.`;
-  const minutes = Math.floor((clamped % 3_600) / 60);
-  if (hours > 0) return `${hours} Std. ${minutes} Min.`;
-  return `${minutes} Min.`;
+/** One unit is enough to decide whether to act today. */
+export function remainingLabel(seconds?: number): string {
+  if (seconds === undefined) return "";
+  if (seconds <= 0) return "Frist abgelaufen";
+  if (seconds < 60) return "endet in Kürze";
+  const days = Math.floor(seconds / 86_400);
+  if (days > 0) return `noch ${days} ${days === 1 ? "Tag" : "Tage"}`;
+  const hours = Math.floor(seconds / 3_600);
+  return hours > 0
+    ? `noch ${hours} Std.`
+    : `noch ${Math.floor(seconds / 60)} Min.`;
 }
 
 export function statusLabel(status: ProposalStatus): string {

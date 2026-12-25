@@ -234,7 +234,17 @@ Die Auswahl liegt im zentralen Einstellungsmenü. Die Kartenleiste führt mit ei
 
 Farben und Flächen stammen aus gemeinsamen semantischen Darstellungstokens. Komponenten dürfen daher keine dunkle oder helle Grunddarstellung voraussetzen. Status, Auswahl, Warnung und Fehler müssen zusätzlich zu Farbe durch Text, Form, Umrandung oder Symbol verständlich bleiben.
 
-Die Gewebesprache darf Zusammengehörigkeit durch zurückhaltende Fadenlinien, Schichtungen und weiche Übergänge andeuten. Wiederholte Streifenmuster auf Seiten-, Menü- oder Inhaltsflächen sind nicht Teil dieser Sprache. Dekoration darf die Lesbarkeit, den Karteninhalt, den Fokus oder die Bedienziele nicht überlagern. Dekorative Bewegung ist nicht erforderlich und entfällt bei reduzierter Bewegung.
+Die Gewebesprache darf Zusammengehörigkeit durch zurückhaltende Fadenlinien, Schichtungen und weiche Übergänge andeuten. Hinter Text liegen weder Muster noch Texturen oder Verläufe; Seiten-, Menü- und Inhaltsflächen sind einfarbig. Dekoration darf die Lesbarkeit, den Karteninhalt, den Fokus oder die Bedienziele nicht überlagern. Dekorative Bewegung ist nicht erforderlich und entfällt bei reduzierter Bewegung.
+
+## Seiten außerhalb der Karte
+
+Für alle Unterseiten gelten dieselben Regeln wie im Fokuspanel, dazu:
+
+- alle Seitentitel haben dieselbe Größe und stehen ohne Dachzeile;
+- ein Weg zurück genügt: „Zur Karte“ steht immer da, „Zurück“ nur, wenn es zu einer anderen Seite als der Karte führt;
+- ein Datum erscheint als „11. Juli 2026“, mit Uhrzeit als „11. Juli 2026 um 13:11“, eine Frist als „noch 4 Tage“; Gesprächslisten dürfen jüngere Zeiten kürzer nennen;
+- Zählwerte erscheinen erst ab eins; kann ein Wert nicht geladen werden, gilt er als unbekannt und nicht als null;
+- der Normalfall bleibt unerwähnt, nur die Abweichung wird benannt, zum Beispiel „Ohne Kartenort“.
 
 ## Mobile-First und Zugänglichkeit
 

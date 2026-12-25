@@ -177,7 +177,7 @@ test("a list search survives opening a result and returning without WebGL", asyn
   );
 
   await page.goto("/commons");
-  const input = page.getByLabel("Knoten suchen");
+  const input = page.getByLabel("Eintrag suchen");
   await input.fill(term);
   await page.getByRole("button", { name: "Suchen", exact: true }).click();
   const result = page.getByRole("link", { name: node.title, exact: true });
@@ -270,14 +270,14 @@ test("browser Back restores the chosen list link without stealing newly moved fo
     )
       accidental.push(url.pathname);
   });
-  await page.getByLabel("Knoten suchen").fill(unsubmitted);
+  await page.getByLabel("Eintrag suchen").fill(unsubmitted);
   await link.locator("span").click();
   const panel = page.getByTestId("context-panel");
   await expect(panel).toContainText(items[1].title);
   await panel.getByRole("button", { name: "Schließen", exact: true }).click();
   await expect(page).not.toHaveURL(/focus=/);
   await page.goBack();
-  await expect(page.getByLabel("Knoten suchen")).toHaveValue("");
+  await expect(page.getByLabel("Eintrag suchen")).toHaveValue("");
   await expect(link).toBeFocused();
   expect(accidental).toEqual([]);
   await page.keyboard.press("Shift+Tab");
@@ -288,7 +288,7 @@ test("browser Back restores the chosen list link without stealing newly moved fo
   pause = new Promise<void>((resolve) => {
     resume = resolve;
   });
-  const search = page.getByLabel("Knoten suchen");
+  const search = page.getByLabel("Eintrag suchen");
   try {
     await page.goBack();
     await expect(page.getByText("Knoten werden geladen…")).toBeVisible();

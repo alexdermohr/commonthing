@@ -1,12 +1,21 @@
 <script lang="ts">
+  import { page } from "$app/state";
   import SiteMenu from "./SiteMenu.svelte";
-  import { backToPrevious, navigateSiteLink } from "$lib/stores/siteNavigation";
+  import {
+    backToPrevious,
+    hasOwnBackTarget,
+    navigateSiteLink,
+  } from "$lib/stores/siteNavigation";
 </script>
 
 <header class="site-navigation" aria-label="Seitennavigation">
-  <button type="button" onclick={() => void backToPrevious()} aria-label="Zurück"
-    >← Zurück</button
-  >
+  {#if hasOwnBackTarget(page.state)}
+    <button
+      type="button"
+      onclick={() => void backToPrevious()}
+      aria-label="Zurück">← Zurück</button
+    >
+  {/if}
   <a href="/map" onclick={(event) => navigateSiteLink(event, "/map")}
     >Zur Karte</a
   >
@@ -37,12 +46,13 @@
     align-items: center;
     justify-content: center;
     min-height: 44px;
-    padding: 0 0.6rem;
+    padding: 0 0.9rem;
     color: var(--text);
-    border: 1px solid var(--panel-border);
+    border: 1px solid var(--panel-border-strong);
     border-radius: 999px;
     font: inherit;
-    background: var(--panel);
+    font-weight: 600;
+    background: transparent;
     text-decoration: none;
     cursor: pointer;
   }

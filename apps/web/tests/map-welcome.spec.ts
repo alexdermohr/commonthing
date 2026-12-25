@@ -136,15 +136,16 @@ test("menu navigation returns to map camera, query and filter", async ({
   const menu = await openMenu(page);
   await menu.getByRole("link", { name: "Einstellungen", exact: true }).click();
   await expect(page).toHaveURL(/\/settings$/);
+  // Back would lead to the map as well, so only the named link is offered.
   await expect(
     page.getByRole("button", { name: "Zurück", exact: true }),
-  ).toBeVisible();
+  ).toHaveCount(0);
   const subMenu = await openMenu(page);
   await expect(
     subMenu.getByRole("link", { name: "Einstellungen", exact: true }),
   ).toHaveAttribute("aria-current", "page");
   await page.getByRole("button", { name: "Menü schließen" }).click();
-  await page.getByRole("button", { name: "Zurück", exact: true }).click();
+  await page.getByRole("link", { name: "Zur Karte", exact: true }).click();
   await expect(page).toHaveURL(/\/map$/);
   await page.waitForFunction(() => window.__TEST_MAP__ !== undefined);
   await expect.poll(() => camera(page)).toEqual(before);
@@ -174,7 +175,10 @@ test("secondary pages share menu and safe direct-entry return", async ({
   await expect(page).toHaveURL(/\/commons$/);
   await page.getByRole("button", { name: "Zurück", exact: true }).click();
   await expect(page).toHaveURL(/\/settings$/);
-  await page.getByRole("button", { name: "Zurück", exact: true }).click();
+  await expect(
+    page.getByRole("button", { name: "Zurück", exact: true }),
+  ).toHaveCount(0);
+  await page.getByRole("link", { name: "Zur Karte", exact: true }).click();
   await expect(page).toHaveURL(/\/map$/);
 });
 
@@ -309,7 +313,7 @@ test("menu Escape and a cancelled leave preserve a typed node draft", async ({
     .click();
   await expect(page).toHaveURL(/\/settings$/);
   expect(confirmations).toBe(2);
-  await page.getByRole("button", { name: "Zurück", exact: true }).click();
+  await page.getByRole("link", { name: "Zur Karte", exact: true }).click();
   await expect(page).toHaveURL(/\/map$/);
   await expect(panel).toBeHidden();
 });

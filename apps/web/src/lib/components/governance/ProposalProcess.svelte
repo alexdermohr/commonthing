@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { ProposalDetail } from "$lib/api/governance";
+  import { formatDateTime } from "$lib/utils/formatDate";
   import { deriveProposalProcess } from "./proposalProcess";
 
   interface Props {
@@ -17,10 +18,7 @@
   aria-labelledby="proposal-process-heading"
   data-testid="proposal-process"
 >
-  <div class="heading-row">
-    <p class="eyebrow">Verfahrensstand</p>
-    <h2 id="proposal-process-heading">Ablauf dieses Antrags</h2>
-  </div>
+  <h2 id="proposal-process-heading">Ablauf dieses Antrags</h2>
 
   <p class="summary">{process.summary}</p>
 
@@ -28,12 +26,12 @@
     <p class="deadline">
       <span>{process.deadlineLabel}</span>
       <time datetime={process.deadlineAt}>
-        {new Date(process.deadlineAt).toLocaleString("de-DE")}
+        {formatDateTime(process.deadlineAt)}
       </time>
     </p>
   {/if}
 
-  <ol class="steps" aria-label="Ablauf des Weberantrags">
+  <ol class="steps" aria-label="Schritte dieses Antrags">
     {#each process.steps as step, index}
       <li
         class:complete={step.state === "complete"}
@@ -50,124 +48,99 @@
     {/each}
   </ol>
 
-  <dl class="facts">
-    <div data-testid="proposal-process-vetoes">
-      <dt>Begründete Vetos</dt>
-      <dd>{process.vetoCount}</dd>
-    </div>
-    <div data-testid="proposal-process-messages">
-      <dt>Gesprächsbeiträge</dt>
-      <dd>{process.messageCount}</dd>
-    </div>
-    {#if process.showVotes}
-      <div data-testid="proposal-process-votes">
-        <dt>Abgegebene Stimmen</dt>
-        <dd>{process.voteCount}</dd>
-      </div>
-    {/if}
-  </dl>
+  <!-- Zero is left out: what has not happened needs no counter. -->
+  <p class="facts">
+    {#if process.vetoCount}<span data-testid="proposal-process-vetoes"
+        >{process.vetoCount}
+        {process.vetoCount === 1 ? "Veto" : "Vetos"}</span
+      >{/if}
+    {#if process.messageCount}<span data-testid="proposal-process-messages"
+        >{process.messageCount}
+        {process.messageCount === 1 ? "Beitrag" : "Beiträge"}</span
+      >{/if}
+    {#if process.showVotes}<span data-testid="proposal-process-votes"
+        >{process.voteCount
+          ? `${process.voteCount} ${process.voteCount === 1 ? "Stimme" : "Stimmen"}`
+          : "Noch keine Stimme"}</span
+      >{/if}
+  </p>
 </section>
 
 <style>
   .process-card {
-    border: 1px solid var(--panel-border);
-    border-radius: 18px;
-    background: var(--panel);
-    padding: 22px;
-    margin-top: 16px;
-  }
-  .heading-row {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 4px;
-  }
-  .eyebrow {
-    margin: 0 0 4px;
-    text-transform: uppercase;
-    letter-spacing: 0.09em;
-    font-size: 0.72rem;
-    font-weight: 750;
-    color: var(--accent);
+    border-top: 1px solid var(--panel-border);
+    padding: 24px 0;
   }
   h2 {
     margin: 0;
+    font-size: 1.2rem;
   }
   .summary {
     max-width: 68ch;
-    margin: 18px 0 0;
-    color: var(--muted);
+    margin: 0.6rem 0 0;
     line-height: 1.55;
   }
   .deadline {
     display: flex;
     flex-wrap: wrap;
-    gap: 5px 10px;
-    margin: 14px 0 0;
-    font-size: 0.9rem;
+    gap: 0.2rem 0.6rem;
+    margin: 0.8rem 0 0;
   }
-  .deadline span {
+  .deadline span,
+  .facts {
     color: var(--muted);
   }
   .deadline time {
-    font-weight: 720;
+    font-weight: 650;
   }
   .steps {
     display: grid;
     grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
-    gap: 10px;
+    gap: 0.5rem 1rem;
     padding: 0;
-    margin: 22px 0 0;
+    margin: 1.25rem 0 0;
     list-style: none;
   }
   .steps li {
     display: flex;
     align-items: center;
-    gap: 9px;
+    gap: 0.6rem;
     min-width: 0;
-    border-radius: 12px;
-    background: var(--panel-solid);
-    padding: 11px;
     color: var(--muted);
-    font-size: 0.84rem;
-    font-weight: 700;
+    font-size: 0.92rem;
   }
   .steps li.complete {
     color: var(--accent);
   }
   .steps li.current {
-    background: var(--accent-soft);
     color: var(--text);
-    box-shadow: inset 0 0 0 1px var(--accent);
+    font-weight: 700;
   }
   .marker {
     display: grid;
     flex: 0 0 28px;
     width: 28px;
     height: 28px;
+    box-sizing: border-box;
     place-items: center;
     border: 1px solid currentColor;
     border-radius: 50%;
     font-size: 0.78rem;
   }
+  .current .marker {
+    border-color: transparent;
+    background: var(--accent);
+    color: var(--bg);
+  }
   .facts {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-    gap: 8px;
-    margin: 18px 0 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 1.1rem;
+    margin: 1.1rem 0 0;
+    font-size: 0.92rem;
   }
-  .facts div {
-    border-radius: 12px;
-    background: var(--panel-solid);
-    padding: 10px;
-  }
-  dt {
-    color: var(--muted);
-    font-size: 0.76rem;
-  }
-  dd {
-    margin: 3px 0 0;
-    font-weight: 760;
+  .facts:empty {
+    display: none;
   }
   @media (max-width: 620px) {
     .steps {

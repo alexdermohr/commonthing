@@ -624,15 +624,7 @@
   class="my-garnrolle"
   data-testid="my-garnrolle-section"
 >
-  <div class="section-head">
-    <div>
-      <p class="eyebrow">Meine Garnrolle</p>
-      <h2>Deine Garnrolle im Gewebe.</h2>
-    </div>
-    <span class="state-pill" data-state={visibility.state}
-      >{visibility.label}</span
-    >
-  </div>
+  <h2>Meine Garnrolle</h2>
 
   {#if !$authStore.authenticated}
     <div class="empty-card" data-testid="my-garnrolle-anonymous">
@@ -680,21 +672,27 @@
             bind:value={displayName}
             placeholder="Meine Garnrolle"
             aria-invalid={displayNameTooLong}
-            aria-describedby="garnrolle-display-name-length"
+            aria-describedby={displayNameCodePointCount /
+              DISPLAY_NAME_MAX_CODE_POINTS >
+            0.8
+              ? "garnrolle-display-name-length"
+              : undefined}
             required
           />
-          <small
-            id="garnrolle-display-name-length"
-            class={displayNameTooLong
-              ? "field-intro form-message error"
-              : "field-intro"}
-            role={displayNameTooLong ? "alert" : undefined}
-          >
-            Anzeigename: {displayNameCodePointCount}/{DISPLAY_NAME_MAX_CODE_POINTS}
-            Unicode-Zeichen{displayNameTooLong
-              ? " – bitte vor dem Speichern kürzen"
-              : ""}.
-          </small>
+          {#if displayNameCodePointCount / DISPLAY_NAME_MAX_CODE_POINTS > 0.8}
+            <small
+              id="garnrolle-display-name-length"
+              class={displayNameTooLong
+                ? "field-intro form-message error"
+                : "field-intro"}
+              role={displayNameTooLong ? "alert" : undefined}
+            >
+              Anzeigename: {displayNameCodePointCount}/{DISPLAY_NAME_MAX_CODE_POINTS}
+              Unicode-Zeichen{displayNameTooLong
+                ? " – bitte vor dem Speichern kürzen"
+                : ""}.
+            </small>
+          {/if}
         </label>
         <label>
           Kurzbeschreibung
@@ -702,20 +700,25 @@
             bind:value={summary}
             rows="3"
             aria-invalid={summaryTooLong}
-            aria-describedby="garnrolle-summary-length"
+            aria-describedby={summaryCodePointCount / SUMMARY_MAX_CODE_POINTS >
+            0.8
+              ? "garnrolle-summary-length"
+              : undefined}
             placeholder="Was bringst du ins Gewebe ein?"></textarea>
-          <small
-            id="garnrolle-summary-length"
-            class={summaryTooLong
-              ? "field-intro form-message error"
-              : "field-intro"}
-            role={summaryTooLong ? "alert" : undefined}
-          >
-            Kurzbeschreibung: {summaryCodePointCount}/{SUMMARY_MAX_CODE_POINTS}
-            Unicode-Zeichen{summaryTooLong
-              ? " – bitte vor dem Speichern kürzen"
-              : ""}.
-          </small>
+          {#if summaryCodePointCount / SUMMARY_MAX_CODE_POINTS > 0.8}
+            <small
+              id="garnrolle-summary-length"
+              class={summaryTooLong
+                ? "field-intro form-message error"
+                : "field-intro"}
+              role={summaryTooLong ? "alert" : undefined}
+            >
+              Kurzbeschreibung: {summaryCodePointCount}/{SUMMARY_MAX_CODE_POINTS}
+              Unicode-Zeichen{summaryTooLong
+                ? " – bitte vor dem Speichern kürzen"
+                : ""}.
+            </small>
+          {/if}
         </label>
         <label>
           Fähigkeiten
@@ -974,59 +977,18 @@
     gap: 1rem;
   }
 
-  .section-head {
-    display: flex;
-    justify-content: space-between;
-    gap: 1rem;
-    align-items: flex-start;
-  }
-
-  .section-head h2 {
-    margin: 0.2rem 0 0;
-  }
-
-  .eyebrow {
+  h2 {
     margin: 0;
-    color: var(--muted, #9aa4b2);
-    font-size: 0.78rem;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-  }
-
-  .state-pill {
-    border: 1px solid var(--panel-border, rgba(255, 255, 255, 0.12));
-    border-radius: 999px;
-    color: var(--text, #e9eef5);
-    font-size: 0.8rem;
-    padding: 0.35rem 0.7rem;
-    white-space: nowrap;
-  }
-
-  .state-pill[data-state="exact"] {
-    background: rgba(84, 225, 166, 0.14);
-  }
-
-  .state-pill[data-state="radius"] {
-    background: rgba(106, 166, 255, 0.16);
-  }
-
-  .state-pill[data-state="private"] {
-    background: rgba(255, 255, 255, 0.05);
-  }
-
-  .state-pill[data-state="unknown"] {
-    background: rgba(255, 210, 138, 0.1);
+    font-size: 1.3rem;
   }
 
   .status-card,
   .empty-card,
   .location-card {
-    border: 1px solid var(--panel-border, rgba(255, 255, 255, 0.08));
-    border-radius: 12px;
+    align-items: center;
     display: flex;
     gap: 1rem;
     justify-content: space-between;
-    padding: 1rem;
   }
 
   .status-card p,
@@ -1034,12 +996,8 @@
     margin: 0.35rem 0 0;
   }
 
-  .location-card {
-    align-items: center;
-  }
-
   .location-card small {
-    color: var(--muted, #9aa4b2);
+    color: var(--muted);
     display: block;
     font-weight: 400;
     margin-top: 0.25rem;
@@ -1047,12 +1005,13 @@
   }
 
   .warn {
-    color: #ffd28a;
+    color: var(--text);
+    font-weight: 600;
   }
 
   .muted,
   .field-intro {
-    color: var(--muted, #9aa4b2);
+    color: var(--muted);
     font-size: 0.92rem;
   }
 
@@ -1061,7 +1020,7 @@
   }
 
   .optional {
-    color: var(--muted, #9aa4b2);
+    color: var(--muted);
     font-size: 0.82rem;
     font-weight: 400;
   }
@@ -1072,17 +1031,19 @@
   }
 
   fieldset {
-    border: 1px solid var(--panel-border, rgba(255, 255, 255, 0.08));
-    border-radius: 12px;
+    border: 0;
+    border-top: 1px solid var(--panel-border);
     display: grid;
     gap: 0.9rem;
     margin: 0;
-    padding: 1rem;
+    padding: 1rem 0 0.5rem;
   }
 
   legend {
+    float: left;
+    font-size: 1.05rem;
     font-weight: 700;
-    padding: 0 0.35rem;
+    padding: 0;
   }
 
   label {
@@ -1093,11 +1054,12 @@
 
   input,
   textarea {
-    background: var(--bg, #0f1115);
-    border: 1px solid var(--panel-border, rgba(255, 255, 255, 0.12));
-    border-radius: 8px;
-    color: var(--text, #e9eef5);
+    background: var(--panel-solid);
+    border: 1px solid var(--panel-border-strong);
+    border-radius: 12px;
+    color: var(--text);
     font: inherit;
+    font-weight: 400;
     padding: 0.7rem;
   }
 
@@ -1108,7 +1070,7 @@
 
   .radio-card {
     align-items: flex-start;
-    border: 1px solid var(--panel-border, rgba(255, 255, 255, 0.08));
+    border: 1px solid var(--panel-border);
     border-radius: 10px;
     display: grid;
     gap: 0.7rem;
@@ -1117,7 +1079,7 @@
   }
 
   .radio-card small {
-    color: var(--muted, #9aa4b2);
+    color: var(--muted);
     display: block;
     font-weight: 400;
     margin-top: 0.25rem;
@@ -1130,18 +1092,17 @@
   }
 
   .form-message.error {
-    background: rgba(255, 107, 107, 0.12);
-    border: 1px solid #ff6b6b;
+    background: color-mix(in srgb, var(--danger) 10%, transparent);
+    border: 1px solid color-mix(in srgb, var(--danger) 55%, transparent);
   }
 
   .form-message.success {
-    background: rgba(84, 225, 166, 0.12);
-    border: 1px solid rgba(84, 225, 166, 0.7);
+    background: var(--accent-soft);
+    border: 1px solid color-mix(in srgb, var(--accent) 55%, transparent);
   }
 
   .form-message.hint {
-    background: rgba(255, 210, 138, 0.08);
-    border: 1px solid rgba(255, 210, 138, 0.55);
+    border: 1px solid var(--panel-border-strong);
   }
 
   .actions {
@@ -1150,44 +1111,18 @@
     gap: 0.75rem;
   }
 
-  .btn {
-    align-items: center;
-    background: var(--panel-border, rgba(255, 255, 255, 0.08));
-    border: 1px solid var(--panel-border, rgba(255, 255, 255, 0.12));
-    border-radius: 8px;
-    color: var(--text, #e9eef5);
-    cursor: pointer;
-    display: inline-flex;
-    font-weight: 700;
-    justify-content: center;
-    min-height: 42px;
-    padding: 0 0.9rem;
-    text-decoration: none;
-  }
-
-  .btn-primary {
-    background: var(--accent, #6aa6ff);
-    color: var(--bg);
-  }
-
   .btn:focus-visible,
   input:focus-visible,
   textarea:focus-visible {
-    outline: 3px solid var(--accent, #6aa6ff);
+    outline: 3px solid var(--accent);
     outline-offset: 2px;
   }
 
   .radio-card:focus-within {
-    border-color: var(--accent, #6aa6ff);
-  }
-
-  .btn:disabled {
-    cursor: not-allowed;
-    opacity: 0.55;
+    border-color: var(--accent);
   }
 
   @media (max-width: 640px) {
-    .section-head,
     .status-card,
     .empty-card,
     .location-card {

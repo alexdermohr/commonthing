@@ -29,7 +29,7 @@
     type TitleChange,
   } from "$lib/api/nodeConversation";
   import {
-    formatRemaining,
+    remainingLabel,
     getProposal,
     listProposals,
     proposalStatusLabel,
@@ -804,7 +804,7 @@
           <span
             ><strong>{proposalStatusLabel(proposal)}</strong>
             {#if proposal.remaining_seconds !== undefined}
-              Noch {formatRemaining(proposal.remaining_seconds)}
+              {remainingLabel(proposal.remaining_seconds)}
             {/if}</span
           >
         {/if}
@@ -857,7 +857,7 @@
               <span
                 >{proposalStatusLabel(
                   item,
-                )}{#if item.remaining_seconds !== undefined}, noch {formatRemaining(
+                )}{#if item.remaining_seconds !== undefined}, {remainingLabel(
                     item.remaining_seconds,
                   )}{/if}</span
               >

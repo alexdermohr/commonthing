@@ -269,7 +269,7 @@ test("real PostgreSQL browsers: personal invitations are private, actionable and
     ).toHaveLength(1);
 
     await activate(
-      aInbox.getByRole("button", { name: "Aktualisieren" }),
+      aPage.getByRole("button", { name: "Aktualisieren" }),
       webkitTouch,
     );
     const declined = aAfter.items.find(

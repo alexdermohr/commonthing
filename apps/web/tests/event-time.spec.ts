@@ -139,7 +139,7 @@ test("the public list names past and upcoming event times", async ({
   const next = page.locator("#commons-node-next-event");
   await expect(past).toContainText("Vorbei · ");
   await expect(past).toHaveAccessibleDescription(/^Vorbei · /);
-  await expect(next).toContainText("12.03.2027");
+  await expect(next).toContainText("12. März 2027");
   await expect(next).not.toContainText(/Vorbei|Heute|Läuft/);
   await expect(page.locator("#commons-node-no-time .when")).toHaveCount(0);
 });

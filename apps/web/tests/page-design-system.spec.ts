@@ -20,7 +20,7 @@ test("login uses the shared page, form and state contracts without changing the 
   await expect(loginPage).toHaveClass(/wg-page/);
   await expect(loginPage.locator(".wg-card")).toHaveCount(1);
   await expect(loginPage.locator("[style]")).toHaveCount(0);
-  await expect(loginPage).toHaveCSS("background-image", /radial-gradient/);
+  await expect(loginPage).toHaveCSS("background-image", "none");
   const loginBox = await loginPage.boundingBox();
   expect(loginBox?.height).toBeGreaterThanOrEqual(
     await page.evaluate(() => window.innerHeight),
@@ -75,14 +75,8 @@ test("application overview uses the same surfaces, controls and empty-state cont
   await page.goto("/antraege#antrag-stellen");
 
   const applicationsPage = page.getByTestId("applications-page");
-  await expect(applicationsPage).toHaveClass(/wg-page--paper/);
-  await expect
-    .poll(() =>
-      applicationsPage.evaluate((element) =>
-        getComputedStyle(element).getPropertyValue("--wg-surface").trim(),
-      ),
-    )
-    .toContain("color-mix");
+  await expect(applicationsPage).toHaveClass(/wg-page/);
+  await expect(applicationsPage).toHaveCSS("background-image", "none");
   await expect(
     page.getByRole("heading", { name: "Anträge", exact: true }),
   ).toBeVisible();

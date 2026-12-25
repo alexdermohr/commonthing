@@ -6,17 +6,18 @@
   import { conversationHref } from "$lib/api/conversations";
   import {
     GovernanceApiError,
-    formatRemaining,
     getProposal,
     requestProposalRepeal,
     proposalStatusLabel,
     proposalTitle,
+    remainingLabel,
     submitVeto,
     submitVote,
     withdrawProposal,
     type ProposalDetail,
     type VoteChoice,
   } from "$lib/api/governance";
+  import { formatDate, formatDateTime } from "$lib/utils/formatDate";
 
   interface Props {
     proposalId: string;
@@ -211,27 +212,20 @@
           >{proposalStatusLabel(proposal)}</span
         >
         {#if proposal.remaining_seconds !== undefined}<strong
-            >Noch {formatRemaining(proposal.remaining_seconds)}</strong
+            >{remainingLabel(proposal.remaining_seconds)}</strong
           >{/if}
       </div>
-      <p class="eyebrow">
-        {proposal.kind === "sachantrag" ? "Sachantrag" : "Weberantrag"}
-      </p>
       <h1>{proposalTitle(proposal)}</h1>
       {#if proposal.summary}<p class="summary">{proposal.summary}</p>{/if}
       <dl>
         <div>
-          <dt>Gestellt</dt>
-          <dd>{new Date(proposal.created_at).toLocaleString("de-DE")}</dd>
-        </div>
-        <div>
-          <dt>Verfahrensart</dt>
+          <dt>Art</dt>
           <dd>
             {proposal.kind === "sachantrag"
               ? proposal.repeals_proposal_id
                 ? "Aufhebung eines Beschlusses"
-                : "Gemeinschaftlicher Beschluss"
-              : "Aufnahme als Weber"}
+                : "Sachantrag"
+              : "Weberantrag"}
           </dd>
         </div>
         <div>
@@ -239,18 +233,22 @@
           <dd>{proposal.applicant_title}</dd>
         </div>
         <div>
-          <dt>Webgemeindezentrum</dt>
+          <dt>Gestellt am</dt>
+          <dd>{formatDate(proposal.created_at)}</dd>
+        </div>
+        <div>
+          <dt>Zentrum</dt>
           <dd>
             <a
               href={`/map?focus=${encodeURIComponent(
                 `webgemeindezentrum:${proposal.webgemeindezentrum_id}`,
-              )}`}>Zentrum auf der Karte öffnen</a
+              )}`}>Auf der Karte öffnen</a
             >
           </dd>
         </div>
         {#if proposal.kind === "sachantrag" && proposal.target_node_title}
           <div>
-            <dt>Knotenbezug</dt>
+            <dt>Knoten</dt>
             <dd>
               {#if proposal.target_node_id}
                 <a
@@ -271,7 +269,7 @@
 
     {#if proposal.repeals_proposal_id || proposal.pending_repeal_proposal_id || proposal.repealed_by_proposal_id}
       <section
-        class="card lifecycle-card"
+        class="card"
         aria-labelledby="proposal-lifecycle-heading"
         data-testid="proposal-lifecycle"
       >
@@ -290,7 +288,7 @@
           <p>
             Dieser Beschluss wurde
             {#if proposal.repealed_at}
-              am {new Date(proposal.repealed_at).toLocaleString("de-DE")}
+              am {formatDate(proposal.repealed_at)}
             {/if}
             durch einen späteren gemeinschaftlichen Beschluss aufgehoben.
             <a
@@ -368,7 +366,7 @@
               <div class="entry-meta">
                 <strong>{item.weber_title}</strong><time
                   datetime={item.created_at}
-                  >{new Date(item.created_at).toLocaleString("de-DE")}</time
+                  >{formatDateTime(item.created_at)}</time
                 >
               </div>
               <p>{item.reason}</p>
@@ -508,6 +506,7 @@
 
     <div class="card">
       <ConversationPreview
+        headingLevel={2}
         conversationId={proposal.conversation_id}
         readOnly={!isOpen}
         heading="Gespräch zum Antrag"
@@ -518,12 +517,6 @@
 </main>
 
 <style>
-  :global(body) {
-    margin: 0;
-    background: var(--bg);
-    color: var(--text);
-    font-family: system-ui, sans-serif;
-  }
   .page-shell {
     width: min(820px, calc(100% - 32px));
     margin: 0 auto;
@@ -535,11 +528,10 @@
     font-weight: 700;
   }
   .proposal-header {
-    padding: 44px 0 28px;
+    padding: 28px 0 28px;
   }
   .topline,
   .entry-meta,
-  dl,
   .vote-buttons {
     display: flex;
     gap: 12px;
@@ -559,61 +551,53 @@
     background: var(--accent-soft);
     color: var(--text);
   }
-  .eyebrow {
-    margin: 28px 0 5px;
-    text-transform: uppercase;
-    letter-spacing: 0.09em;
-    font-size: 0.76rem;
-    font-weight: 750;
-    color: var(--accent);
-  }
   h1 {
-    margin: 0;
-    font-size: clamp(2.2rem, 8vw, 4.2rem);
-    line-height: 1;
+    margin: 18px 0 0;
   }
   h2 {
     margin: 0 0 12px;
+    font-size: 1.2rem;
   }
   .summary {
     max-width: 65ch;
-    font-size: 1.1rem;
     line-height: 1.6;
   }
   dl {
-    flex-wrap: wrap;
+    display: grid;
+    gap: 0.5rem;
     margin: 24px 0 0;
   }
   dl div {
-    min-width: 150px;
+    display: grid;
+    grid-template-columns: 9.5rem minmax(0, 1fr);
+    gap: 0.75rem;
   }
   dt {
     color: var(--muted);
-    font-size: 0.8rem;
   }
   dd {
-    margin: 3px 0 0;
-    font-weight: 700;
+    margin: 0;
+    overflow-wrap: anywhere;
   }
   dd a {
     color: var(--accent);
   }
-  .card,
-  .error {
-    border: 1px solid var(--panel-border);
-    border-radius: 18px;
-    background: var(--panel);
-    padding: 22px;
-    margin-top: 16px;
+  .card {
+    border-top: 1px solid var(--panel-border);
+    padding: 24px 0;
   }
+  /* Only what asks for a decision stands on its own surface. */
   .action-card {
-    background: var(--accent-soft);
+    border: 1px solid var(--panel-border);
+    border-radius: var(--radius);
+    background: var(--panel-solid);
+    padding: 20px;
+    margin-bottom: 24px;
   }
-  .lifecycle-card {
-    border-inline-start: 4px solid var(--accent);
-  }
-  .lifecycle-card p {
-    line-height: 1.55;
+  .error {
+    border-radius: var(--radius);
+    padding: 1rem;
+    margin-bottom: 1rem;
   }
   .entries {
     display: grid;
@@ -663,6 +647,8 @@
     background: var(--panel-solid);
   }
   button {
+    min-height: 44px;
+    color: inherit;
     border: 1px solid var(--panel-border-strong);
     border-radius: 999px;
     padding: 10px 16px;
@@ -682,7 +668,7 @@
   .primary {
     border: 0;
     background: var(--accent);
-    color: #fff;
+    color: var(--bg);
   }
   .action-card {
     display: grid;
@@ -731,7 +717,6 @@
     background: color-mix(in srgb, var(--danger) 10%, var(--panel-solid));
   }
   @media (max-width: 560px) {
-    .topline,
     .entry-meta {
       align-items: flex-start;
       flex-direction: column;

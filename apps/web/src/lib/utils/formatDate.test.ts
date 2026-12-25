@@ -1,32 +1,28 @@
 import { describe, it, expect } from "vitest";
-import { formatDate } from "./formatDate";
+import { formatDate, formatDateTime } from "./formatDate";
 
 describe("formatDate", () => {
-  it("returns the fallback for nullish input", () => {
-    expect(formatDate(undefined)).toBe("Unbekannt");
-    expect(formatDate(null)).toBe("Unbekannt");
-    expect(formatDate("")).toBe("Unbekannt");
+  it("returns the fallback for nullish or malformed input", () => {
+    for (const value of [undefined, null, "", "not-a-date"]) {
+      expect(formatDate(value)).toBe("Unbekannt");
+      expect(formatDateTime(value)).toBe("Unbekannt");
+    }
   });
 
-  it("formats a valid ISO date in de-DE / UTC", () => {
-    expect(formatDate("2026-05-26T00:00:00Z")).toBe("26.05.2026");
+  it("writes a moment as its local day", () => {
+    const lateEvening = new Date(2026, 4, 26, 23, 30).toISOString();
+    const earlyMorning = new Date(2026, 4, 27, 0, 30).toISOString();
+    expect(formatDate(lateEvening)).toBe("26. Mai 2026");
+    expect(formatDate(earlyMorning)).toBe("27. Mai 2026");
   });
 
-  it("formats a date without time component", () => {
-    expect(formatDate("2026-01-02")).toBe("02.01.2026");
+  it("never shifts a bare calendar date", () => {
+    expect(formatDate("2026-01-02")).toBe("2. Januar 2026");
   });
 
-  it("returns the fallback for malformed input", () => {
-    expect(formatDate("not-a-date")).toBe("Unbekannt");
-  });
-
-  it("uses a caller-supplied formatter when provided", () => {
-    const formatter = new Intl.DateTimeFormat("en-US", {
-      timeZone: "UTC",
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-    });
-    expect(formatDate("2026-05-26T00:00:00Z", formatter)).toBe("May 26, 2026");
+  it("writes a moment without seconds", () => {
+    expect(formatDateTime(new Date(2026, 4, 26, 9, 5, 42).toISOString())).toBe(
+      "26. Mai 2026 um 09:05",
+    );
   });
 });

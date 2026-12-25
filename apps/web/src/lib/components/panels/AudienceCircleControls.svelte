@@ -213,7 +213,7 @@
     data-testid="audience-circle-controls"
     aria-label="Hausgemeinschaft"
   >
-    {#if !embedded}<h4>Hausgemeinschaft</h4>{/if}
+    {#if !embedded}<h4 aria-level="3">Hausgemeinschaft</h4>{/if}
     <p class="hint">
       Freiwillige Mitgliedschaft. Gleiche Kartenposition bedeutet noch keinen
       Beitritt.

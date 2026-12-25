@@ -7,12 +7,13 @@
   import {
     GovernanceApiError,
     createWeberProposal,
-    formatRemaining,
     listProposals,
     proposalTitle,
+    remainingLabel,
     proposalStatusLabel,
     type Proposal,
   } from "$lib/api/governance";
+  import { formatDate } from "$lib/utils/formatDate";
 
   let proposals: Proposal[] = $state([]);
   let loading = $state(true);
@@ -38,6 +39,22 @@
     return typeof count === "number" && Number.isSafeInteger(count) && count > 0
       ? count
       : 0;
+  }
+
+  /** Only what has happened: nothing yet is not worth a zero. */
+  function activity(proposal: Proposal): string[] {
+    const messages = proposalMessageCount(proposal);
+    return [
+      proposal.veto_count > 0
+        ? `${proposal.veto_count} ${proposal.veto_count === 1 ? "Veto" : "Vetos"}`
+        : "",
+      proposal.yes_votes + proposal.no_votes > 0
+        ? `${proposal.yes_votes} Ja, ${proposal.no_votes} Nein`
+        : "",
+      messages > 0
+        ? `${messages} ${messages === 1 ? "Beitrag" : "Beiträge"}`
+        : "",
+    ].filter(Boolean);
   }
 
   function describeError(cause: unknown): string {
@@ -215,15 +232,14 @@
   {#if ProposalDetail && detailProposalId}
     <ProposalDetail proposalId={detailProposalId} />
   {:else}
-    <main class="wg-page wg-page--paper">
+    <main class="wg-page">
       <p class="wg-state wg-state--muted" role="status">Antrag wird geladen…</p>
     </main>
   {/if}
 {:else}
-  <main class="wg-page wg-page--paper" data-testid="applications-page">
+  <main class="wg-page" data-testid="applications-page">
     <div class="wg-page__shell">
       <header class="wg-page__header">
-        <p class="wg-eyebrow">Gemeinsame Entscheidungen</p>
         <h1 class="wg-title">Anträge</h1>
         <details class="rules">
           <summary>So wird entschieden</summary>
@@ -245,7 +261,6 @@
           bind:this={applicationSection}
         >
           <div class="wg-stack">
-            <p class="wg-eyebrow">Dein Status: Gast</p>
             <h2 id="weberstatus-heading">Weberstatus beantragen</h2>
             <p>
               Als Gast besitzt du bereits deine Garnrolle und kannst sie
@@ -310,38 +325,36 @@
               disabled={loading}>Aktualisieren</button
             >
           </div>
-            <nav
-              class="proposal-filters"
-              aria-label="Governance-Ereignisse filtern"
+          <nav
+            class="proposal-filters"
+            aria-label="Governance-Ereignisse filtern"
+          >
+            <a
+              class:active={!statusFilter && !eventFilter}
+              aria-current={!statusFilter && !eventFilter ? "true" : undefined}
+              href="/antraege">Alle</a
             >
-              <a
-                class:active={!statusFilter && !eventFilter}
-                aria-current={!statusFilter && !eventFilter
-                  ? "true"
-                  : undefined}
-                href="/antraege">Alle</a
-              >
-              <a
-                class:active={statusFilter === "consent"}
-                aria-current={statusFilter === "consent" ? "true" : undefined}
-                href="/antraege?status=consent">Offen</a
-              >
-              <a
-                class:active={eventFilter === "veto"}
-                aria-current={eventFilter === "veto" ? "true" : undefined}
-                href="/antraege?ereignis=veto">Vetos</a
-              >
-              <a
-                class:active={eventFilter === "gespraech"}
-                aria-current={eventFilter === "gespraech" ? "true" : undefined}
-                href="/antraege?ereignis=gespraech">Gespräche</a
-              >
-              <a
-                class:active={statusFilter === "voting"}
-                aria-current={statusFilter === "voting" ? "true" : undefined}
-                href="/antraege?status=voting">Abstimmungen</a
-              >
-            </nav>
+            <a
+              class:active={statusFilter === "consent"}
+              aria-current={statusFilter === "consent" ? "true" : undefined}
+              href="/antraege?status=consent">Offen</a
+            >
+            <a
+              class:active={eventFilter === "veto"}
+              aria-current={eventFilter === "veto" ? "true" : undefined}
+              href="/antraege?ereignis=veto">Vetos</a
+            >
+            <a
+              class:active={eventFilter === "gespraech"}
+              aria-current={eventFilter === "gespraech" ? "true" : undefined}
+              href="/antraege?ereignis=gespraech">Gespräche</a
+            >
+            <a
+              class:active={statusFilter === "voting"}
+              aria-current={statusFilter === "voting" ? "true" : undefined}
+              href="/antraege?status=voting">Abstimmungen</a
+            >
+          </nav>
         </div>
 
         {#if loading}
@@ -361,65 +374,51 @@
           {:else}
             <div class="proposal-list">
               {#each visibleProposals as proposal}
-                <article class="wg-card proposal-card">
+                <article class="proposal-card">
                   <div class="wg-inline-spread proposal-topline">
                     <span
                       class:open={proposal.status === "consent" ||
                         proposal.status === "voting"}
                       >{proposalStatusLabel(proposal)}</span
                     >
-                    <time datetime={proposal.created_at}
-                      >{new Date(proposal.created_at).toLocaleDateString(
-                        "de-DE",
-                      )}</time
-                    >
+                    {#if proposal.remaining_seconds !== undefined}
+                      <strong
+                        >{remainingLabel(proposal.remaining_seconds)}</strong
+                      >
+                    {/if}
                   </div>
-                  <p class="proposal-kind">
-                    {proposal.kind === "sachantrag"
-                      ? "Sachantrag"
-                      : "Weberantrag"}
-                  </p>
                   <h3>
                     <a href={`/antraege?id=${encodeURIComponent(proposal.id)}`}>
                       {proposalTitle(proposal)}
                     </a>
                   </h3>
                   {#if proposal.summary}<p>{proposal.summary}</p>{/if}
-                  {#if proposal.kind === "sachantrag" && proposal.target_node_title}
-                    <p class="node-reference">
-                      <strong>Knoten:</strong>
-                      {#if proposal.target_node_id}
-                        <a
-                          href={`/map?focus=${encodeURIComponent(
-                            `node:${proposal.target_node_id}`,
-                          )}`}>{proposal.target_node_title}</a
-                        >
-                      {:else}
-                        {proposal.target_node_title} (entfernt)
-                      {/if}
-                    </p>
-                  {/if}
-                  <div class="facts">
+                  <p class="facts">
                     <span
-                      >{proposal.veto_count} Veto{proposal.veto_count === 1
-                        ? ""
-                        : "s"}</span
+                      >{proposal.kind === "sachantrag"
+                        ? "Sachantrag"
+                        : "Weberantrag"} vom
+                      <time datetime={proposal.created_at}
+                        >{formatDate(proposal.created_at)}</time
+                      ></span
                     >
-                    <span
-                      >{proposalMessageCount(proposal)}
-                      {proposalMessageCount(proposal) === 1
-                        ? "Beitrag"
-                        : "Beiträge"}</span
-                    >
-                    <span
-                      >{proposal.yes_votes} Ja · {proposal.no_votes} Nein</span
-                    >
-                    {#if proposal.remaining_seconds !== undefined}<span
-                        >Noch {formatRemaining(
-                          proposal.remaining_seconds,
-                        )}</span
-                      >{/if}
-                  </div>
+                    {#if proposal.kind === "sachantrag" && proposal.target_node_title}
+                      <span
+                        >Zu
+                        {#if proposal.target_node_id}
+                          <a
+                            href={`/map?focus=${encodeURIComponent(
+                              `node:${proposal.target_node_id}`,
+                            )}`}>{proposal.target_node_title}</a
+                          >
+                        {:else}
+                          {proposal.target_node_title} (entfernt)
+                        {/if}</span
+                      >
+                    {/if}
+                    {#each activity(proposal) as fact (fact)}<span>{fact}</span
+                      >{/each}
+                  </p>
                 </article>
               {/each}
             </div>
@@ -447,10 +446,6 @@
 
   .guest-card {
     margin-bottom: 36px;
-  }
-
-  .guest-card .wg-eyebrow {
-    margin-top: 0;
   }
 
   .page-error {
@@ -489,86 +484,64 @@
   .proposal-filters a.active {
     border-color: var(--wg-action);
     background: var(--wg-action-soft);
-    color: var(--wg-action);
+    color: var(--text);
   }
 
+  /* Hairlines separate the proposals; boxes inside a list only add noise. */
   .proposal-list {
-    display: grid;
-    gap: 12px;
+    border-bottom: 1px solid var(--wg-border);
   }
 
   .proposal-card {
     display: grid;
-    gap: 12px;
-    padding: 20px;
-    transition:
-      transform 120ms ease,
-      border-color 120ms ease;
+    gap: 0.6rem;
+    padding: 1.35rem 0;
+    border-top: 1px solid var(--wg-border);
   }
 
-  .proposal-card:hover {
-    transform: translateY(-2px);
-    border-color: var(--wg-border-strong);
-  }
-
-  .proposal-card a {
-    color: inherit;
+  .proposal-card h3 {
+    font-size: 1.2rem;
+    line-height: 1.35;
+    overflow-wrap: anywhere;
   }
 
   .proposal-card h3 a {
+    color: inherit;
     text-decoration: none;
   }
 
-  .proposal-kind {
-    color: var(--wg-muted);
-    font-size: 0.78rem;
-    font-weight: 720;
-    letter-spacing: 0.06em;
-    text-transform: uppercase;
+  .proposal-card h3 a:hover {
+    color: var(--wg-action);
+  }
+
+  .proposal-card p {
+    line-height: 1.5;
+    overflow-wrap: anywhere;
   }
 
   .proposal-topline {
-    font-size: 0.82rem;
-    color: var(--wg-muted);
+    font-size: 0.88rem;
   }
 
   .proposal-topline span {
-    padding: 4px 9px;
+    padding: 0.2rem 0.65rem;
     border-radius: 999px;
     background: color-mix(in srgb, var(--wg-muted) 12%, transparent);
   }
 
   .proposal-topline span.open {
     background: var(--wg-action-soft);
-    color: var(--wg-action);
-  }
-
-  .proposal-card p {
-    line-height: 1.5;
   }
 
   .facts {
     display: flex;
-    justify-content: flex-start;
     flex-wrap: wrap;
-    gap: 12px;
-    font-size: 0.86rem;
+    gap: 0.25rem 1.1rem;
     color: var(--wg-muted);
+    font-size: 0.9rem;
   }
 
-  @media (max-width: 560px) {
-    .proposal-topline {
-      align-items: flex-start;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .proposal-card {
-      transition: none;
-    }
-
-    .proposal-card:hover {
-      transform: none;
-    }
+  .facts a {
+    color: var(--wg-action);
   }
 </style>

@@ -6,6 +6,7 @@
     type ManagedPushSubscription,
   } from "$lib/api/notifications";
   import { describeNotificationError } from "$lib/notifications/feedback";
+  import { formatDate } from "$lib/utils/formatDate";
 
   interface Props {
     currentEndpoint?: string | null;
@@ -33,10 +34,7 @@
   function registeredAt(value: string): string {
     const date = new Date(value);
     if (Number.isNaN(date.getTime())) return "Registrierungszeit unbekannt";
-    return `Registriert ${new Intl.DateTimeFormat("de-DE", {
-      dateStyle: "medium",
-      timeStyle: "short",
-    }).format(date)}`;
+    return `Registriert am ${formatDate(value)}`;
   }
 
   async function loadDevices(

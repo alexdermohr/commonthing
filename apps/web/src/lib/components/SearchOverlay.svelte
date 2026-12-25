@@ -449,10 +449,8 @@
     padding: 0.65rem;
     border: 1px solid var(--panel-border-strong);
     border-radius: 16px;
-    background-color: var(--panel);
-    background-image: var(--context-weave);
+    background-color: var(--panel-solid);
     box-shadow: var(--shadow);
-    backdrop-filter: blur(var(--map-lens-blur));
     display: flex;
     flex-direction: column;
     box-sizing: border-box;
@@ -662,13 +660,6 @@
     .search-overlay.panel-open {
       left: calc((100vw - var(--context-panel-width)) / 2);
       width: min(520px, calc(100vw - var(--context-panel-width) - 32px));
-    }
-  }
-
-  @media (prefers-reduced-transparency: reduce) {
-    .search-overlay {
-      background-color: var(--panel-solid);
-      backdrop-filter: none;
     }
   }
 

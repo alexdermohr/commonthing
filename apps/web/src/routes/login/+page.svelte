@@ -48,10 +48,7 @@
       aria-labelledby="login-heading"
     >
       <header class="wg-stack">
-        <p class="wg-eyebrow">Gewebekonto</p>
-        <h1 id="login-heading" class="wg-title wg-title--compact">
-          Mit E-Mail anmelden
-        </h1>
+        <h1 id="login-heading" class="wg-title">Mit E-Mail anmelden</h1>
         {#if !success}
           {#if $page.url.searchParams.get("returnTo") === "/nachrichten"}
             <p>Melde dich an, um deine privaten Nachrichten zu lesen.</p>
@@ -155,9 +152,7 @@
     min-height: 100dvh;
     box-sizing: border-box;
     padding: clamp(1rem, 4vw, 2rem) 0 clamp(3rem, 8vw, 5rem);
-    background:
-      radial-gradient(circle at 12% 0, var(--accent-soft), transparent 34rem),
-      var(--bg);
+    background: var(--bg);
     color: var(--text);
   }
 
@@ -176,23 +171,8 @@
     padding-top: clamp(2rem, 10vh, 6rem);
   }
 
-  .wg-eyebrow {
-    margin: 0;
-    color: var(--accent);
-    font-size: 0.76rem;
-    font-weight: 750;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
-  }
-
   .wg-title {
     margin: 0;
-    line-height: 0.98;
-    letter-spacing: -0.04em;
-  }
-
-  .wg-title--compact {
-    font-size: clamp(2rem, 8vw, 3rem);
   }
 
   .wg-stack {
@@ -203,9 +183,7 @@
   .wg-card {
     border: 1px solid var(--panel-border);
     border-radius: var(--radius);
-    background: color-mix(in srgb, var(--wg-surface) 94%, transparent);
-    background-image: var(--context-weave);
-    box-shadow: var(--shadow);
+    background: var(--panel-solid);
   }
 
   .wg-card--padded {

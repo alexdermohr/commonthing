@@ -125,6 +125,23 @@ async function advance(
   );
 }
 
+/** The count is read right after, so wait until the server has stored it. */
+async function castVote(
+  page: Page,
+  proposal: Proposal,
+  choice: "Ja" | "Nein",
+): Promise<void> {
+  const [stored] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        response.request().method() === "PUT" &&
+        response.url().endsWith(`/api/proposals/${proposal.id}/vote`),
+    ),
+    page.getByRole("button", { name: choice, exact: true }).click(),
+  ]);
+  expect(stored.ok()).toBe(true);
+}
+
 test("proves withdrawal, consent, veto, voting, repeal, and atomic guest-to-Weber promotion", async ({
   browser,
   baseURL,
@@ -161,7 +178,7 @@ test("proves withdrawal, consent, veto, voting, repeal, and atomic guest-to-Webe
     "Diesen Antrag ziehe ich bewusst wieder zurück.",
   );
   await applicantVoting.page.goto(`/antraege?id=${withdrawalProposal.id}`);
-  await expect(applicantVoting.page.getByText(/^Noch \d/)).toBeVisible();
+  await expect(applicantVoting.page.getByText(/^noch \d/)).toBeVisible();
   const withdrawalTrigger = applicantVoting.page.getByRole("button", {
     name: "Antrag zurückziehen",
     exact: true,
@@ -191,7 +208,7 @@ test("proves withdrawal, consent, veto, voting, repeal, and atomic guest-to-Webe
       .locator("header")
       .getByText("Zurückgezogen", { exact: true }),
   ).toBeVisible();
-  await expect(applicantVoting.page.getByText(/^Noch \d/)).toHaveCount(0);
+  await expect(applicantVoting.page.getByText(/^noch \d/)).toHaveCount(0);
   const withdrawn = await jsonRequest<Proposal>(
     applicantVoting.page,
     `/api/proposals/${withdrawalProposal.id}`,
@@ -244,10 +261,10 @@ test("proves withdrawal, consent, veto, voting, repeal, and atomic guest-to-Webe
   expect(voting.voting_until).toBeTruthy();
 
   await weberA.page.goto(`/antraege?id=${votingProposal.id}`);
-  await weberA.page.getByRole("button", { name: "Nein", exact: true }).click();
-  await weberA.page.getByRole("button", { name: "Ja", exact: true }).click();
+  await castVote(weberA.page, votingProposal, "Nein");
+  await castVote(weberA.page, votingProposal, "Ja");
   await weberB.page.goto(`/antraege?id=${votingProposal.id}`);
-  await weberB.page.getByRole("button", { name: "Ja", exact: true }).click();
+  await castVote(weberB.page, votingProposal, "Ja");
 
   const beforeFinalization = await jsonRequest<Proposal>(
     weberB.page,

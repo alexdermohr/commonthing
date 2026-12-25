@@ -175,10 +175,6 @@
 <svelte:head><title>Einträge · commonThing</title></svelte:head>
 <main>
   <h1>Einträge</h1>
-  <p>
-    Einträge heißen hier Knoten. Du findest sie auch ohne Kartenort. Profile und
-    Zentren zeigt die Karte.
-  </p>
   <nav aria-label="Knotenansichten">
     {#if query.trim()}
       <a
@@ -194,7 +190,7 @@
       void load();
     }}
   >
-    <label for="commons-query">Knoten suchen</label>
+    <label for="commons-query">Eintrag suchen</label>
     <input
       id="commons-query"
       type="search"
@@ -236,13 +232,14 @@
             {#if node.kind === "event" && node.event_time}<span
                 id={`node-when-${node.id}`}
                 class="when"
-                class:past={eventPhase(node.event_time, $minuteClock) === "past"}
-                >{eventLabel(node.event_time, $minuteClock)}</span
+                class:past={eventPhase(node.event_time, $minuteClock) ===
+                  "past"}>{eventLabel(node.event_time, $minuteClock)}</span
               >{/if}
             <span id={`node-description-${node.id}`}
-              >{node.summary?.trim() || nodeKindLabel(node.kind)} · {node.location
-                ? "Mit Kartenort"
-                : "Ohne Kartenort"}</span
+              >{node.summary?.trim() ||
+                nodeKindLabel(node.kind)}{#if !node.location}<span
+                  class="no-place">Ohne Kartenort</span
+                >{/if}</span
             >
           </a>
         </li>
@@ -311,10 +308,14 @@
     background: var(--panel-solid);
     font: inherit;
     border: 1px solid var(--panel-border-strong);
-    border-radius: 0.8rem;
+    border-radius: 12px;
   }
   nav a,
   button {
+    min-height: 44px;
+    padding-inline: 1.1rem;
+    border-radius: 999px;
+    background: transparent;
     font-weight: 600;
     text-decoration: none;
     cursor: pointer;
@@ -323,6 +324,7 @@
     cursor: wait;
   }
   button[type="submit"] {
+    border-color: transparent;
     background: var(--accent);
     color: var(--bg);
   }
@@ -362,14 +364,22 @@
     align-items: flex-start;
     justify-content: center;
     gap: 0.25rem;
-    padding-block: 0.4rem;
+    padding-block: 0.9rem;
     text-decoration: none;
   }
   li a strong {
-    font-size: 1.05rem;
+    color: var(--text);
+    font-size: 1.1rem;
   }
   li a span {
-    color: var(--text, inherit);
+    color: var(--text);
+    line-height: 1.5;
+  }
+  li a .no-place {
+    color: var(--muted);
+  }
+  li a .no-place::before {
+    content: " · ";
   }
   li a .when {
     font-weight: 600;

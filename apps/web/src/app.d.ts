@@ -6,6 +6,8 @@ declare global {
       // Opaque per-document key; discovery queries remain in memory.
       discoveryHistoryId?: string;
       siteBackToken?: string;
+      // Where that entry was opened from, so Back never doubles the map link.
+      siteBackFrom?: string;
     }
   }
 }

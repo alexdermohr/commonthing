@@ -104,8 +104,8 @@ export function eventLabel(time?: EventTime, now: Date = new Date()) {
 function eventRange(time: EventTime) {
   const fmt = new Intl.DateTimeFormat("de-DE", {
     weekday: "short",
-    day: "2-digit",
-    month: "2-digit",
+    day: "numeric",
+    month: "long",
     year: "numeric",
     hour: "2-digit",
     minute: "2-digit",

@@ -464,7 +464,7 @@ test.describe("top-left attention bubbles", () => {
     await bubbles.nth(1).click();
     const card = page.getByTestId("attention-card");
     await expect(card).toContainText("Mitwirkung möglich");
-    await expect(card).toContainText("Endet in");
+    await expect(card).toContainText(/Noch \d+ /);
     await expect(card.locator("time")).toHaveAttribute("datetime", deadline);
   });
 

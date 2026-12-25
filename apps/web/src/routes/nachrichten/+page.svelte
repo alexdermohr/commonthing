@@ -20,6 +20,8 @@
   } from "$lib/api/directMessages";
   import "$lib/styles/page-system.css";
   import PersonalEventsInbox from "$lib/components/PersonalEventsInbox.svelte";
+  import { formatRecent } from "$lib/utils/conversationTime";
+  import { formatDateTime } from "$lib/utils/formatDate";
 
   let conversations: DirectConversation[] = $state([]);
   let selected: DirectConversation | null = $state(null);
@@ -101,14 +103,11 @@
     );
   }
 
-  function formatDate(value: string | null): string {
-    if (!value) return "";
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return "";
-    return new Intl.DateTimeFormat("de-DE", {
-      dateStyle: "short",
-      timeStyle: "short",
-    }).format(date);
+  let personalEvents: ReturnType<typeof PersonalEventsInbox> | undefined =
+    $state();
+
+  async function refreshAll(): Promise<void> {
+    await Promise.all([refreshInbox(), personalEvents?.refresh()]);
   }
 
   async function refreshInbox(): Promise<void> {
@@ -485,12 +484,9 @@
   />
 </svelte:head>
 
-<main class="page-shell messages-page">
+<main class="messages-page">
   <header class="page-heading">
-    <div>
-      <p class="eyebrow">Direkter Austausch</p>
-      <h1>Nachrichten</h1>
-    </div>
+    <h1>Nachrichten</h1>
   </header>
 
   {#if !$authStore.authenticated}
@@ -521,14 +517,14 @@
           <button
             type="button"
             class="quiet"
-            onclick={refreshInbox}
+            onclick={refreshAll}
             disabled={loadingInbox}
           >
             Aktualisieren
           </button>
         </div>
 
-        <PersonalEventsInbox />
+        <PersonalEventsInbox bind:this={personalEvents} />
 
         {#if loadingInbox}
           <p class="muted">Lade Unterhaltungen…</p>
@@ -566,7 +562,7 @@
                   </span>
                   {#if conversation.last_message_at}
                     <time datetime={conversation.last_message_at}>
-                      {formatDate(conversation.last_message_at)}
+                      {formatRecent(conversation.last_message_at)}
                     </time>
                   {/if}
                 </button>
@@ -622,7 +618,7 @@
                   <header>
                     <strong>{message.author_title}</strong>
                     <time datetime={message.created_at}
-                      >{formatDate(message.created_at)}</time
+                      >{formatDateTime(message.created_at)}</time
                     >
                   </header>
                   {#if message.deleted_at}
@@ -696,7 +692,10 @@
 
 <style>
   .messages-page {
+    box-sizing: border-box;
     max-width: 78rem;
+    margin: 0 auto;
+    padding: clamp(1rem, 3vw, 2rem) 1rem 3rem;
   }
 
   .page-heading,
@@ -714,15 +713,6 @@
   .section-heading h2,
   .empty-conversation h2 {
     margin: 0;
-  }
-
-  .eyebrow {
-    margin: 0 0 0.25rem;
-    color: var(--muted);
-    font-size: 0.8rem;
-    font-weight: 700;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
   }
 
   .primary-link,
@@ -765,7 +755,7 @@
   }
 
   .error {
-    border-color: var(--danger, #b44343);
+    border-color: var(--danger);
   }
 
   .messages-layout {
@@ -789,7 +779,7 @@
   }
 
   .quiet {
-    min-height: 40px;
+    min-height: 44px;
     padding: 0 0.75rem;
     border: 1px solid var(--panel-border-strong);
     border-radius: 999px;
@@ -805,7 +795,7 @@
   }
 
   .danger {
-    color: var(--danger, #b44343);
+    color: var(--danger);
   }
 
   .conversation-list {
@@ -853,7 +843,7 @@
     padding: 0 0.35rem;
     border-radius: 999px;
     background: var(--accent);
-    color: var(--panel-solid, white);
+    color: var(--bg);
     font-size: 0.75rem;
   }
 
@@ -961,7 +951,7 @@
     border: 0;
     border-radius: 999px;
     background: var(--accent);
-    color: var(--panel-solid, white);
+    color: var(--bg);
     font: inherit;
     font-weight: 700;
     cursor: pointer;
