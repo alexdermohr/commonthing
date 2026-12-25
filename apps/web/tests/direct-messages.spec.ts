@@ -1145,3 +1145,25 @@ test("Blockieren liegt im Menü, Freigeben direkt beim Hinweis", async ({
   await page.getByRole("button", { name: "Freigeben" }).click();
   await expect(page.getByRole("textbox", { name: "Nachricht" })).toBeVisible();
 });
+
+test("„Nachrichten“ im Menü führt aus einer Unterhaltung zur Liste", async ({
+  page,
+}) => {
+  await mockApiResponses(page, {
+    auth: {
+      authenticated: true,
+      account_id: "current-account",
+      role: "weber",
+    },
+  });
+  await installDirectMessagesApi(page);
+  await page.goto("/nachrichten");
+  const bob = page.getByRole("button", { name: /Bob/ });
+  await bob.click();
+  await expect(page).toHaveURL(new RegExp(`id=${BOB_CONVERSATION_ID}$`));
+  await page.getByTestId("site-menu-trigger").click();
+  await page.getByRole("link", { name: "Nachrichten", exact: true }).click();
+  await expect(page).toHaveURL(/\/nachrichten$/);
+  await expect(page.getByRole("heading", { name: "Bob" })).toHaveCount(0);
+  await expect(bob).not.toHaveAttribute("aria-current", "true");
+});

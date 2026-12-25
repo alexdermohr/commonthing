@@ -250,13 +250,15 @@
     void goto("/nachrichten", { replaceState: true, keepFocus: true });
   }
 
-  // Every other navigation on this page starts with the selection itself; only
-  // the browser's back and forward steps have to be followed.
+  // Opening a conversation here selects it before the address changes. Any
+  // other step, such as the browser's back or the site menu, is followed.
   afterNavigate(({ type }) => {
-    if (type !== "popstate" || !initialized) return;
-    openedFromList = false;
+    if (!initialized) return;
+    if (type === "popstate") openedFromList = false;
     const id = urlConversationId();
-    if (id === (selected?.id ?? null)) return;
+    // ?mit= opens its own conversation as soon as the server has named it.
+    if (id === (selected?.id ?? null) || $page.url.searchParams.has("mit"))
+      return;
     const target = conversations.find((item) => item.id === id);
     if (target) void selectConversation(target);
     else if (selected) closeConversation();
