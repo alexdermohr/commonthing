@@ -558,7 +558,9 @@ test.describe("Eigene Garnrolle speichern", () => {
 
     await page.goto(`/map?focus=garnrolle:${ACCOUNT_ID}`);
     const panel = page.locator('[data-testid="context-panel"]');
-    await expect(panel).toContainText("Fähigkeiten: Nachbarschaftshilfe");
+    await expect(panel.getByRole("list", { name: "Fähigkeiten" })).toHaveText(
+      "Nachbarschaftshilfe",
+    );
     await expect(panel).not.toContainText("skill:Nachbarschaftshilfe");
   });
 });

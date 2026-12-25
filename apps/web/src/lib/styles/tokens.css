@@ -21,7 +21,7 @@
 
   /* Layout-Defaults: Die Karte reserviert keinen dauerhaften unteren Balken. */
   --toolbar-offset: 52px;
-  --context-panel-width: clamp(320px, 30vw, 400px);
+  --context-panel-width: clamp(340px, 30vw, 400px);
   --tool-fan-size: 52px;
   --tool-fan-edge: 16px;
   --map-control-edge: 12px;

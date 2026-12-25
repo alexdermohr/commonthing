@@ -6,8 +6,13 @@
     createPanelDetailsLoader,
   } from "$lib/panels/panelDetails";
   import { formatDate } from "$lib/utils/formatDate";
+  import { nodeKindLabel } from "$lib/ui/productLanguage";
   import { authStore } from "$lib/auth/store";
+  import type { Snippet } from "svelte";
   import AudienceCircleControls from "./AudienceCircleControls.svelte";
+  import PanelEmblem from "./PanelEmblem.svelte";
+
+  let { threads }: { threads?: Snippet } = $props();
 
   const dispatch = createEventDispatcher<{
     selectRelated: { type: "node"; id: string };
@@ -90,56 +95,70 @@
   let skills = $derived(categoryValues(profileTags, "skill:", true));
   let goods = $derived(categoryValues(profileTags, "good:"));
   let interests = $derived(categoryValues(profileTags, "interest:"));
+  let groups = $derived(
+    [
+      { label: "Fähigkeiten", values: skills },
+      { label: "Güter", values: goods },
+      { label: "Interessen", values: interests },
+    ].filter((group) => group.values.length > 0),
+  );
+  let createdAt = $derived(
+    accountDetails?.created_at || $selection?.data?.created_at,
+  );
+  let isOwn = $derived(
+    $authStore.authenticated && $selection?.id === $authStore.account_id,
+  );
 </script>
 
-<div class="account-mode">
-  <h3 bind:this={heading} tabindex="-1" data-testid="account-heading">
-    {accountDetails?.title || $selection?.data?.title || "Garnrolle"}
-  </h3>
-  {#if summary}<p class="summary">{summary}</p>{/if}
-  {#if $authStore.authenticated && $selection?.id && $selection.id !== $authStore.account_id}
-    <a
-      class="message-link"
-      href={`/nachrichten?mit=${encodeURIComponent($selection.id)}`}
-      >Private Nachricht</a
-    >
-  {/if}
+<div class="fp">
+  <div class="fp-identity">
+    <PanelEmblem kind="garnrolle" />
+    <div>
+      <h3
+        class="fp-title"
+        bind:this={heading}
+        tabindex="-1"
+        data-testid="account-heading"
+      >
+        {accountDetails?.title || $selection?.data?.title || "Garnrolle"}
+      </h3>
+      {#if createdAt}<p class="fp-meta">
+          Dabei seit {formatDate(createdAt)}
+        </p>{/if}
+    </div>
+  </div>
+  {#if summary}<p class="fp-lead">{summary}</p>{/if}
 
   <div
-    class="compact-account-summary"
+    class="fp-compact fp-note"
     data-testid="account-compact-summary"
     role="region"
     aria-label="Garnrollenprofil"
   >
     {#if isLoadingDetails && !accountDetails}
-      <p class="ghost">Lade Profil…</p>
+      Lade Profil…
     {:else}
-      {#if accountDetails?.created_at || $selection?.data?.created_at}<p>
-          <strong>Dabei seit:</strong>
-          {formatDate(
-            accountDetails?.created_at || $selection?.data?.created_at,
-          )}
-        </p>{/if}
-      {#if skills.length > 0}<p>
-          <strong>Fähigkeiten:</strong>
-          {skills.join(", ")}
-        </p>{/if}
-      {#if goods.length > 0}<p>
-          <strong>Güter:</strong>
-          {goods.join(", ")}
-        </p>{/if}
-      {#if interests.length > 0}<p>
-          <strong>Interessen:</strong>
-          {interests.join(", ")}
-        </p>{/if}
+      <span class="offers"
+        >{groups.length
+          ? groups.flatMap((group) => group.values).join(" · ")
+          : "Noch keine Fähigkeiten oder Güter eingetragen."}</span
+      >
     {/if}
   </div>
 
-  <div
-    class="tabs account-full-content"
-    role="tablist"
-    aria-label="Garnrollen-Tabs"
-  >
+  {#if isOwn}
+    <a class="fp-button start" href="/settings#meine-garnrolle"
+      >Profil bearbeiten</a
+    >
+  {:else if $authStore.authenticated && $selection?.id}
+    <a
+      class="fp-button start"
+      href={`/nachrichten?mit=${encodeURIComponent($selection.id)}`}
+      >Private Nachricht</a
+    >
+  {/if}
+
+  <div class="tabs fp-full" role="tablist" aria-label="Garnrollen-Tabs">
     <button
       class:active={activeTab === "profil"}
       onclick={() => setTab("profil")}
@@ -172,40 +191,39 @@
     >
   </div>
 
-  <div class="tab-content account-full-content">
+  <div class="fp-full">
     {#if isLoadingDetails && !accountDetails}
-      <p class="ghost">Lade Details…</p>
+      <p class="fp-note">Lade Details…</p>
     {:else if activeTab === "profil"}
       <div
-        class="overview"
+        class="fp-stack"
         id="panel-profil"
         role="tabpanel"
         aria-labelledby="tab-profil"
       >
-        {#if accountDetails?.created_at || $selection?.data?.created_at}<p>
-            <strong>Dabei seit:</strong>
-            {formatDate(
-              accountDetails?.created_at || $selection?.data?.created_at,
-            )}
-          </p>{/if}
-        {#if skills.length > 0}<p>
-            <strong>Fähigkeiten:</strong>
-            {skills.join(", ")}
-          </p>{/if}
-        {#if goods.length > 0}<p>
-            <strong>Güter:</strong>
-            {goods.join(", ")}
-          </p>{/if}
-        {#if interests.length > 0}<p>
-            <strong>Interessen:</strong>
-            {interests.join(", ")}
-          </p>{/if}
-        <AudienceCircleControls
-          selectedAccountId={$selection?.id ?? ""}
-          selectedName={accountDetails?.title ||
-            $selection?.data?.title ||
-            "dieser Garnrolle"}
-        />
+        {#each groups as group (group.label)}
+          <div class="group">
+            <h4 class="fp-heading">{group.label}</h4>
+            <ul class="fp-chips" aria-label={group.label}>
+              {#each group.values as value (value)}<li>{value}</li>{/each}
+            </ul>
+          </div>
+        {:else}
+          <p class="fp-note">Noch keine Fähigkeiten oder Güter eingetragen.</p>
+        {/each}
+        {@render threads?.()}
+        {#if $authStore.authenticated}
+          <details class="fp-section fp-disclosure">
+            <summary>Hausgemeinschaft</summary>
+            <AudienceCircleControls
+              embedded
+              selectedAccountId={$selection?.id ?? ""}
+              selectedName={accountDetails?.title ||
+                $selection?.data?.title ||
+                "dieser Garnrolle"}
+            />
+          </details>
+        {/if}
       </div>
     {:else if activeTab === "aktivitaet"}
       <div
@@ -213,7 +231,7 @@
         role="tabpanel"
         aria-labelledby="tab-aktivitaet"
       >
-        {#if isLoadingDetails}<p class="ghost">Lade Verlauf…</p>
+        {#if isLoadingDetails}<p class="fp-note">Lade Verlauf…</p>
         {:else if accountDetails?.activity?.length}<ul class="timeline">
             {#each accountDetails.activity as event}<li>
                 <span class="date">{formatDate(event.date)}</span><span
@@ -221,93 +239,46 @@
                 >
               </li>{/each}
           </ul>
-        {:else}<p class="ghost">Noch keine Aktivität.</p>{/if}
+        {:else}<p class="fp-note">Noch keine Aktivität.</p>{/if}
       </div>
     {:else}
       <div id="panel-knoten" role="tabpanel" aria-labelledby="tab-knoten">
-        {#if isLoadingDetails}<p class="ghost">Lade Knoten…</p>
-        {:else if accountDetails?.nodes?.length}<ul class="node-list">
+        {#if isLoadingDetails}<p class="fp-note">Lade Knoten…</p>
+        {:else if accountDetails?.nodes?.length}<ul class="fp-rows">
             {#each accountDetails.nodes as node}<li>
                 <button
                   type="button"
+                  class="fp-row"
                   onclick={() =>
                     dispatch("selectRelated", {
                       type: "node",
                       id: node.node_id,
-                    })}>{node.node_title || node.node_id}</button
+                    })}
+                  ><span
+                    >{node.node_title || node.node_id}
+                    {#if node.node_kind}<small
+                        >{nodeKindLabel(node.node_kind)}</small
+                      >{/if}</span
+                  ></button
                 >
               </li>{/each}
           </ul>
-        {:else}<p class="ghost">Noch keine geknüpften Knoten.</p>{/if}
+        {:else}<p class="fp-note">Noch keine geknüpften Knoten.</p>{/if}
       </div>
     {/if}
   </div>
 </div>
 
 <style>
-  h3 {
-    margin: 0;
-    font-size: 1.5rem;
-    line-height: 1.2;
-  }
-  h3[tabindex="-1"]:focus,
-  h3[tabindex="-1"]:focus-visible {
-    outline: none;
-  }
-  .summary {
-    color: var(--muted);
-    margin: 0.5rem 0 1.25rem;
-  }
-  .message-link {
-    display: inline-flex;
-    align-items: center;
-    min-height: 44px;
-    margin: 0.75rem 0 1rem;
-    padding: 0 0.9rem;
-    border: 1px solid var(--panel-border-strong);
-    border-radius: 999px;
-    background: var(--panel-solid);
-    color: var(--text);
-    text-decoration: none;
-    font-weight: 700;
-  }
-  .message-link:hover,
-  .message-link:focus-visible {
-    border-color: var(--accent);
-  }
-  .ghost {
-    color: var(--muted);
-    font-size: 0.9rem;
-  }
-  .compact-account-summary {
-    display: none;
-  }
-  .compact-account-summary p,
-  .overview p {
-    margin: 0 0 0.65rem;
-    font-size: 0.95rem;
-  }
-  .node-list {
-    list-style: none;
-    padding: 0;
-    margin: 0;
+  .group {
     display: grid;
     gap: 0.5rem;
   }
-  .node-list button {
-    width: 100%;
-    min-height: 44px;
-    padding: 0.65rem 0.75rem;
-    border: 1px solid var(--panel-border-strong);
-    border-radius: 8px;
-    background: var(--panel-solid);
-    color: var(--text);
-    text-align: left;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .node-list button:hover,
-  .node-list button:focus-visible {
-    border-color: var(--accent);
+  .offers {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
   }
 </style>

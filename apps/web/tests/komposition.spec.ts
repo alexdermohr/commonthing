@@ -153,6 +153,30 @@ test.describe("Komposition Flow (weber)", () => {
     });
   });
 
+  test("gives the map free for choosing a place on a phone and returns to the draft", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await gotoMapAs(page, {
+      authenticated: true,
+      account_id: "e2e-weber",
+      role: "weber",
+    });
+    await activateToolFanAction(page, "weave");
+    const panel = page.getByTestId("context-panel");
+    await panel.locator("#title").fill("Leihleiter");
+    await panel.getByRole("button", { name: "Karte zeigen" }).click();
+
+    await expect(panel).toHaveAttribute("data-sheet-stage", "compact");
+    await expect(panel.locator(".state-pending")).toBeInViewport({ ratio: 1 });
+    await expect(panel.locator("#title")).toBeHidden();
+
+    await longPressMapCenter(page, { x: 120, y: 300 });
+    await expect(panel).toHaveAttribute("data-sheet-stage", "full");
+    await expect(panel.locator(".state-set")).toContainText("Ort gewählt");
+    await expect(panel.locator("#title")).toHaveValue("Leihleiter");
+  });
+
   test("Geographic Komposition requires a name and selected location; address is optional", async ({
     page,
   }) => {

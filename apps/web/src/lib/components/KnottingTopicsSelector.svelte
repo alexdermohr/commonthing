@@ -24,10 +24,14 @@
 </script>
 
 <fieldset class="topic-fieldset" aria-describedby={`${id}-help`}>
-  <legend>Themen <span class="optional">(bis zu 4)</span></legend>
-  <p id={`${id}-help`} class="topic-help">
-    Themen ordnen den Knoten ein und bestimmen seine Farben im Gewebe.
-  </p>
+  <legend
+    >Themen <span class="optional"
+      >{value.length
+        ? `${value.length} von ${MAX_KNOTTING_TOPICS}`
+        : `bis zu ${MAX_KNOTTING_TOPICS}`}</span
+    ></legend
+  >
+  <p id={`${id}-help`} class="topic-help">Bestimmen die Farben im Gewebe.</p>
   <div class="topic-options">
     {#each KNOTTING_TOPICS as topic}
       {@const isSelected = value.includes(topic)}
@@ -44,29 +48,25 @@
       </button>
     {/each}
   </div>
-  <p class="topic-count">
-    {value.length}/{MAX_KNOTTING_TOPICS} ausgewählt
-  </p>
 </fieldset>
 
 <style>
   .topic-fieldset {
     min-inline-size: 0;
-    margin: 0 0 1.25rem;
+    margin: 0;
     padding: 0;
     border: 0;
   }
 
   .topic-fieldset legend {
-    margin-bottom: 0.5rem;
-    font-weight: 500;
-    color: var(--text, #e9eef5);
+    padding: 0;
+    font-size: 0.95rem;
+    font-weight: 600;
   }
 
   .optional,
-  .topic-help,
-  .topic-count {
-    color: var(--muted, #9aa4b2);
+  .topic-help {
+    color: var(--muted);
     font-size: 0.85rem;
   }
 
@@ -75,37 +75,37 @@
   }
 
   .topic-help {
-    margin: 0 0 0.75rem;
+    margin: 0.1rem 0 0.6rem;
   }
 
   .topic-options {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem;
+    gap: 0.4rem;
   }
 
   .topic-option {
     min-height: 44px;
     padding: 0.45rem 0.7rem;
-    border: 1px solid var(--panel-border, rgba(255, 255, 255, 0.06));
+    border: 1px solid var(--panel-border);
     border-radius: 999px;
-    background: var(--bg, #0f1115);
-    color: var(--text, #e9eef5);
+    background: transparent;
+    color: var(--text);
     font: inherit;
     cursor: pointer;
   }
 
   .topic-option:hover:not(:disabled),
   .topic-option.topic-selected {
-    border-color: var(--accent, #6aa6ff);
+    border-color: var(--accent);
   }
 
   .topic-option.topic-selected {
-    background: var(--accent-soft, rgba(106, 166, 255, 0.18));
+    background: var(--accent-soft);
   }
 
   .topic-option:focus-visible {
-    outline: 2px solid var(--accent, #6aa6ff);
+    outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
 
@@ -116,9 +116,5 @@
 
   .topic-option.topic-selected:disabled {
     opacity: 0.75;
-  }
-
-  .topic-count {
-    margin: 0.55rem 0 0;
   }
 </style>

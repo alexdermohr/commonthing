@@ -186,7 +186,7 @@ test.describe("ContextPanel mobile compact and full states", () => {
     await handle.click();
     await panel.getByRole("tab", { name: "Bearbeiten" }).click();
     await panel
-      .getByRole("button", { name: "Bearbeiten", exact: true })
+      .getByRole("button", { name: "Angaben ändern", exact: true })
       .click();
     const titleInput = panel.getByLabel("Titel");
     await titleInput.fill("Ungespeicherter Entwurf");

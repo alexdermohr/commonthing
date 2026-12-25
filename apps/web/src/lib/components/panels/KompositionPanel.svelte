@@ -23,6 +23,13 @@
   import KnottingTopicsSelector from "$lib/components/KnottingTopicsSelector.svelte";
   import { onMount, tick } from "svelte";
 
+  let {
+    onPickPlace = undefined,
+  }: {
+    /** Clears the map for choosing a place where the panel covers it. */
+    onPickPlace?: (() => void) | undefined;
+  } = $props();
+
   let title = $state("");
   let description = $state("");
   let address = $state("");
@@ -288,153 +295,115 @@
   }
 </script>
 
-<div class="komposition-mode">
+<div class="fp">
   {#if !canWrite}
-    <div class="state-pending">
+    <div class="fp-stack">
       {#if $authStore.state === "checking"}
-        <p role="status">Anmeldung wird geprüft…</p>
+        <p class="fp-note" role="status">Anmeldung wird geprüft…</p>
       {:else if $authStore.state === "degraded"}
         <p role="status">Anmeldung konnte nicht geprüft werden.</p>
         <button
           type="button"
-          class="btn btn-secondary"
+          class="fp-button primary"
           onclick={() => authStore.checkAuth({ force: true })}
           >Erneut prüfen</button
         >
       {:else}
         <p>Zum Beitragen brauchst du eine Anmeldung.</p>
-        <a href="/login">Mit E-Mail anmelden</a>
+        <a class="fp-button primary" href="/login">Mit E-Mail anmelden</a>
       {/if}
-    </div>
-    <div class="actions">
-      <button type="button" class="btn btn-secondary" onclick={handleCancel}
+      <button type="button" class="fp-button" onclick={handleCancel}
         >Schließen</button
       >
     </div>
   {:else if staleCreatedNode && createdNodeId}
-    <div
-      class="state-set"
-      role="status"
-      data-testid="node-creation-stale-draft"
-    >
-      <p><strong>Knoten gespeichert</strong></p>
+    <div class="fp-stack" role="status" data-testid="node-creation-stale-draft">
+      <h3 class="fp-title">Knoten gespeichert</h3>
       <p>
         Während des Speicherns wurde ein anderer Kartenort gewählt. Der Knoten
-        wurde am ursprünglich gewählten Ort gespeichert.
+        liegt am ursprünglich gewählten Ort.
       </p>
-      <a href={"/map?focus=node:" + encodeURIComponent(createdNodeId)}>
+      <a
+        class="fp-button primary"
+        href={"/map?focus=node:" + encodeURIComponent(createdNodeId)}
+      >
         Gespeicherten Knoten öffnen
       </a>
-      <div class="actions">
-        <button type="button" class="btn btn-secondary" onclick={handleCancel}>
-          Zur Karte
-        </button>
-      </div>
+      <button type="button" class="fp-button" onclick={handleCancel}>
+        Zur Karte
+      </button>
     </div>
   {:else if placingGarnrolle}
-    <div data-testid="garnrolle-placement">
+    <div class="fp-stack" data-testid="garnrolle-placement">
       {#if formError}
-        <div class="form-error" role="alert">{formError}</div>
+        <p class="fp-error" role="alert">{formError}</p>
       {/if}
       {#if $kompositionDraft?.lngLat}
-        <div class="state-set">
-          <p><strong>Privater Kartenanker gewählt</strong></p>
-          <p class="ghost">
-            Prüfe, ob dies dein gewünschter privater Anker ist. Zum Verschieben
-            tippe oder klicke einfach auf eine andere Stelle. Vorhandene
-            Garnrollen und Knoten sind während der Wahl transparent und
-            durchklickbar. Ein Tipp nahe einer exakt öffentlich verorteten
-            Garnrolle übernimmt deren genauen Kartenpunkt. Erst in den
-            Einstellungen entscheidest du über die öffentliche Sichtbarkeit und
-            speicherst deine Garnrolle.
-          </p>
+        <div class="place set">
+          <strong>Privater Kartenanker gewählt</strong>
+          <span class="fp-note"
+            >Zum Verschieben eine andere Stelle antippen.</span
+          >
         </div>
       {:else}
-        <div class="state-pending">
-          <p><strong>Ort ausstehend</strong></p>
-          <p>
-            Tippe oder klicke auf den gewünschten Ort auf der Karte, um den
-            Punkt zu setzen. Andere Garnrollen und Knoten erscheinen dafür
-            transparent und blockieren das Tippen nicht. Ein Tipp nahe einer
-            exakt öffentlich sichtbaren Garnrolle übernimmt ihre genaue
-            Kartenposition. Du kannst den Punkt danach bestätigen oder erneut
-            setzen. (Ein längeres Gedrückthalten funktioniert ebenfalls.)
-          </p>
+        <div class="place">
+          <strong>Ort ausstehend</strong>
+          <span class="fp-note"
+            >Tippe auf die Karte. Veröffentlicht wird erst, was du danach in den
+            Einstellungen wählst und speicherst.</span
+          >
         </div>
       {/if}
-      <div class="actions">
+      <div class="fp-actions">
         <button
           type="button"
-          class="btn btn-secondary"
+          class="fp-button"
           onclick={() => returnToGarnrolleSettings(false)}
         >
           Abbrechen
         </button>
         <button
           type="button"
-          class="btn btn-primary"
+          class="fp-button primary"
           disabled={!$kompositionDraft?.lngLat}
           onclick={() => returnToGarnrolleSettings(true)}
           data-testid="confirm-garnrolle-location"
         >
-          Diesen Punkt übernehmen
+          Punkt übernehmen
         </button>
       </div>
+      <p class="fp-note fp-full">
+        Andere Garnrollen und Knoten sind während der Wahl durchlässig. Ein Tipp
+        nahe einer genau und öffentlich verorteten Garnrolle übernimmt deren
+        Punkt.
+      </p>
     </div>
   {:else}
-    <form onsubmit={handleSubmit} class="komposition-form">
-      <label
-        ><input
-          type="checkbox"
-          bind:checked={geographic}
+    <form onsubmit={handleSubmit} class="fp-form">
+      <div class="fp-field fp-full">
+        <label for="title">Name</label>
+        <input
+          type="text"
+          id="title"
+          bind:this={titleInput}
+          bind:value={title}
+          class="fp-control"
           disabled={isSubmitting}
-        /> Mit Kartenort</label
-      >
-      {#if !geographic}
-        <p>
-          Dieser Knoten hat keinen Kartenort. Er bleibt über die Knotenansicht,
-          Suche und Links erreichbar.
-        </p>
-      {:else if $kompositionDraft?.lngLat}
-        <div class="state-set">
-          <p><strong>Ort gewählt</strong></p>
-          <p class="ghost">
-            Du kannst den Ort ändern, indem du einen anderen Punkt auf der Karte
-            etwa eine Sekunde gedrückt hältst.
-          </p>
-        </div>
-      {:else}
-        <div class="state-pending">
-          <p><strong>Ort ausstehend</strong></p>
-          <p>
-            Halte den gewünschten Ort auf der Karte etwa eine Sekunde gedrückt.
-          </p>
-        </div>
-      {/if}
+          required
+          aria-invalid={titleError}
+          aria-describedby={titleError ? "title-error" : undefined}
+        />
+        {#if titleError}
+          <span id="title-error" class="fp-error">Name ist erforderlich</span>
+        {/if}
+      </div>
 
-      {#if formError}
-        <div class="form-error" role="alert">
-          {formError}
-          {#if privateCreatedNodeId}
-            <a
-              href={`/map?focus=node:${encodeURIComponent(privateCreatedNodeId)}`}
-            >
-              Privat gespeicherten Knoten öffnen
-            </a>
-          {:else if createdNodeId}
-            <a href={"/map?focus=node:" + encodeURIComponent(createdNodeId)}>
-              Gespeicherten Knoten öffnen
-            </a>
-          {/if}
-        </div>
-      {/if}
-
-      <div class="form-group">
+      <div class="fp-field fp-full">
         <label for="nodeType">Knotenart</label>
         <select
           id="nodeType"
           bind:value={nodeType}
-          class="input"
+          class="fp-control"
           disabled={isSubmitting}
         >
           <option value="" disabled>Art auswählen</option>
@@ -445,70 +414,96 @@
       </div>
 
       {#if nodeType === "event"}
-        <EventTimeFields
-          bind:from
-          bind:until
-          error={timing.error}
-          disabled={isSubmitting}
-        />
+        <div class="fp-full">
+          <EventTimeFields
+            bind:from
+            bind:until
+            error={timing.error}
+            disabled={isSubmitting}
+          />
+        </div>
       {/if}
-      <div class="form-group">
-        <label for="title">Name *</label>
-        <input
-          type="text"
-          id="title"
-          bind:this={titleInput}
-          bind:value={title}
-          class="input"
-          class:error={titleError}
-          placeholder="Name des Knotens"
-          disabled={isSubmitting}
-          required
-          aria-invalid={titleError}
-          aria-describedby={titleError ? "title-error" : undefined}
-        />
-        {#if titleError}
-          <span id="title-error" class="error-msg">Name ist erforderlich</span>
+
+      <div class="place-group">
+        <label class="check"
+          ><input
+            type="checkbox"
+            bind:checked={geographic}
+            disabled={isSubmitting}
+          />Mit Kartenort</label
+        >
+        {#if geographic}
+          {#if $kompositionDraft?.lngLat}
+            <div class="place state-set">
+              <strong>Ort gewählt</strong>
+              <span class="fp-note"
+                >Zum Ändern eine andere Stelle auf der Karte gedrückt halten.</span
+              >
+            </div>
+          {:else}
+            <div class="place state-pending">
+              <strong>Ort ausstehend</strong>
+              <span class="fp-note"
+                >Halte die Stelle auf der Karte etwa eine Sekunde gedrückt.</span
+              >
+            </div>
+          {/if}
+          {#if onPickPlace}
+            <button
+              type="button"
+              class="fp-button pick"
+              onclick={onPickPlace}
+              disabled={isSubmitting}
+              >{$kompositionDraft?.lngLat
+                ? "Anderen Ort wählen"
+                : "Karte zeigen"}</button
+            >
+          {/if}
+        {:else}
+          <p class="fp-hint">
+            Der Knoten erscheint nicht auf der Karte, bleibt aber über Einträge,
+            Suche und Link erreichbar.
+          </p>
         {/if}
       </div>
 
-      <KnottingTopicsSelector
-        id="create-knot-topics"
-        bind:value={topics}
-        disabled={isSubmitting}
-      />
+      <div class="fp-full">
+        <KnottingTopicsSelector
+          id="create-knot-topics"
+          bind:value={topics}
+          disabled={isSubmitting}
+        />
+      </div>
 
-      <div class="form-group">
+      <div class="fp-field fp-full">
+        <label for="description">Kurze Beschreibung</label>
+        <textarea
+          id="description"
+          bind:value={description}
+          class="fp-control"
+          rows="3"
+          disabled={isSubmitting}></textarea>
+      </div>
+
+      <div class="fp-field fp-full">
         <label for="address">Adresse (optional)</label>
         <input
           type="text"
           id="address"
           bind:value={address}
-          class="input"
-          placeholder="Straße, Hausnummer, Ort"
+          class="fp-control"
           disabled={isSubmitting}
         />
       </div>
 
-      <div class="form-group">
-        <label for="description">Kurze Beschreibung</label>
-        <textarea
-          id="description"
-          bind:value={description}
-          class="input"
-          placeholder="Worum geht es hier?"
-          rows="4"
-          disabled={isSubmitting}></textarea>
-      </div>
-
-      <div class="form-group">
+      <div class="fp-field fp-full">
         <label for="new-node-audience-scope"
           >Sichtbarkeit des neuen Knotens</label
         >
         <select
           id="new-node-audience-scope"
           bind:value={audienceScope}
-          class="input"
+          class="fp-control"
           disabled={isSubmitting}
         >
           <option value="public">Öffentlich</option>
@@ -516,10 +511,10 @@
           <option value="circles">Nur ausgewählte Gemeinschaften</option>
         </select>
         {#if audienceScope === "circles"}
-          <fieldset class="audience-circles" disabled={isSubmitting}>
+          <fieldset disabled={isSubmitting}>
             <legend>Gemeinschaften auswählen</legend>
             {#each activeCircles as circle (circle.id)}
-              <label>
+              <label class="check">
                 <input
                   type="checkbox"
                   checked={chosenCircleIds.includes(circle.id)}
@@ -534,178 +529,138 @@
                 {circle.name}
               </label>
             {:else}
-              <p class="ghost">Keine bestätigte Gemeinschaft verfügbar.</p>
+              <p class="fp-hint">Keine bestätigte Gemeinschaft verfügbar.</p>
             {/each}
             {#if circleLoadError}
-              <p role="alert">{circleLoadError}</p>
+              <p class="fp-error" role="alert">{circleLoadError}</p>
             {/if}
           </fieldset>
         {/if}
       </div>
 
-      <p class="publication" role="status">
-        {audienceScope === "public"
-          ? "Öffentlich sichtbar"
-          : audienceScope === "private"
-            ? "Nur für dich sichtbar"
-            : "Nur für ausgewählte Gemeinschaften"}
-        · {geographic
-          ? $kompositionDraft?.lngLat
-            ? "Mit Kartenort"
-            : "Kartenort fehlt"
-          : "Ohne Kartenort"}
-        {#if address.trim()}
-          · Mit Adresse{/if}
-      </p>
-      <div class="actions">
-        <button
-          type="button"
-          class="btn btn-secondary"
-          onclick={handleCancel}
-          disabled={isSubmitting}
-        >
-          Abbrechen
-        </button>
-        <button
-          type="submit"
-          class="btn btn-primary"
-          disabled={isSubmitting || !canSubmit}
-        >
-          {isSubmitting
-            ? "Wird gespeichert…"
-            : audienceScope === "public"
-              ? "Öffentlich eintragen"
-              : audienceScope === "private"
-                ? "Privat speichern"
-                : "Mit Gemeinschaften teilen"}
-        </button>
+      <div class="finish fp-full">
+        {#if formError}
+          <div class="fp-error" role="alert">
+            {formError}
+            {#if privateCreatedNodeId}
+              <a
+                class="fp-link"
+                href={`/map?focus=node:${encodeURIComponent(privateCreatedNodeId)}`}
+              >
+                Privat gespeicherten Knoten öffnen
+              </a>
+            {:else if createdNodeId}
+              <a
+                class="fp-link"
+                href={"/map?focus=node:" + encodeURIComponent(createdNodeId)}
+              >
+                Gespeicherten Knoten öffnen
+              </a>
+            {/if}
+          </div>
+        {/if}
+        <p class="publication fp-hint" role="status">
+          {audienceScope === "public"
+            ? "Öffentlich sichtbar"
+            : audienceScope === "private"
+              ? "Nur für dich sichtbar"
+              : "Nur für ausgewählte Gemeinschaften"}
+          · {geographic
+            ? $kompositionDraft?.lngLat
+              ? "Mit Kartenort"
+              : "Kartenort fehlt"
+            : "Ohne Kartenort"}
+          {#if address.trim()}
+            · Mit Adresse{/if}
+        </p>
+        <div class="fp-actions">
+          <button
+            type="button"
+            class="fp-button"
+            onclick={handleCancel}
+            disabled={isSubmitting}
+          >
+            Abbrechen
+          </button>
+          <button
+            type="submit"
+            class="fp-button primary"
+            disabled={isSubmitting || !canSubmit}
+          >
+            {isSubmitting
+              ? "Wird gespeichert…"
+              : audienceScope === "public"
+                ? "Öffentlich eintragen"
+                : audienceScope === "private"
+                  ? "Privat speichern"
+                  : "Mit Gemeinschaften teilen"}
+          </button>
+        </div>
       </div>
     </form>
   {/if}
 </div>
 
 <style>
-  .publication {
-    font-weight: 600;
-    line-height: 1.45;
-    margin: 0;
-    overflow-wrap: anywhere;
+  .place-group {
+    display: grid;
+    gap: 0.5rem;
   }
-  .komposition-mode {
-    min-height: 0;
-  }
-
-  .state-set,
-  .state-pending {
-    background: var(--panel-border, rgba(255, 255, 255, 0.06));
-    padding: 1rem;
-    border-radius: var(--radius, 8px);
-    margin-bottom: 1.5rem;
-  }
-
-  .state-pending {
-    border: 2px dashed var(--muted, #9aa4b2);
-    background: transparent;
-  }
-
-  .ghost {
-    color: var(--muted, #9aa4b2);
-    font-size: 0.85rem;
-    margin-top: 0.5rem;
-  }
-
-  .form-error {
-    background: rgba(255, 107, 107, 0.12);
-    border: 1px solid #ff6b6b;
-    border-radius: var(--radius, 8px);
-    color: var(--text, #e9eef5);
-    padding: 0.75rem 1rem;
-    margin-bottom: 1.25rem;
-    font-size: 0.9rem;
-  }
-
-  .form-group {
-    margin-bottom: 1.25rem;
-  }
-
-  label {
-    display: block;
-    margin-bottom: 0.5rem;
-    font-weight: 500;
-    color: var(--text, #e9eef5);
-  }
-
-  .input {
-    width: 100%;
-    padding: 0.75rem;
-    border: 1px solid var(--panel-border, rgba(255, 255, 255, 0.06));
-    border-radius: var(--radius, 6px);
-    font-family: inherit;
-    font-size: 1rem;
-    background: var(--bg, #0f1115);
-    color: var(--text, #e9eef5);
-    box-sizing: border-box;
-  }
-
-  .input:focus {
-    outline: none;
-    border-color: var(--accent, #6aa6ff);
-    box-shadow: 0 0 0 2px var(--accent-soft, rgba(106, 166, 255, 0.18));
-  }
-
-  .input.error {
-    border-color: #ff6b6b;
-  }
-
-  .error-msg {
-    color: #ff6b6b;
-    font-size: 0.85rem;
-    display: block;
-    margin-top: 0.25rem;
-  }
-
-  textarea.input {
-    resize: vertical;
-  }
-
-  .actions {
+  .check {
     display: flex;
-    gap: 1rem;
-    margin-top: 2rem;
+    align-items: center;
+    gap: 0.6rem;
+    min-height: 44px;
+    font-weight: 600;
   }
-
-  .btn {
-    flex: 1;
-    padding: 0.75rem;
-    border: none;
-    border-radius: var(--radius, 6px);
-    font-size: 1rem;
-    font-weight: 500;
-    cursor: pointer;
-    transition: all 0.2s;
+  .check input {
+    flex: none;
+    width: 1.15rem;
+    height: 1.15rem;
+    margin: 0;
+    accent-color: var(--accent);
   }
-
-  .btn:disabled {
-    opacity: 0.5;
-    cursor: not-allowed;
+  .place {
+    display: grid;
+    gap: 0.15rem;
+    padding: 0.7rem 0.9rem;
+    border: 1px dashed var(--panel-border-strong);
+    border-radius: 10px;
   }
-
-  .btn-primary {
-    background: var(--accent, #6aa6ff);
-    color: var(--bg);
+  .place.set,
+  .place.state-set {
+    border: 1px solid var(--accent);
   }
-
-  .btn-primary:hover:not(:disabled) {
-    background: #5088e0;
+  .pick {
+    display: none;
   }
-
-  .btn-secondary {
-    background: var(--bg, #0f1115);
-    color: var(--text, #e9eef5);
-    border: 1px solid var(--panel-border, rgba(255, 255, 255, 0.06));
+  fieldset {
+    min-width: 0;
+    margin: 0.4rem 0 0;
+    padding: 0;
+    border: 0;
   }
-
-  .btn-secondary:hover:not(:disabled) {
-    background: var(--panel-border, rgba(255, 255, 255, 0.1));
+  legend {
+    padding: 0;
+  }
+  /* Abschluss und Fehlermeldung bleiben beim Ausfüllen erreichbar. */
+  .finish {
+    position: sticky;
+    bottom: -1.5rem;
+    display: grid;
+    gap: 0.6rem;
+    margin: 0 -1.25rem -1.5rem;
+    padding: 0.8rem 1.25rem 1rem;
+    border-top: 1px solid var(--panel-border);
+    background: var(--context-material);
+  }
+  @media (max-width: 768px), (max-height: 500px) and (pointer: coarse) {
+    .pick {
+      display: inline-flex;
+    }
+    :global(.stage-compact) .pick,
+    :global(.stage-compact) .check {
+      display: none;
+    }
   }
 </style>

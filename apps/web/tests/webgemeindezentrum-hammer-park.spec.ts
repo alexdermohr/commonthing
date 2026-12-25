@@ -254,13 +254,13 @@ test.describe("Webgemeindezentrum Hammer Park", () => {
     await expect(panel).not.toContainText("reserviert");
     await expect(page.getByTestId("center-governance")).toBeVisible();
     await expect(page.getByTestId("center-governance")).toContainText(
-      "Governance der Ortsweberei",
+      "Entscheidungen",
     );
     await expect(
       page.getByTestId("webgemeindezentrum-conversation"),
     ).toBeVisible();
     await expect(
-      page.getByRole("heading", { name: "Gespräch im Webgemeindezentrum" }),
+      page.getByRole("heading", { name: "Gespräch", exact: true }),
     ).toBeVisible();
 
     await page.waitForFunction(() => {
@@ -282,9 +282,11 @@ test.describe("Webgemeindezentrum Hammer Park", () => {
       "/map?focus=webgemeindezentrum:webgemeindezentrum-hammer-park&view=webgemeindezentrum",
     );
     const governance = page.getByTestId("center-governance").last();
-    await governance
-      .getByLabel("Sachantrag stellen")
-      .fill("Treffzeiten beschließen");
+    // Der Vorschlag bleibt zugeklappt, bis ihn jemand braucht.
+    const proposal = governance.getByLabel("Worüber soll entschieden werden?");
+    await expect(proposal).toBeHidden();
+    await governance.getByText("Sachantrag stellen", { exact: true }).click();
+    await proposal.fill("Treffzeiten beschließen");
     await governance
       .getByLabel("Begründung")
       .fill("Die Ortsweberei braucht verlässliche Zeiten.");
@@ -294,7 +296,7 @@ test.describe("Webgemeindezentrum Hammer Park", () => {
         request.method() === "POST",
     );
     await governance
-      .getByRole("button", { name: "Sachantrag stellen" })
+      .getByRole("button", { name: "Antrag stellen", exact: true })
       .click();
     const request = await requestPromise;
     expect(request.postDataJSON()).toEqual({
@@ -315,7 +317,7 @@ test.describe("Webgemeindezentrum Hammer Park", () => {
 
     const fullViewLink = page.getByTestId("webgemeindezentrum-full-view-link");
     await expect(fullViewLink).toBeVisible();
-    await expect(fullViewLink).toHaveAccessibleName("Zentrum im Detail");
+    await expect(fullViewLink).toHaveAccessibleName("Zentrum öffnen");
     const allProposals = page
       .getByTestId("center-governance")
       .getByRole("link", { name: "Alle Anträge", exact: true });
@@ -351,20 +353,19 @@ test.describe("Webgemeindezentrum Hammer Park", () => {
       }),
     ).toBeFocused();
 
-    const locationState = page.getByTestId(
-      "webgemeindezentrum-full-location-state",
-    );
-    await expect(locationState).toContainText("Gewünschter Treffort");
-    await expect(locationState).toContainText("Noch keine Bestätigung");
+    await expect(
+      page.getByTestId("webgemeindezentrum-full-location-state"),
+    ).toHaveText("Gewünschter Treffort");
+    await expect(fullView).toContainText("Noch keine Bestätigung");
     await expect(page.getByTestId("center-governance")).toBeVisible();
     await expect(
       page.getByTestId("webgemeindezentrum-full-conversation"),
     ).toBeVisible();
 
-    const activity = page.getByTestId("webgemeindezentrum-activity-summary");
-    await expect(activity).toContainText("2");
-    await expect(activity).toContainText("Anträge");
-    await expect(activity).toContainText("Gesprächsbeiträge");
+    // Leere Kennzahlen sind Rauschen: ohne Anträge steht nur ein Satz da.
+    await expect(page.getByTestId("center-governance")).toContainText(
+      "Zurzeit keine offenen Anträge.",
+    );
     await expect(
       page.getByTestId("webgemeindezentrum-map-link"),
     ).toHaveAttribute(
@@ -392,14 +393,12 @@ test.describe("Webgemeindezentrum Hammer Park", () => {
     await expect(
       page.getByTestId("webgemeindezentrum-details-error"),
     ).toBeVisible();
-    await expect(
-      page.getByTestId("webgemeindezentrum-activity-summary"),
-    ).toHaveCount(0);
     const governance = page.getByTestId("center-governance");
     await expect(governance.getByRole("alert")).toContainText(
       "Anträge können gerade nicht geladen werden.",
     );
-    await expect(governance.locator(".counts dd")).toHaveText(["—", "—", "—"]);
+    await expect(governance).not.toContainText("Zurzeit keine offenen Anträge");
+    await expect(governance).not.toContainText("0");
     await expect(
       page.getByTestId("webgemeindezentrum-full-location-state"),
     ).toContainText("Gewünschter Treffort");
@@ -501,7 +500,11 @@ test.describe("Webgemeindezentrum Hammer Park", () => {
     const summary = page.getByTestId("webgemeindezentrum-compact-summary");
     await expect(summary).toBeVisible();
     await expect(summary).toContainText("Hammer Park");
-    await expect(summary).toContainText("Ortsweberei Hamm");
+    await expect(page.getByTestId("context-panel")).toContainText(
+      "Ortsweberei Hamm",
+    );
+    // Die kompakte Stufe zeigt nur das Wesentliche, nicht den Anfang von allem.
+    await expect(page.getByTestId("center-governance")).toBeHidden();
     await expect(
       page.getByTestId("webgemeindezentrum-location-state"),
     ).toHaveText("Gewünschter Treffort");

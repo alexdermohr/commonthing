@@ -9,8 +9,8 @@ lifecycle_state: active
 role: norm
 organ: product-ui
 owner: product-ui
-last_reviewed: 2026-08-22
-review_after: 2026-10-11
+last_reviewed: 2026-12-25
+review_after: 2027-03-25
 depends_on:
   - specs.ui-state-machine
   - specs.garnrolle-knoten-faden
@@ -86,14 +86,22 @@ Das Fokuspanel ist der einzige Detail-, Entscheidungs- und Handlungsraum.
 
 Responsive Darstellung:
 
-- mobil als Bottom Sheet mit den Raststufen Vorschau, Halb und Voll;
+- mobil als Bottom Sheet mit den zwei Raststufen Kompakt und Voll;
 - auf breiten Bildschirmen als rechtes Seitenpanel.
 
-Fokus startet mobil in der Vorschau und kann bewusst erweitert werden. Komposition öffnet ausreichend groß. Alle Stufen teilen denselben Fachzustand und dieselben Inhalte; sie sind keine zusätzlichen globalen Zustände.
+Fokus startet mobil kompakt und kann bewusst erweitert werden. Komposition öffnet voll; für die Ortswahl gibt sie die Karte auf Wunsch frei und kehrt danach zurück. Beide Stufen teilen denselben Fachzustand; sie sind keine zusätzlichen globalen Zustände. Die kompakte Stufe zeigt nur Zeichen, Namen, Zustand und das Wesentliche in höchstens wenigen Zeilen, niemals den abgeschnittenen Anfang des vollen Inhalts.
+
+Gestaltungsregeln für alle Fokuspanels und die Vollansicht des Webgemeindezentrums:
+
+- jeder Eintrag beginnt mit demselben Zeichen, das er auf der Karte trägt, seinem Namen und einer ruhigen Metazeile;
+- jede Angabe erscheint genau einmal; leere Kennzahlen und Selbstbeschreibungen der Oberfläche entfallen;
+- Haarlinien und Abstand gliedern, nicht Kästen, Muster oder Verläufe;
+- jeder Abschnitt hat höchstens eine gefüllte Hauptaktion;
+- seltene Handlungen, Formulare und technische Angaben liegen zugeklappt an ihrer Stelle und bleiben per Tastatur erreichbar.
 
 Typische Tabs:
 
-- Knoten: Übersicht, Gespräch, Anträge, Verlauf;
+- Knoten: Übersicht, Gespräch, Verlauf, Anträge und bei Berechtigung Bearbeiten (Stiftsymbol mit zugänglichem Namen);
 - Garnrolle: Profil, Aktivität, Knoten;
 - Faden: Art, beteiligte Endpunkte, Zeit und vorhandene Notiz.
 

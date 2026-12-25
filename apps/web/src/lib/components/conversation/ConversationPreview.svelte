@@ -22,6 +22,9 @@
     /** A closed conversation is read, not begun. */
     readOnly?: boolean;
     heading?: string;
+    /** The surrounding tab already names the conversation visibly. */
+    headingHidden?: boolean;
+    headingLevel?: 2 | 4;
     testId?: string;
   }
 
@@ -31,6 +34,8 @@
     conversationId = null,
     readOnly = false,
     heading = "Gespräch",
+    headingHidden = false,
+    headingLevel = 4,
     testId = "conversation-preview",
   }: Props = $props();
 
@@ -81,7 +86,9 @@
 {/snippet}
 
 <section class="preview" aria-label={heading} data-testid={testId}>
-  <h4>{heading}</h4>
+  <h4 class="heading" class:sr-only={headingHidden} aria-level={headingLevel}>
+    {heading}
+  </h4>
   {#if error}<p class="error" role="alert">{error}</p>
   {:else if loading}<p class="muted" role="status">Lade Gespräch…</p>
   {:else if latest.length === 0}<p class="muted">Noch keine Beiträge.</p>
@@ -121,20 +128,26 @@
     {/if}
     {@render link(
       newConversationHref({ id: nodeId, title: nodeTitle || "Eintrag" }),
-      "Weiteres Gespräch mit eigenem Thema beginnen",
+      "Weiteres Gespräch beginnen",
     )}
   {/if}
 </section>
 
 <style>
   .preview {
+    position: relative;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.9rem;
   }
-  h4,
+  .heading,
   h5,
   p {
     margin: 0;
+  }
+  .heading {
+    font-size: 1rem;
+    line-height: 1.35;
   }
   h5 {
     margin-top: 0.5rem;

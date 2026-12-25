@@ -19,6 +19,7 @@
   import type { MapEntityViewModel } from "$lib/map/types";
   import {
     combineKnottingTags,
+    knottingTopicTag,
     splitKnottingTags,
     type KnottingTopic,
   } from "$lib/knottingTopics";
@@ -26,6 +27,11 @@
   import NodeGovernance from "$lib/components/governance/NodeGovernance.svelte";
   import ConversationPreview from "$lib/components/conversation/ConversationPreview.svelte";
   import NodeAudienceControls from "./NodeAudienceControls.svelte";
+  import PanelEmblem from "./PanelEmblem.svelte";
+  import { weaveTopicColor } from "$lib/map/weaveTheme";
+  import type { Snippet } from "svelte";
+
+  let { threads }: { threads?: Snippet } = $props();
 
   const dispatch = createEventDispatcher<{
     selectRelated: {
@@ -406,6 +412,10 @@
   let visibleTagSplit = $derived.by(() =>
     splitKnottingTags(nodeDetails?.tags || $selection?.data?.tags || []),
   );
+  let address = $derived.by(() => nodeDetails?.address || "");
+  let createdAt = $derived.by(
+    () => nodeDetails?.created_at || $selection?.data?.created_at,
+  );
   let canMutate = $derived.by(
     () =>
       $authStore.authenticated &&
@@ -438,49 +448,65 @@
   });
 </script>
 
-<div class="node-mode" class:editing>
+<div class="fp node-mode" class:editing>
   {#if archiveHref}
-    <a href={archiveHref} aria-live="polite">Knoten entfernt: Archiv öffnen</a>
+    <a class="fp-link" href={archiveHref} aria-live="polite"
+      >Knoten entfernt: Archiv öffnen</a
+    >
   {:else}
-    <h3>{nodeDetails?.title || $selection?.data?.title || $selection?.id}</h3>
+    <div class="fp-identity">
+      <PanelEmblem
+        kind="node"
+        tags={nodeDetails?.tags || $selection?.data?.tags || []}
+        nodeKind={nodeDetails?.kind || $selection?.data?.kind}
+      />
+      <div>
+        <h3 class="fp-title">
+          {nodeDetails?.title || $selection?.data?.title || $selection?.id}
+        </h3>
+        <p class="fp-meta">{kind}</p>
+      </div>
+    </div>
     {#if !editing && nodeDetails?.kind === "event"}
       <p
-        class:ghost={!nodeDetails.event_time ||
+        class="when"
+        class:past={!nodeDetails.event_time ||
           eventPhase(nodeDetails.event_time, $minuteClock) === "past"}
       >
         {eventLabel(nodeDetails.event_time, $minuteClock)}
       </p>
     {/if}
-    {#if summary}<p class="summary node-summary">{summary}</p>{/if}
+    {#if summary}<p class="fp-lead node-summary">{summary}</p>{/if}
     <div
-      class="compact-node-summary"
+      class="fp-compact fp-note"
       data-testid="node-compact-summary"
       role="region"
       aria-label="Knotenübersicht"
     >
-      <p><strong>Knotenart:</strong> {kind}</p>
+      {address || (createdAt ? `Geknüpft am ${formatDate(createdAt)}` : kind)}
     </div>
 
     {#if editing}
       <form
-        class="edit-form node-full-content"
+        class="fp-form fp-full"
         onsubmit={(event) => {
           event.preventDefault();
           void saveNode();
         }}
       >
-        <label>
+        <label class="fp-field">
           Titel
           <input
+            class="fp-control"
             bind:this={titleInput}
             bind:value={formTitle}
             maxlength="200"
             required
           />
         </label>
-        <label>
+        <label class="fp-field">
           Knotenart
-          <select bind:value={formKind} required>
+          <select class="fp-control" bind:value={formKind} required>
             <option value="" disabled>Art auswählen</option>
             {#each NODE_KIND_OPTIONS as option}
               <option value={option.id}>{option.label}</option>
@@ -495,60 +521,73 @@
             disabled={saving}
           />
         {:else if originalTime}
-          <p>Beim Wechsel der Knotenart wird der Termin entfernt.</p>
+          <p class="fp-hint">
+            Beim Wechsel der Knotenart wird der Termin entfernt.
+          </p>
         {/if}
-        <label>
+        <label class="fp-field">
           Kurzbeschreibung
-          <textarea bind:value={formSummary} maxlength="500" rows="3"
-          ></textarea>
+          <textarea
+            class="fp-control"
+            bind:value={formSummary}
+            maxlength="500"
+            rows="3"></textarea>
         </label>
-        <label>
+        <label class="fp-field">
           Ausführliche Information
-          <textarea bind:value={formInfo} maxlength="20000" rows="6"></textarea>
+          <textarea
+            class="fp-control"
+            bind:value={formInfo}
+            maxlength="20000"
+            rows="6"></textarea>
         </label>
-        <label>
+        <label class="fp-field">
           Adresse
-          <input bind:value={formAddress} maxlength="500" />
+          <input class="fp-control" bind:value={formAddress} maxlength="500" />
         </label>
-        <p class="field-help">Ohne Kartenort: beide Koordinaten leer lassen.</p>
-        <div class="coordinate-grid">
-          <label>
+        <div class="coordinates">
+          <label class="fp-field">
             Breitengrad
-            <input bind:value={formLat} inputmode="decimal" />
+            <input
+              class="fp-control"
+              bind:value={formLat}
+              inputmode="decimal"
+            />
           </label>
-          <label>
+          <label class="fp-field">
             Längengrad
-            <input bind:value={formLon} inputmode="decimal" />
+            <input
+              class="fp-control"
+              bind:value={formLon}
+              inputmode="decimal"
+            />
           </label>
+          <p class="fp-hint">Ohne Kartenort: beide Koordinaten leer lassen.</p>
         </div>
         <KnottingTopicsSelector
           id="edit-knot-topics"
           bind:value={formTopics}
           disabled={saving}
         />
-        <label>
+        <label class="fp-field">
           Weitere Schlagwörter, durch Kommas getrennt
-          <input bind:value={formKeywords} />
-          <span class="field-help">
-            Freie Schlagwörter ergänzen Suche und Beschreibung; sie ersetzen die
-            ausgewählten Themen nicht.
-          </span>
+          <input class="fp-control" bind:value={formKeywords} />
         </label>
 
-        {#if mutationError}<p class="error" role="alert">
+        {#if mutationError}<p class="fp-error" role="alert">
             {mutationError}
           </p>{/if}
         {#if conflictNode}
-          <section class="conflict-current" aria-label="Aktueller Serverstand">
-            <strong>Aktueller Stand in commonThing</strong>
-            <dl>
+          <section class="conflict" aria-label="Aktueller Serverstand">
+            <h4 class="fp-heading">Aktueller Stand in commonThing</h4>
+            <dl class="fp-facts">
               <div>
                 <dt>Titel</dt>
                 <dd>{conflictNode.title}</dd>
               </div>
               <div>
                 <dt>Knotenart</dt>
-                <dd>{conflictNode.kind}</dd>
+                <dd>{nodeKindLabel(conflictNode.kind)}</dd>
               </div>
               {#if conflictNode.kind === "event"}<div>
                   <dt>Termin</dt>
@@ -563,7 +602,7 @@
                   <dd>{conflictNode.info}</dd>
                 </div>{/if}
               {#if conflictNode.address}<div>
-                  <dt>Adresse (optional)</dt>
+                  <dt>Adresse</dt>
                   <dd>{conflictNode.address}</dd>
                 </div>{/if}
               {#if conflictTagSplit.topics.length}<div>
@@ -577,24 +616,20 @@
             </dl>
           </section>
         {/if}
-        <div class="form-actions">
+        <div class="fp-actions">
           <button
             type="button"
-            class="secondary"
+            class="fp-button"
             onclick={cancelEdit}
             disabled={saving}>Abbrechen</button
           >
-          <button type="submit" class="primary" disabled={saving}
+          <button type="submit" class="fp-button primary" disabled={saving}
             >{saving ? "Speichert…" : "Änderungen speichern"}</button
           >
         </div>
       </form>
     {:else}
-      <div
-        class="tabs node-tabs node-full-content"
-        role="tablist"
-        aria-label="Knoten-Tabs"
-      >
+      <div class="tabs fp-full" role="tablist" aria-label="Knoten-Tabs">
         <button
           class:active={activeTab === "uebersicht"}
           onclick={() => setTab("uebersicht")}
@@ -638,22 +673,29 @@
         >
         {#if canMutate}
           <button
+            class="edit-tab"
             class:active={activeTab === "bearbeiten"}
             onclick={() => setTab("bearbeiten")}
             onkeydown={handleKeydown}
             role="tab"
             aria-selected={activeTab === "bearbeiten"}
             aria-controls="panel-bearbeiten"
+            aria-label="Bearbeiten"
+            title="Bearbeiten"
             id="tab-bearbeiten"
             bind:this={editTab}
-            tabindex={activeTab === "bearbeiten" ? 0 : -1}>Bearbeiten</button
+            tabindex={activeTab === "bearbeiten" ? 0 : -1}
           >
+            <svg viewBox="0 0 20 20" aria-hidden="true">
+              <path d="M4 16l.8-3.4L13.4 4l2.6 2.6-8.6 8.6zM11.7 5.7l2.6 2.6" />
+            </svg>
+          </button>
         {/if}
       </div>
 
-      <div class="tab-content node-full-content">
+      <div class="fp-full">
         <div
-          class="overview"
+          class="fp-stack"
           id="panel-uebersicht"
           role="tabpanel"
           aria-labelledby="tab-uebersicht"
@@ -661,50 +703,65 @@
           hidden={activeTab !== "uebersicht"}
         >
           {#if activeTab === "uebersicht"}
-            {#if isLoadingDetails}<p class="ghost">Lade Details…</p>
+            {#if isLoadingDetails}<p class="fp-note">Lade Details…</p>
             {:else}
-              {#if nodeDetails?.address}<p>
-                  <strong>Adresse:</strong>
-                  {nodeDetails.address}
-                </p>{/if}
               {#if nodeDetails?.info}<p class="long-info">
-                  <strong>Information:</strong>
                   {nodeDetails.info}
                 </p>{/if}
-              {#if visibleTagSplit.topics.length}<p>
-                  <strong>Themen:</strong>
-                  {visibleTagSplit.topics.join(", ")}
-                </p>{/if}
-              {#if visibleTagSplit.keywords.length}<p>
-                  <strong>Schlagwörter:</strong>
-                  {visibleTagSplit.keywords.join(", ")}
-                </p>{/if}
-              {#if nodeDetails?.created_at || $selection?.data?.created_at}<p>
-                  <strong>Geknüpft am:</strong>
-                  {formatDate(
-                    nodeDetails?.created_at || $selection?.data?.created_at,
-                  )}
-                </p>{/if}
-              <p><strong>Knotenart:</strong> {kind}</p>
+              {#if visibleTagSplit.topics.length}
+                <ul class="fp-chips" aria-label="Themen">
+                  {#each visibleTagSplit.topics as topic (topic)}<li>
+                      <i
+                        style:--chip-color={weaveTopicColor(
+                          knottingTopicTag(topic),
+                        )}
+                        aria-hidden="true"
+                      ></i>{topic}
+                    </li>{/each}
+                </ul>
+              {/if}
+              {#if visibleTagSplit.keywords.length}
+                <ul class="fp-chips quiet" aria-label="Schlagwörter">
+                  {#each visibleTagSplit.keywords as keyword (keyword)}<li>
+                      {keyword}
+                    </li>{/each}
+                </ul>
+              {/if}
+              {#if address || createdAt}
+                <dl class="fp-facts">
+                  {#if address}<div>
+                      <dt>Adresse</dt>
+                      <dd>{address}</dd>
+                    </div>{/if}
+                  {#if createdAt}<div>
+                      <dt>Geknüpft</dt>
+                      <dd>{formatDate(createdAt)}</dd>
+                    </div>{/if}
+                </dl>
+              {/if}
               {#if nodeDetails?.participants?.length}
-                <div class="participants">
-                  <p><strong>Beteiligte Garnrollen</strong></p>
-                  <ul>
+                <section class="fp-section" aria-labelledby="node-people">
+                  <h4 id="node-people">Beteiligte</h4>
+                  <ul class="fp-rows">
                     {#each nodeDetails.participants as participant}<li>
                         <button
                           type="button"
+                          class="fp-row"
                           onclick={() =>
                             dispatch("selectRelated", {
                               type: "garnrolle",
                               id: participant.account_id,
                             })}
-                          >{participant.account_title ||
-                            participant.account_id}</button
+                          ><span
+                            >{participant.account_title ||
+                              participant.account_id}</span
+                          ></button
                         >
                       </li>{/each}
                   </ul>
-                </div>
+                </section>
               {/if}
+              {@render threads?.()}
               {#if SimilarNodesComponent}
                 <SimilarNodesComponent
                   sourceId={nodeDetails?.id || $selection?.id || ""}
@@ -733,6 +790,7 @@
                 nodeId={nodeDetails?.id || $selection?.id || ""}
                 nodeTitle={nodeDetails?.title || $selection?.data?.title || ""}
                 heading="Gespräch zu diesem Eintrag"
+                headingHidden
               />
             {/key}
           {/if}
@@ -746,7 +804,7 @@
           hidden={activeTab !== "verlauf"}
         >
           {#if activeTab === "verlauf"}
-            {#if isLoadingDetails}<p class="ghost">Lade Verlauf…</p>
+            {#if isLoadingDetails}<p class="fp-note">Lade Verlauf…</p>
             {:else if timelineEvents.length}<ul class="timeline">
                 {#each timelineEvents as event}<li>
                     <span class="date">{formatDate(event.date)}</span><span
@@ -758,6 +816,7 @@
                         <span>Urheber:</span>
                         <button
                           type="button"
+                          class="fp-link"
                           aria-label={`Garnrolle ${currentCreatorTitle} öffnen`}
                           onclick={() =>
                             dispatch("selectRelated", {
@@ -769,7 +828,7 @@
                       </span>{/if}
                   </li>{/each}
               </ul>
-            {:else}<p class="ghost">Noch kein Verlauf.</p>{/if}
+            {:else}<p class="fp-note">Noch kein Verlauf.</p>{/if}
           {/if}
         </div>
 
@@ -784,10 +843,6 @@
             {#key nodeDetails?.id || $selection?.id || ""}
               <NodeGovernance
                 nodeId={nodeDetails?.id || $selection?.id || ""}
-                nodeTitle={nodeDetails?.title ||
-                  $selection?.data?.title ||
-                  $selection?.id ||
-                  "Knoten"}
               />
             {/key}
           {/if}
@@ -795,7 +850,7 @@
 
         {#if canMutate}
           <div
-            class="mutation-actions"
+            class="fp-stack"
             id="panel-bearbeiten"
             role="tabpanel"
             aria-labelledby="tab-bearbeiten"
@@ -803,11 +858,13 @@
             hidden={activeTab !== "bearbeiten"}
           >
             {#if activeTab === "bearbeiten"}
-              {#if mutationError}<p class="error" role="alert">
+              {#if mutationError}<p class="fp-error" role="alert">
                   {mutationError}
                 </p>{/if}
-              <button type="button" class="secondary" onclick={beginEdit}
-                >Bearbeiten</button
+              <button
+                type="button"
+                class="fp-button primary"
+                onclick={beginEdit}>Angaben ändern</button
               >
               {#if nodeDetails?.created_by_account_id && nodeDetails.created_by_account_id === $authStore.account_id}
                 {#key nodeDetails.id}
@@ -822,46 +879,46 @@
                   />
                 {/key}
               {/if}
-              {#if deleteConfirmationOpen}
-                <div class="delete-confirmation" aria-live="polite">
-                  <p><strong>Knoten wirklich entfernen?</strong></p>
-                  <p>
-                    Alle verbundenen Fäden werden entfernt. Bestehende
-                    Gesprächsbeiträge bleiben als schreibgeschütztes Archiv
-                    erhalten.
-                  </p>
-                  <div class="delete-confirmation-actions">
-                    <button
-                      type="button"
-                      class="secondary"
-                      bind:this={deleteCancelButton}
-                      onclick={cancelNodeRemoval}
-                      onkeydown={handleDeleteConfirmationKeydown}
-                      disabled={deleting}>Abbrechen</button
-                    >
-                    <button
-                      type="button"
-                      class="danger danger-solid"
-                      onclick={removeNode}
-                      onkeydown={handleDeleteConfirmationKeydown}
-                      disabled={deleting}
-                      >{deleting ? "Wird entfernt…" : "Jetzt entfernen"}</button
-                    >
+              <div class="fp-section">
+                {#if deleteConfirmationOpen}
+                  <div class="delete-confirmation" aria-live="polite">
+                    <p><strong>Knoten wirklich entfernen?</strong></p>
+                    <p>
+                      Alle verbundenen Fäden werden entfernt. Bestehende
+                      Gesprächsbeiträge bleiben als schreibgeschütztes Archiv
+                      erhalten.
+                    </p>
+                    <div class="fp-actions">
+                      <button
+                        type="button"
+                        class="fp-button"
+                        bind:this={deleteCancelButton}
+                        onclick={cancelNodeRemoval}
+                        onkeydown={handleDeleteConfirmationKeydown}
+                        disabled={deleting}>Abbrechen</button
+                      >
+                      <button
+                        type="button"
+                        class="fp-button danger solid"
+                        onclick={removeNode}
+                        onkeydown={handleDeleteConfirmationKeydown}
+                        disabled={deleting}
+                        >{deleting
+                          ? "Wird entfernt…"
+                          : "Jetzt entfernen"}</button
+                      >
+                    </div>
                   </div>
-                </div>
-              {:else}
-                <button
-                  type="button"
-                  class="danger"
-                  bind:this={deleteTriggerButton}
-                  onclick={requestNodeRemoval}
-                  disabled={deleting}>Aus dem Gewebe entfernen</button
-                >
-              {/if}
-              <p class="collective-note">
-                Eigene Knoten kannst du selbst pflegen. Weber können zusätzlich
-                gemeinschaftliche Knoten weiterentwickeln.
-              </p>
+                {:else}
+                  <button
+                    type="button"
+                    class="fp-button danger start"
+                    bind:this={deleteTriggerButton}
+                    onclick={requestNodeRemoval}
+                    disabled={deleting}>Aus dem Gewebe entfernen</button
+                  >
+                {/if}
+              </div>
             {/if}
           </div>
         {/if}
@@ -871,247 +928,73 @@
 </div>
 
 <style>
-  h3 {
-    margin: 0;
-    font-size: 1.5rem;
-    line-height: 1.2;
-  }
-  .compact-node-summary {
-    display: none;
-  }
   .node-mode.editing .node-summary {
     display: none;
   }
-  .node-tabs {
-    gap: 0;
-    flex-wrap: wrap;
-  }
-  .node-tabs > button {
-    flex: 1 0 auto;
-    max-width: 100%;
-    padding-inline: 0.25rem;
-    line-height: 1.15;
-    overflow-wrap: normal;
-    white-space: nowrap;
-  }
-  .tab-content > [hidden] {
+  [hidden] {
     display: none;
   }
-  .summary {
+  .when {
+    font-weight: 650;
+  }
+  .when.past {
     color: var(--muted);
-    margin: 0.5rem 0 1.25rem;
-  }
-  .ghost,
-  .collective-note {
-    color: var(--muted);
-    font-size: 0.9rem;
-  }
-  .overview > p {
-    margin: 0 0 0.65rem;
-    font-size: 0.95rem;
-  }
-  .long-info {
-    white-space: pre-wrap;
-  }
-  .participants {
-    margin-top: 1rem;
-    padding-top: 1rem;
-    border-top: 1px solid var(--panel-border);
-  }
-  .mutation-actions {
-    padding-top: 0.25rem;
-  }
-  .field-help {
-    display: block;
-    margin-top: 0.35rem;
-    color: var(--muted);
-    font-size: 0.85rem;
     font-weight: 400;
   }
-  .participants p,
-  .collective-note {
-    margin: 0 0 0.5rem;
+  .long-info {
+    line-height: 1.55;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
   }
-  .participants ul {
-    list-style: none;
-    padding: 0;
-    margin: 0;
+  .tabs .edit-tab {
+    flex: 0 0 44px;
     display: grid;
-    gap: 0.5rem;
+    place-items: center;
   }
-  .participants button {
-    width: 100%;
-    min-height: 44px;
-    padding: 0.65rem 0.75rem;
-    border: 1px solid var(--panel-border-strong);
-    border-radius: 8px;
-    background: var(--panel-solid);
-    color: var(--text);
-    text-align: left;
-    font-weight: 600;
-    cursor: pointer;
-  }
-  .participants button:hover,
-  .participants button:focus-visible {
-    border-color: var(--accent);
+  .edit-tab svg {
+    width: 18px;
+    height: 18px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
   .creator {
     display: flex;
     align-items: center;
     flex-wrap: wrap;
-    gap: 0.25rem;
-    margin-top: 0.25rem;
+    gap: 0.35rem;
     color: var(--muted);
-    font-size: 0.85rem;
+    font-size: 0.9rem;
   }
   .creator button {
     min-width: 44px;
-    min-height: 44px;
     max-width: 100%;
-    padding: 0.35rem 0.25rem;
+    padding: 0;
     border: 0;
-    border-radius: 0.25rem;
     background: transparent;
-    color: var(--text);
-    font: inherit;
-    font-weight: 650;
     overflow-wrap: anywhere;
-    white-space: normal;
     text-align: left;
-    text-decoration: underline;
-    text-underline-offset: 0.15em;
     cursor: pointer;
   }
-  .creator button:hover {
-    color: var(--accent);
-  }
-  .creator button:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
-  }
-  .edit-form,
-  .mutation-actions {
+  .coordinates {
     display: grid;
-    gap: 0.85rem;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.4rem 0.75rem;
   }
-  .edit-form {
-    margin-top: 1rem;
+  .coordinates p {
+    grid-column: 1 / -1;
   }
-  .edit-form label {
-    display: grid;
-    gap: 0.35rem;
-    font-size: 0.9rem;
-    font-weight: 650;
-  }
-  .edit-form input,
-  .edit-form textarea {
-    width: 100%;
-    box-sizing: border-box;
-    padding: 0.7rem;
-    border: 1px solid var(--panel-border-strong);
-    border-radius: 8px;
-    background: var(--panel-solid);
-    color: var(--text);
-    font: inherit;
-  }
-  .coordinate-grid,
-  .form-actions {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0.75rem;
-  }
-  .form-actions button,
-  .mutation-actions > button {
-    min-height: 44px;
-    border-radius: 8px;
-    padding: 0.65rem 0.85rem;
-    font: inherit;
-    font-weight: 700;
-    cursor: pointer;
-  }
-  .primary {
-    border: 1px solid var(--accent);
-    background: var(--accent);
-    color: var(--panel-solid);
-  }
-  .secondary {
-    border: 1px solid var(--panel-border-strong);
-    background: var(--panel-solid);
-    color: var(--text);
-  }
-  .danger {
-    border: 1px solid #a33;
-    background: transparent;
-    color: #a33;
-  }
+  .conflict,
   .delete-confirmation {
     display: grid;
-    gap: 0.65rem;
-    padding: 0.8rem;
-    border: 1px solid color-mix(in srgb, #a33 45%, var(--panel-border));
-    border-radius: 8px;
-    background: color-mix(in srgb, #a33 6%, var(--panel-solid));
+    gap: 0.75rem;
+    padding: 1rem;
+    border: 1px solid color-mix(in srgb, var(--danger) 40%, transparent);
+    border-radius: var(--radius);
   }
-  .delete-confirmation p {
-    margin: 0;
-  }
-  .delete-confirmation-actions {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 0.65rem;
-  }
-  .delete-confirmation-actions button {
-    min-height: 44px;
-    border-radius: 8px;
-    padding: 0.65rem 0.85rem;
-    font: inherit;
-    font-weight: 700;
-    cursor: pointer;
-  }
-  .danger-solid {
-    background: #a33;
-    color: white;
-  }
-  button:disabled {
-    cursor: wait;
-    opacity: 0.65;
-  }
-  .error {
-    margin: 0;
-    color: #a33;
-    font-weight: 650;
-  }
-  .conflict-current {
-    border: 1px solid color-mix(in srgb, #a33 35%, transparent);
-    border-radius: 0.5rem;
-    padding: 0.75rem;
-  }
-  .conflict-current dl {
-    display: grid;
-    gap: 0.4rem;
-    margin: 0.55rem 0 0;
-  }
-  .conflict-current dl div {
-    display: grid;
-    grid-template-columns: minmax(6rem, auto) 1fr;
-    gap: 0.65rem;
-  }
-  .conflict-current dt {
-    font-weight: 600;
-  }
-  .conflict-current dd {
-    margin: 0;
-    overflow-wrap: anywhere;
+  .conflict dd {
     white-space: pre-wrap;
-  }
-  @media (max-width: 420px) {
-    .node-tabs > button {
-      padding-inline: 0.35rem;
-      font-size: 0.875rem;
-    }
-    .coordinate-grid,
-    .form-actions {
-      grid-template-columns: 1fr;
-    }
   }
 </style>

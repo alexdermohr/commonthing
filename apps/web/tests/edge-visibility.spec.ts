@@ -45,6 +45,8 @@ for (const mode of [
       await waitForMapReady(page);
       await page.getByTestId("marker-node-" + node.id).press("Enter");
       const panel = page.getByTestId("context-panel");
+      // The compact phone stage shows the essentials; threads are a detail.
+      if (mode === "available") await page.getByTestId("sheet-handle").click();
       await panel.getByRole("button", { name: "Faden öffnen" }).click();
       const thread = panel.getByRole("region", { name: "Fadenverlauf" });
       if (mode === "available") {

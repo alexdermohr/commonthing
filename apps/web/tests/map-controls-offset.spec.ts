@@ -208,7 +208,7 @@ test.describe("MapLibre control placement", () => {
   });
 
   for (const [viewportWidth, expectedPanelWidth] of [
-    [1024, 320],
+    [1024, 340],
     [1200, 360],
     [1440, 400],
   ] as const) {

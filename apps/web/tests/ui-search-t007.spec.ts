@@ -477,7 +477,7 @@ test.describe("T007 authorized server search contract", () => {
       .getByRole("button", { name: "Ähnliche Knoten suchen" })
       .click();
     await expect(section).toContainText(
-      "Die semantische Ergänzung ist gerade nicht verfügbar; die Vorschläge stammen aus dem lexikalischen Serverpfad.",
+      "Die semantische Ergänzung ist gerade nicht verfügbar; die Vorschläge beruhen nur auf gleichen Wörtern.",
     );
     await expect(section).toContainText("Keine ähnlichen Knoten gefunden.");
   });
