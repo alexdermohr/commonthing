@@ -160,7 +160,7 @@ Schema: `contracts/audit-report-truth.schema.json`
     "The report reflects repository files only and does not execute product runtime checks."
   ],
   "schema_version": 2,
-  "source_snapshot_sha256": "069adc51832c7008692cc786b87fe23ebacb7e267ad4cbcb5df54fe2c5590bbd",
+  "source_snapshot_sha256": "8c33e5a7a630885aa176d94b411125509388e4687b76695b307b19025179be35",
   "sources": [
     {
       "path": "docs/reports/agent-readiness-audit.md",
@@ -344,7 +344,7 @@ Schema: `contracts/audit-report-truth.schema.json`
     },
     {
       "path": "docs/reports/passkey-register-verify-prep.md",
-      "sha256": "c6ab2043919bbb18abf6bc49a5b5d134fd740ee8a849933f340a2fd8c0966dfe"
+      "sha256": "af388e3421ddb2af59ef35b0f85ae1d3c67af432b41489c389028dbdc65b1a31"
     },
     {
       "path": "docs/reports/planning-registration-findings.md",
