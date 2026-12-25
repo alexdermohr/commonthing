@@ -14,7 +14,7 @@
     declineCircle,
     withdrawCircleInvitation,
   } from "$lib/api/audienceCircles";
-  import { formatDateTime } from "$lib/utils/formatDate";
+  import { formatRecent } from "$lib/utils/conversationTime";
 
   const emptyPage = (): PersonalEventPage => ({
     items: [],
@@ -26,6 +26,18 @@
   let olderLoading = $state(false);
   let busyId = $state<string | null>(null);
   let error = $state("");
+  let outcome = $state("");
+  // What still waits for this account stays in view; the rest is history.
+  const waiting = (event: PersonalEvent) =>
+    event.read_at === null ||
+    (event.actionable && event.event_kind === "circle_invited");
+  let open = $derived(notices.items.filter(waiting));
+  let earlier = $derived(notices.items.filter((event) => !waiting(event)));
+  const OUTCOME = {
+    accept: "Du gehörst jetzt zur Gemeinschaft.",
+    decline: "Einladung abgelehnt.",
+    withdraw: "Einladung zurückgezogen.",
+  };
   let revision = 0;
   let boundOwner: string | null | undefined;
   // Bound refresh work even if a user has browsed thousands of old messages.
@@ -155,6 +167,7 @@
     const actor = $authStore.account_id;
     busyId = event.id;
     error = "";
+    outcome = "";
     try {
       if (action === "accept") {
         await acceptCircle(event.circle_id, event.invitation_created_at);
@@ -195,6 +208,7 @@
             : item,
         ),
       };
+      outcome = OUTCOME[action];
       await refresh();
       if (ackFailed) {
         error =
@@ -236,6 +250,7 @@
     busyId = null;
     olderLoading = false;
     error = "";
+    outcome = "";
     // Refresh reads the current inbox synchronously before its first await.
     // Do not subscribe the auth identity effect to inbox changes.
     if (owner) untrack(() => void refresh());
@@ -255,159 +270,198 @@
   });
 </script>
 
+{#snippet entry(event: PersonalEvent)}
+  <li class:unread={event.read_at === null}>
+    <strong>{event.circle_name ?? "Gemeinschaft"}</strong>
+    <p>{event.content}</p>
+    <div class="meta">
+      <time datetime={event.created_at}>{formatRecent(event.created_at)}</time>
+      {#if event.event_kind === "circle_invited" && !event.actionable}
+        <span class="closed">Einladung nicht mehr offen</span>
+      {/if}
+      {#if event.read_at === null}
+        <button
+          type="button"
+          class="quiet"
+          disabled={busyId !== null}
+          onclick={() => markRead(event)}>Als gelesen markieren</button
+        >
+      {/if}
+    </div>
+    {#if event.actionable && event.circle_id && event.invitation_created_at}
+      <div class="actions">
+        {#if event.event_kind === "circle_invited"}
+          <button
+            type="button"
+            class="primary"
+            disabled={busyId !== null}
+            onclick={() => respond(event, "accept")}>Annehmen</button
+          >
+          <button
+            type="button"
+            disabled={busyId !== null}
+            onclick={() => respond(event, "decline")}>Ablehnen</button
+          >
+        {:else if event.event_kind === "circle_invitation_sent" && event.target_account_id}
+          <button
+            type="button"
+            disabled={busyId !== null}
+            onclick={() => respond(event, "withdraw")}
+            >Einladung zurückziehen</button
+          >
+        {/if}
+      </div>
+    {/if}
+  </li>
+{/snippet}
+
 <section
   id="ereignisse"
-  class="personal-events"
-  aria-labelledby="personal-event-title"
+  aria-label="Mitteilungen"
+  aria-busy={loading}
   data-testid="personal-events-inbox"
 >
-  <div class="personal-events-heading">
-    <h3 id="personal-event-title">Persönliche Mitteilungen</h3>
-    {#if notices.unread_count > 0}
-      <span
-        class="personal-event-count"
-        aria-label={`${notices.unread_count} ungelesene persönliche Mitteilungen`}
-        >{notices.unread_count}</span
-      >
-    {/if}
-  </div>
   {#if error}<p role="alert" class="personal-error">{error}</p>{/if}
-  {#if loading && notices.items.length === 0}
-    <p class="muted">Persönliche Mitteilungen werden geladen…</p>
-  {:else if notices.items.length === 0}
-    <!-- A failed request must not read like an empty inbox. -->
-    {#if !error}<p class="muted">Keine persönlichen Mitteilungen.</p>{/if}
-  {:else}
-    <ul class="personal-event-list">
-      {#each notices.items as event (event.id)}
-        <li class:unread={event.read_at === null}>
-          <div class="personal-event-body">
-            <strong>{event.circle_name ?? "Gemeinschaft"}</strong>
-            <p>{event.content}</p>
-            <time datetime={event.created_at}
-              >{formatDateTime(event.created_at)}</time
-            >
-          </div>
-          {#if event.actionable && event.circle_id && event.invitation_created_at}
-            <div class="personal-event-actions">
-              {#if event.event_kind === "circle_invited"}
-                <button
-                  type="button"
-                  disabled={busyId !== null}
-                  onclick={() => respond(event, "accept")}>Annehmen</button
-                >
-                <button
-                  type="button"
-                  disabled={busyId !== null}
-                  onclick={() => respond(event, "decline")}>Ablehnen</button
-                >
-              {:else if event.event_kind === "circle_invitation_sent" && event.target_account_id}
-                <button
-                  type="button"
-                  disabled={busyId !== null}
-                  onclick={() => respond(event, "withdraw")}
-                  >Einladung zurückziehen</button
-                >
-              {/if}
-            </div>
-          {:else if event.event_kind === "circle_invited" || event.event_kind === "circle_invitation_sent"}
-            <span class="muted">Einladung nicht mehr offen</span>
-          {/if}
-          {#if event.read_at === null}
-            <button
-              type="button"
-              class="personal-read"
-              disabled={busyId !== null}
-              onclick={() => markRead(event)}>Als gelesen markieren</button
-            >
-          {/if}
-        </li>
-      {/each}
+  <p role="status" class="outcome">{outcome}</p>
+  {#if open.length}
+    <h2>
+      Mitteilungen
+      {#if notices.unread_count > 0}
+        <span
+          class="personal-event-count"
+          aria-label={`${notices.unread_count} ungelesene persönliche Mitteilungen`}
+          >{notices.unread_count}</span
+        >
+      {/if}
+    </h2>
+    <ul>
+      {#each open as event (event.id)}{@render entry(event)}{/each}
     </ul>
-    {#if notices.has_more}
-      <button
-        type="button"
-        class="personal-more"
-        disabled={olderLoading}
-        onclick={loadOlder}
-        >{olderLoading ? "Lade…" : "Ältere Mitteilungen laden"}</button
-      >
-    {/if}
+  {/if}
+  {#if earlier.length || notices.has_more}
+    <details data-testid="earlier-personal-events">
+      <summary>Frühere Mitteilungen</summary>
+      <ul>
+        {#each earlier as event (event.id)}{@render entry(event)}{/each}
+      </ul>
+      {#if notices.has_more}
+        <button
+          type="button"
+          class="personal-more"
+          disabled={olderLoading}
+          onclick={loadOlder}
+          >{olderLoading ? "Lade…" : "Ältere Mitteilungen laden"}</button
+        >
+      {/if}
+    </details>
   {/if}
 </section>
 
 <style>
-  .personal-events {
-    border-bottom: 1px solid var(--panel-border-strong);
-    padding: 0.55rem 0 0.85rem;
+  section:has(li) {
+    border-bottom: 1px solid var(--panel-border);
+    margin-bottom: 0.35rem;
   }
-  .personal-events-heading {
+  h2 {
     display: flex;
-    flex-wrap: wrap;
-    gap: 0.45rem;
     align-items: center;
     justify-content: space-between;
-    margin-bottom: 0.6rem;
-  }
-  .personal-events-heading h3 {
-    font-size: 0.95rem;
     margin: 0;
+    padding: 0.5rem 0.7rem 0;
+    color: var(--muted);
+    font-size: 0.85rem;
+    font-weight: 650;
   }
   .personal-event-count {
-    display: inline-block;
+    box-sizing: border-box;
+    min-width: 1.4rem;
+    padding: 0.1rem 0.35rem;
     border-radius: 999px;
     background: var(--accent);
     color: var(--bg);
-    padding: 0.15rem 0.45rem;
-    font-size: 0.76rem;
+    font-size: 0.75rem;
+    text-align: center;
   }
-  .personal-event-list {
-    padding: 0;
+  ul {
     margin: 0;
+    padding: 0;
     list-style: none;
-    display: grid;
-    gap: 0.4rem;
   }
-  .personal-event-list li {
-    border: 1px solid var(--panel-border-strong);
-    border-radius: 0.7rem;
-    padding: 0.65rem;
+  li {
+    padding: 0.7rem;
   }
-  .personal-event-list li.unread {
-    border-color: var(--accent);
+  li + li {
+    border-top: 1px solid var(--panel-border);
   }
-  .personal-event-body p {
-    margin: 0.3rem 0;
+  li p {
+    margin: 0.15rem 0 0;
     overflow-wrap: anywhere;
   }
-  .personal-event-body time {
+  .meta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    min-height: 2rem;
     color: var(--muted);
-    font-size: 0.75rem;
+    font-size: 0.8rem;
   }
-  .personal-event-actions {
+  .closed {
+    margin-right: auto;
+  }
+  .actions {
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
-    margin-top: 0.6rem;
+    margin-top: 0.35rem;
   }
-  .personal-event-actions button,
-  .personal-read,
-  .personal-more {
+  button {
     min-height: 44px;
+    padding: 0 1rem;
     border: 1px solid var(--panel-border-strong);
     border-radius: 999px;
-    padding: 0.45rem 1rem;
     background: transparent;
     color: var(--text);
-    cursor: pointer;
     font: inherit;
+    font-weight: 650;
+    cursor: pointer;
   }
-  .personal-read {
-    margin-top: 0.45rem;
-    font-size: 0.78rem;
+  .primary {
+    border-color: transparent;
+    background: var(--accent);
+    color: var(--bg);
+  }
+  .quiet {
+    padding: 0;
+    border: 0;
+    color: var(--accent);
+  }
+  button:disabled {
+    cursor: wait;
+    opacity: 0.6;
+  }
+  summary {
+    display: list-item;
+    padding: 0.75rem 0.7rem;
+    color: var(--muted);
+    font-size: 0.85rem;
+    font-weight: 650;
+    cursor: pointer;
   }
   .personal-more {
-    margin-top: 0.6rem;
+    margin: 0.35rem 0.7rem 0.7rem;
+  }
+  :is(button, summary):focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .personal-error,
+  .outcome:not(:empty) {
+    margin: 0;
+    padding: 0.7rem;
+  }
+  .outcome:empty {
+    margin: 0;
   }
   .personal-error {
     color: var(--danger);

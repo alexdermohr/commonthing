@@ -283,9 +283,8 @@ test("real PostgreSQL browsers: personal invitations are private, actionable and
     const guestPage = await guestContext.newPage();
     await guestPage.goto("/nachrichten");
     const guestInbox = guestPage.getByTestId("personal-events-inbox");
-    await expect(
-      guestInbox.getByText("Keine persönlichen Mitteilungen."),
-    ).toBeVisible();
+    await expect(guestInbox).toHaveAttribute("aria-busy", "false");
+    await expect(guestInbox.getByRole("listitem")).toHaveCount(0);
     await expect(guestInbox.getByText(houseName)).toHaveCount(0);
     for (const context of [aContext, bContext, cContext]) {
       const direct = await context.request.get(api("/direct-conversations"));

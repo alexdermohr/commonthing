@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, onMount, tick, untrack } from "svelte";
-  import { goto } from "$app/navigation";
+  import { afterNavigate, goto } from "$app/navigation";
   import { page } from "$app/stores";
   import { authStore } from "$lib/auth/store";
   import type { ConversationMessage } from "$lib/api/nodeConversation";
@@ -20,8 +20,12 @@
   } from "$lib/api/directMessages";
   import "$lib/styles/page-system.css";
   import PersonalEventsInbox from "$lib/components/PersonalEventsInbox.svelte";
-  import { formatRecent } from "$lib/utils/conversationTime";
-  import { formatDateTime } from "$lib/utils/formatDate";
+  import {
+    dayKey,
+    formatDay,
+    formatRecent,
+    formatTime,
+  } from "$lib/utils/conversationTime";
 
   let conversations: DirectConversation[] = $state([]);
   let selected: DirectConversation | null = $state(null);
@@ -49,6 +53,14 @@
   let accountGeneration = 0;
   let boundAccount: string | null | undefined;
   let authChecked = $state(false);
+  let backLink: HTMLAnchorElement | undefined = $state();
+  let moreMenu: HTMLDetailsElement | undefined = $state();
+  // True while the list lies directly behind the conversation in the history.
+  let openedFromList = false;
+
+  /** Below this width a conversation takes the place of the list. */
+  const isNarrow = () => window.matchMedia("(max-width: 720px)").matches;
+  const urlConversationId = () => $page.url.searchParams.get("id");
 
   function accountIsCurrent(generation: number): boolean {
     return (
@@ -185,6 +197,80 @@
         loadingConversation = false;
       }
     }
+  }
+
+  /** A conversation is an address: it survives a reload and leads back. */
+  async function openConversation(
+    conversation: DirectConversation,
+  ): Promise<void> {
+    const narrow = isNarrow();
+    const selecting = selectConversation(conversation);
+    if (urlConversationId() !== conversation.id) {
+      openedFromList = false;
+      await goto(`/nachrichten?id=${encodeURIComponent(conversation.id)}`, {
+        replaceState: !narrow,
+        keepFocus: true,
+        noScroll: !narrow,
+      });
+      // Only now is there an entry to go back to.
+      openedFromList = narrow && urlConversationId() === conversation.id;
+    }
+    if (narrow && selected?.id === conversation.id) {
+      await tick();
+      backLink?.focus();
+    }
+    await selecting;
+  }
+
+  function closeConversation(): void {
+    const closed = selected?.id;
+    selectionGeneration += 1;
+    olderRequest?.abort();
+    olderRequest = null;
+    olderCursor = null;
+    loadingOlder = false;
+    selected = null;
+    messages = [];
+    loadingConversation = false;
+    error = "";
+    void tick().then(() =>
+      document.getElementById(`unterhaltung-${closed}`)?.focus(),
+    );
+  }
+
+  function backToList(event: MouseEvent): void {
+    if (event.button || event.ctrlKey || event.metaKey || event.shiftKey)
+      return;
+    event.preventDefault();
+    if (openedFromList) {
+      history.back();
+      return;
+    }
+    closeConversation();
+    void goto("/nachrichten", { replaceState: true, keepFocus: true });
+  }
+
+  // Opening a conversation here selects it before the address changes. Any
+  // other step, such as the browser's back or the site menu, is followed.
+  afterNavigate(({ type }) => {
+    if (!initialized) return;
+    if (type === "popstate") openedFromList = false;
+    const id = urlConversationId();
+    // ?mit= opens its own conversation as soon as the server has named it.
+    if (id === (selected?.id ?? null) || $page.url.searchParams.has("mit"))
+      return;
+    const target = conversations.find((item) => item.id === id);
+    if (target) void selectConversation(target);
+    else if (selected) closeConversation();
+  });
+
+  function closeMoreMenu(event: MouseEvent | KeyboardEvent): void {
+    if (!moreMenu?.open) return;
+    if (event instanceof KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      moreMenu.querySelector("summary")?.focus();
+    } else if (moreMenu.contains(event.target as Node)) return;
+    moreMenu.open = false;
   }
 
   async function loadOlder(): Promise<void> {
@@ -484,9 +570,21 @@
   />
 </svelte:head>
 
-<main class="messages-page">
+<svelte:window onclick={closeMoreMenu} onkeydown={closeMoreMenu} />
+
+<main class="messages-page" class:reading={selected}>
   <header class="page-heading">
     <h1>Nachrichten</h1>
+    {#if $authStore.authenticated}
+      <button
+        type="button"
+        class="quiet"
+        onclick={refreshAll}
+        disabled={loadingInbox}
+      >
+        Aktualisieren
+      </button>
+    {/if}
   </header>
 
   {#if !$authStore.authenticated}
@@ -496,57 +594,41 @@
       <a class="primary-link" href="/login?returnTo=%2Fnachrichten">Anmelden</a>
     </section>
   {:else}
-    <p class="privacy-note">
-      Private Unterhaltungen gehören nur den beteiligten Konten; persönliche
-      Systemnachrichten nur ihrem Empfänger. Nachrichten sind nicht Ende-zu-Ende
-      verschlüsselt.
-    </p>
+    {#if error && !selected}<div class="error" role="alert">{error}</div>{/if}
 
-    <div class="message-settings">
-      <a class="notification-settings-link" href="/settings#benachrichtigungen">
-        Benachrichtigungen einstellen
-      </a>
-    </div>
-
-    {#if error}<div class="error" role="alert">{error}</div>{/if}
-
-    <div class="messages-layout">
-      <section class="inbox" aria-labelledby="inbox-title">
-        <div class="section-heading">
-          <h2 id="inbox-title">Postfach</h2>
-          <button
-            type="button"
-            class="quiet"
-            onclick={refreshAll}
-            disabled={loadingInbox}
-          >
-            Aktualisieren
-          </button>
-        </div>
-
+    <div
+      class="messages-layout"
+      class:single={!conversations.length && !selected}
+    >
+      <section class="inbox" aria-label="Postfach">
         <PersonalEventsInbox bind:this={personalEvents} />
 
-        {#if loadingInbox}
-          <p class="muted">Lade Unterhaltungen…</p>
-        {:else if conversations.length === 0}
-          <p class="muted">
-            Noch keine private Unterhaltung. Öffne eine Garnrolle auf der Karte
-            und wähle „Private Nachricht“.
-          </p>
-        {:else}
-          <ul class="conversation-list">
-            {#each conversations as conversation}
+        {#if conversations.length}
+          <ul class="conversation-list" aria-label="Unterhaltungen">
+            {#each conversations as conversation (conversation.id)}
               <li>
                 <button
                   type="button"
+                  id={`unterhaltung-${conversation.id}`}
                   class:active={selected?.id === conversation.id}
-                  onclick={() => selectConversation(conversation)}
+                  onclick={() => openConversation(conversation)}
                   aria-current={selected?.id === conversation.id
                     ? "true"
                     : undefined}
                 >
-                  <span class="conversation-title">
-                    {conversation.counterpart_title}
+                  <span class="line">
+                    <strong>{conversation.counterpart_title}</strong>
+                    {#if conversation.last_message_at}
+                      <time datetime={conversation.last_message_at}>
+                        {formatRecent(conversation.last_message_at)}
+                      </time>
+                    {/if}
+                  </span>
+                  <span class="line">
+                    <span class="preview">
+                      {conversation.last_message_preview ??
+                        "Noch keine Nachricht"}
+                    </span>
                     {#if conversation.unread_count > 0}
                       <span
                         class="unread"
@@ -556,46 +638,69 @@
                       </span>
                     {/if}
                   </span>
-                  <span class="preview">
-                    {conversation.last_message_preview ??
-                      "Noch keine Nachricht"}
-                  </span>
-                  {#if conversation.last_message_at}
-                    <time datetime={conversation.last_message_at}>
-                      {formatRecent(conversation.last_message_at)}
-                    </time>
-                  {/if}
                 </button>
               </li>
             {/each}
           </ul>
+        {:else if loadingInbox}
+          <p class="empty">Lade Unterhaltungen…</p>
+        {:else if !error}
+          <p class="empty">
+            Noch keine private Unterhaltung. Öffne eine Garnrolle auf der Karte
+            und wähle „Private Nachricht“.
+          </p>
         {/if}
       </section>
 
-      <section class="conversation" aria-labelledby="conversation-title">
-        {#if selected}
-          <div class="section-heading conversation-heading">
-            <div>
-              <h2 id="conversation-title">{selected.counterpart_title}</h2>
-              {#if selected.counterpart_account_id === null}
-                <p class="account-exited">Dieses Konto besteht nicht mehr.</p>
-              {/if}
-            </div>
-            <button
-              type="button"
-              class="quiet danger"
-              onclick={toggleBlock}
-              disabled={changingBlock}
+      {#if selected}
+        <section class="conversation" aria-labelledby="conversation-title">
+          <header class="conversation-heading">
+            <a
+              class="icon back"
+              href="/nachrichten"
+              bind:this={backLink}
+              onclick={backToList}
+              aria-label="Alle Nachrichten"
             >
-              {selected.blocked_by_me ? "Freigeben" : "Blockieren"}
-            </button>
-          </div>
+              <svg viewBox="0 0 24 24" aria-hidden="true"
+                ><path d="M15 5l-7 7 7 7" /></svg
+              >
+            </a>
+            <h2 id="conversation-title">{selected.counterpart_title}</h2>
+            {#if selected.counterpart_account_id || !selected.blocked_by_me}
+              {#key selected.id}
+                <details class="more" bind:this={moreMenu}>
+                  <summary class="icon" aria-label="Weitere Aktionen">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"
+                      ><path d="M5 12h.01M12 12h.01M19 12h.01" /></svg
+                    >
+                  </summary>
+                  <div class="more-actions">
+                    {#if selected.counterpart_account_id}
+                      <a
+                        href={`/map?focus=garnrolle:${encodeURIComponent(selected.counterpart_account_id)}`}
+                        >Garnrolle ansehen</a
+                      >
+                    {/if}
+                    {#if !selected.blocked_by_me}
+                      <button
+                        type="button"
+                        class="danger"
+                        onclick={toggleBlock}
+                        disabled={changingBlock}>Blockieren</button
+                      >
+                    {/if}
+                  </div>
+                </details>
+              {/key}
+            {/if}
+          </header>
 
           <div class="message-list" bind:this={messageList} aria-live="polite">
             {#if loadingConversation}
-              <p class="muted">Lade Nachrichten…</p>
+              <p class="empty">Lade Nachrichten…</p>
             {:else if messages.length === 0}
-              <p class="muted">Noch keine Nachricht.</p>
+              {#if !error}<p class="empty">Noch keine Nachricht.</p>{/if}
             {:else}
               {#if olderCursor}
                 <button
@@ -609,404 +714,536 @@
                     : "Ältere Nachrichten laden"}
                 </button>
               {/if}
-              {#each messages as message (message.id)}
+              {#each messages as message, index (message.id)}
+                {#if index === 0 || dayKey(message.created_at) !== dayKey(messages[index - 1].created_at)}
+                  <h3 class="day">{formatDay(message.created_at)}</h3>
+                {/if}
                 <article
                   class="message"
                   class:own={message.author_account_id ===
                     $authStore.account_id}
                 >
-                  <header>
-                    <strong>{message.author_title}</strong>
-                    <time datetime={message.created_at}
-                      >{formatDateTime(message.created_at)}</time
-                    >
-                  </header>
+                  <span class="visually-hidden">{message.author_title}</span>
                   {#if message.deleted_at}
                     <p class="deleted">Nachricht entfernt</p>
                   {:else}
                     <p>{message.content}</p>
                   {/if}
+                  <time datetime={message.created_at}
+                    >{formatTime(message.created_at)}</time
+                  >
                 </article>
               {/each}
             {/if}
           </div>
 
-          {#if selected.blocked_by_me}
-            <p class="blocked-note">
-              Du hast diese Unterhaltung blockiert. Neue Nachrichten sind für
-              beide Seiten deaktiviert.
-            </p>
-          {:else if selected.counterpart_account_id === null}
-            <p class="blocked-note">
-              An ein aufgelöstes Konto können keine neuen Nachrichten gesendet
-              werden.
-            </p>
-          {:else if !selected.can_send}
-            <p class="blocked-note">
-              In dieser Unterhaltung sind neue Nachrichten derzeit deaktiviert.
-              Die bisherigen Nachrichten bleiben lesbar.
-            </p>
-          {:else}
-            <form
-              class="composer"
-              onsubmit={(event) => {
-                event.preventDefault();
-                void send();
-              }}
-            >
-              <label for="direct-message">Nachricht</label>
-              <textarea
-                id="direct-message"
-                value={draft}
-                oninput={(event) => {
-                  if (selected) drafts[selected.id] = event.currentTarget.value;
+          <footer>
+            {#if error}<div class="error" role="alert">{error}</div>{/if}
+            {#if selected.blocked_by_me}
+              <div class="blocked">
+                <p class="blocked-note">
+                  Du hast diese Unterhaltung blockiert. Niemand von euch kann
+                  hier schreiben.
+                </p>
+                <button
+                  type="button"
+                  class="quiet"
+                  onclick={toggleBlock}
+                  disabled={changingBlock}>Freigeben</button
+                >
+              </div>
+            {:else if selected.counterpart_account_id === null}
+              <p class="blocked-note">
+                Dieses Konto besteht nicht mehr. Die Nachrichten bleiben lesbar.
+              </p>
+            {:else if !selected.can_send}
+              <p class="blocked-note">
+                Hier sind gerade keine neuen Nachrichten möglich. Die bisherigen
+                bleiben lesbar.
+              </p>
+            {:else}
+              <form
+                class="composer"
+                onsubmit={(event) => {
+                  event.preventDefault();
+                  void send();
                 }}
-                maxlength="4000"
-                rows="4"
-                onkeydown={handleComposerKeydown}
-                placeholder="Nachricht schreiben…"></textarea>
-              <div class="composer-footer">
-                <span>{draft.length}/4000 · Strg/⌘ + Enter</span>
+              >
+                <label class="visually-hidden" for="direct-message"
+                  >Nachricht</label
+                >
+                <textarea
+                  id="direct-message"
+                  value={draft}
+                  oninput={(event) => {
+                    if (selected)
+                      drafts[selected.id] = event.currentTarget.value;
+                  }}
+                  maxlength="4000"
+                  rows="1"
+                  onkeydown={handleComposerKeydown}
+                  title="Mit Strg und Eingabetaste senden"
+                  placeholder="Nachricht schreiben…"></textarea>
+                {#if draft.length > 3600}
+                  <span class="count">{draft.length}/4000</span>
+                {/if}
                 <button
                   type="submit"
+                  class="icon send"
+                  aria-label="Senden"
                   disabled={sending || draft.trim().length === 0}
                 >
-                  {sending ? "Sende…" : "Senden"}
+                  <svg viewBox="0 0 24 24" aria-hidden="true"
+                    ><path d="M12 19V5M6 11l6-6 6 6" /></svg
+                  >
                 </button>
-              </div>
-            </form>
-          {/if}
-        {:else}
-          <div class="empty-conversation">
-            <h2 id="conversation-title">Unterhaltung auswählen</h2>
-            <p>
-              Wähle links eine Unterhaltung oder öffne eine Garnrolle auf der
-              Karte.
-            </p>
-          </div>
-        {/if}
-      </section>
+              </form>
+            {/if}
+          </footer>
+        </section>
+      {:else if conversations.length}
+        <p class="choose empty">Wähle eine Unterhaltung.</p>
+      {/if}
     </div>
+
+    <p class="privacy-note">
+      Private Unterhaltungen lesen nur die beiden Beteiligten. Sie sind nicht
+      Ende-zu-Ende verschlüsselt.
+      <a href="/settings#benachrichtigungen">Benachrichtigungen einstellen</a>
+    </p>
   {/if}
 </main>
 
 <style>
   .messages-page {
     box-sizing: border-box;
-    max-width: 78rem;
+    max-width: 72rem;
     margin: 0 auto;
-    padding: clamp(1rem, 3vw, 2rem) 1rem 3rem;
+    padding: clamp(1rem, 3vw, 2rem) 1rem 2rem;
   }
-
   .page-heading,
-  .section-heading,
-  .conversation-heading,
-  .composer-footer,
-  .message header {
+  .line {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 1rem;
+    gap: 0.75rem;
   }
-
-  .page-heading h1,
-  .section-heading h2,
-  .empty-conversation h2 {
+  .page-heading {
+    margin-bottom: 1rem;
+  }
+  .page-heading h1 {
     margin: 0;
   }
-
-  .primary-link,
-  .notification-settings-link {
-    min-height: 44px;
-    display: inline-flex;
-    align-items: center;
-    padding: 0 0.9rem;
-    border: 1px solid var(--panel-border-strong);
-    border-radius: 999px;
-    color: var(--text);
-    text-decoration: none;
-    font-weight: 650;
-  }
-
-  .privacy-note,
   .state-card,
   .error {
     margin: 1rem 0;
     padding: 0.85rem 1rem;
     border: 1px solid var(--panel-border-strong);
     border-radius: 12px;
-    background: var(--panel);
+    background: var(--panel-solid);
   }
-
-  .privacy-note {
-    color: var(--muted);
-    font-size: 0.9rem;
-  }
-
-  .message-settings {
-    display: flex;
-    justify-content: flex-end;
-    margin: 0 0 1rem;
-  }
-
-  .notification-settings-link {
-    border-color: transparent;
-    color: var(--accent);
-  }
-
   .error {
     border-color: var(--danger);
+    color: var(--danger);
   }
-
-  .messages-layout {
-    min-height: min(70vh, 48rem);
-    display: grid;
-    grid-template-columns: minmax(16rem, 0.38fr) minmax(0, 1fr);
-    overflow: hidden;
-    border: 1px solid var(--panel-border-strong);
-    border-radius: 16px;
-    background: var(--panel);
-  }
-
-  .inbox,
-  .conversation {
-    min-width: 0;
-    padding: 1rem;
-  }
-
-  .inbox {
-    border-right: 1px solid var(--panel-border-strong);
-  }
-
+  .primary-link,
   .quiet {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
     min-height: 44px;
-    padding: 0 0.75rem;
+    padding: 0 1rem;
     border: 1px solid var(--panel-border-strong);
     border-radius: 999px;
     background: transparent;
     color: var(--text);
     font: inherit;
+    font-weight: 650;
+    text-decoration: none;
     cursor: pointer;
   }
-
   .quiet:disabled {
     cursor: wait;
     opacity: 0.6;
   }
 
-  .danger {
-    color: var(--danger);
+  .messages-layout {
+    display: grid;
+    grid-template-columns: minmax(17rem, 0.42fr) minmax(0, 1fr);
+    height: clamp(26rem, calc(100dvh - 14rem), 54rem);
+    overflow: hidden;
+    border: 1px solid var(--panel-border-strong);
+    border-radius: 16px;
+    background: var(--panel-solid);
+  }
+  .messages-layout.single {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+  .inbox {
+    min-width: 0;
+    padding: 0.5rem;
+    overflow-y: auto;
+    border-right: 1px solid var(--panel-border);
+  }
+  .single .inbox {
+    border-right: 0;
+  }
+  .empty {
+    margin: 0;
+    padding: 0.7rem;
+    color: var(--muted);
+  }
+  .choose {
+    align-self: center;
+    justify-self: center;
   }
 
   .conversation-list {
-    list-style: none;
-    margin: 1rem -0.35rem 0;
+    margin: 0;
     padding: 0;
-    display: grid;
-    gap: 0.25rem;
+    list-style: none;
   }
-
   .conversation-list button {
-    width: 100%;
-    min-height: 70px;
     display: grid;
-    gap: 0.25rem;
+    gap: 0.15rem;
+    width: 100%;
+    min-height: 64px;
     padding: 0.7rem;
-    border: 1px solid transparent;
+    border: 0;
     border-radius: 10px;
     background: transparent;
     color: var(--text);
+    font: inherit;
     text-align: left;
     cursor: pointer;
   }
-
-  .conversation-list button:hover,
-  .conversation-list button:focus-visible,
+  .conversation-list button:hover {
+    background: var(--bg);
+  }
   .conversation-list button.active {
-    border-color: var(--panel-border-strong);
-    background: var(--panel-solid);
+    background: var(--accent-soft);
   }
-
-  .conversation-title {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 0.5rem;
-    font-weight: 700;
+  .line {
+    min-width: 0;
   }
-
-  .unread {
-    min-width: 1.5rem;
-    height: 1.5rem;
-    display: grid;
-    place-items: center;
-    padding: 0 0.35rem;
-    border-radius: 999px;
-    background: var(--accent);
-    color: var(--bg);
-    font-size: 0.75rem;
-  }
-
-  .preview,
-  .conversation-list time,
-  .muted,
-  .account-exited,
-  .message time,
-  .composer-footer span {
-    color: var(--muted);
-  }
-
+  .line strong,
   .preview {
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-
-  .conversation-list time,
-  .message time,
-  .composer-footer span {
+  .preview,
+  time {
+    color: var(--muted);
+  }
+  time {
+    flex: none;
     font-size: 0.78rem;
+  }
+  /* Muted text is too faint on the tinted surface. */
+  .active :is(.preview, time),
+  .own time {
+    color: var(--text);
+  }
+  .unread {
+    box-sizing: border-box;
+    flex: none;
+    min-width: 1.4rem;
+    padding: 0.1rem 0.35rem;
+    border-radius: 999px;
+    background: var(--accent);
+    color: var(--bg);
+    font-size: 0.75rem;
+    font-weight: 700;
+    text-align: center;
   }
 
   .conversation {
     display: grid;
-    grid-template-rows: auto minmax(16rem, 1fr) auto;
-    gap: 1rem;
+    grid-template-rows: auto minmax(0, 1fr) auto;
+    min-width: 0;
+    min-height: 0;
   }
-
-  .account-exited {
-    margin: 0.2rem 0 0;
-    font-size: 0.85rem;
+  .conversation-heading {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    min-height: 56px;
+    padding: 0 0.5rem 0 1rem;
+    border-bottom: 1px solid var(--panel-border);
+  }
+  .conversation-heading h2 {
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    overflow: hidden;
+    font-size: 1.05rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .icon {
+    display: inline-grid;
+    flex: none;
+    place-items: center;
+    width: 44px;
+    height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text);
+    cursor: pointer;
+  }
+  .icon:hover {
+    background: var(--accent-soft);
+  }
+  .icon.back {
+    display: none;
+  }
+  svg {
+    width: 22px;
+    height: 22px;
+    fill: none;
+    stroke: currentColor;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    stroke-width: 2;
+  }
+  .more {
+    position: relative;
+  }
+  .more summary {
+    list-style: none;
+  }
+  .more summary::-webkit-details-marker {
+    display: none;
+  }
+  .more summary svg {
+    stroke-width: 3;
+  }
+  .more-actions {
+    position: absolute;
+    top: 100%;
+    right: 0;
+    z-index: 2;
+    display: grid;
+    min-width: 12rem;
+    padding: 0.35rem;
+    border: 1px solid var(--panel-border-strong);
+    border-radius: 12px;
+    background: var(--panel-solid);
+    box-shadow: var(--shadow);
+  }
+  .more-actions > * {
+    display: flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 0.75rem;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  .more-actions > :hover {
+    background: var(--accent-soft);
+  }
+  .more-actions .danger {
+    color: var(--danger);
   }
 
   .message-list {
-    max-height: min(58vh, 42rem);
-    overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 0.65rem;
-    padding: 0.25rem;
+    gap: 0.4rem;
+    padding: 1rem;
+    overflow-y: auto;
   }
-
-  .load-older {
+  /* A short conversation sits at the field it continues in. */
+  .message-list::before {
+    margin-top: auto;
+    content: "";
+  }
+  .load-older,
+  .day {
     align-self: center;
     flex-shrink: 0;
   }
-
-  .message {
-    flex-shrink: 0;
-    max-width: min(78%, 38rem);
-    align-self: flex-start;
-    padding: 0.7rem 0.8rem;
-    border: 1px solid var(--panel-border-strong);
-    border-radius: 12px 12px 12px 4px;
-    background: var(--panel-solid);
+  .day {
+    margin: 0.6rem 0 0.2rem;
+    color: var(--muted);
+    font-size: 0.8rem;
+    font-weight: 600;
   }
-
+  .message {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: flex-end;
+    gap: 0 0.75rem;
+    flex-shrink: 0;
+    align-self: flex-start;
+    max-width: min(82%, 36rem);
+    padding: 0.55rem 0.8rem;
+    border-radius: 16px 16px 16px 4px;
+    background: var(--bg);
+  }
   .message.own {
     align-self: flex-end;
-    border-radius: 12px 12px 4px 12px;
+    border-radius: 16px 16px 4px 16px;
+    background: var(--accent-soft);
   }
-
-  .message header {
-    align-items: baseline;
-    gap: 0.75rem;
-  }
-
   .message p {
-    margin: 0.4rem 0 0;
-    white-space: pre-wrap;
+    flex: 1 1 auto;
+    max-width: 100%;
+    margin: 0;
+    line-height: 1.45;
     overflow-wrap: anywhere;
+    white-space: pre-wrap;
   }
-
-  .deleted {
+  .message .deleted {
     color: var(--muted);
     font-style: italic;
   }
 
-  .composer {
-    display: grid;
-    gap: 0.5rem;
+  footer {
+    padding: 0.6rem 0.75rem max(0.6rem, env(safe-area-inset-bottom));
+    border-top: 1px solid var(--panel-border);
   }
-
-  .composer label {
-    font-weight: 700;
+  footer .error {
+    margin: 0 0 0.6rem;
   }
-
-  .composer textarea {
-    width: 100%;
-    resize: vertical;
-    box-sizing: border-box;
-    padding: 0.75rem;
-    border: 1px solid var(--panel-border-strong);
-    border-radius: 10px;
-    background: var(--panel-solid);
-    color: var(--text);
-    font: inherit;
+  .blocked {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
   }
-
-  .composer button {
-    min-height: 44px;
-    padding: 0 1rem;
-    border: 0;
-    border-radius: 999px;
-    background: var(--accent);
-    color: var(--bg);
-    font: inherit;
-    font-weight: 700;
-    cursor: pointer;
-  }
-
-  .composer button:disabled {
-    cursor: not-allowed;
-    opacity: 0.55;
-  }
-
   .blocked-note {
     margin: 0;
-    padding: 0.75rem;
-    border: 1px solid var(--panel-border-strong);
-    border-radius: 10px;
+    padding: 0.5rem 0.25rem;
     color: var(--muted);
   }
-
-  .empty-conversation {
+  .composer {
+    display: flex;
+    align-items: flex-end;
+    gap: 0.25rem;
+    padding: 0.25rem 0.25rem 0.25rem 1rem;
+    border: 1px solid var(--panel-border-strong);
+    border-radius: 24px;
+  }
+  .composer:has(textarea:focus-visible) {
+    outline: 3px solid var(--accent);
+    outline-offset: 1px;
+  }
+  .composer textarea {
+    box-sizing: border-box;
+    flex: 1;
+    min-width: 0;
+    min-height: 44px;
+    max-height: 38vh;
+    padding: 0.65rem 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    line-height: 1.45;
+    resize: none;
+    field-sizing: content;
+  }
+  .composer textarea::placeholder {
+    color: var(--muted);
+  }
+  .count {
     align-self: center;
-    justify-self: center;
-    max-width: 26rem;
-    text-align: center;
+    color: var(--muted);
+    font-size: 0.78rem;
+  }
+  .send,
+  .send:hover {
+    background: var(--accent);
+    color: var(--bg);
+  }
+  .send:disabled {
+    background: var(--accent-soft);
+    color: var(--muted);
+    cursor: default;
   }
 
+  .privacy-note {
+    margin: 0.75rem 0 0;
+    color: var(--muted);
+    font-size: 0.85rem;
+  }
+  :is(a, button, summary):focus-visible {
+    outline: 3px solid var(--accent);
+    outline-offset: 2px;
+  }
+  .conversation-list button:focus-visible {
+    outline-offset: -3px;
+  }
+  .visually-hidden {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  /* On a phone the list and one conversation each get the whole screen. */
   @media (max-width: 720px) {
-    .page-heading {
-      align-items: flex-start;
+    .messages-layout,
+    .messages-layout.single {
+      display: block;
+      height: auto;
+      overflow: visible;
+      border: 0;
+      border-radius: 0;
+      background: none;
     }
-
-    .message-settings {
-      justify-content: stretch;
-    }
-
-    .notification-settings-link {
-      width: 100%;
-      justify-content: center;
-    }
-
-    .messages-layout {
-      grid-template-columns: 1fr;
+    .inbox {
+      margin-inline: -0.7rem;
+      padding: 0;
+      border: 0;
       overflow: visible;
     }
-
-    .inbox {
-      border-right: 0;
-      border-bottom: 1px solid var(--panel-border-strong);
+    .choose {
+      display: none;
     }
-
+    .messages-page.reading {
+      padding: 0;
+    }
+    /* The page keeps its heading for screen readers. */
+    .reading .page-heading {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      margin: 0;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .reading .page-heading button,
+    .reading > .privacy-note,
+    .reading .inbox,
+    :global(body:has(.messages-page.reading) .site-navigation) {
+      display: none;
+    }
     .conversation {
-      min-height: 34rem;
+      height: 100vh;
+      height: 100dvh;
+      background: var(--panel-solid);
     }
-
-    .message {
-      max-width: 92%;
+    .conversation-heading {
+      padding-left: 0.5rem;
+    }
+    .icon.back {
+      display: inline-grid;
     }
   }
 </style>

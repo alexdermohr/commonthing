@@ -104,6 +104,17 @@ auswählen. Das Postfach unter `/nachrichten` zeigt:
 - Nachrichteneingabe;
 - Blockieren oder Freigeben.
 
+Die offene Unterhaltung steht als `?id=` in der Adresse. Sie übersteht damit ein
+Neuladen, und der Zurück-Schritt des Browsers führt zur Liste. Auf schmalen
+Bildschirmen steht entweder die Liste oder eine Unterhaltung, jeweils auf dem
+ganzen Bildschirm; der Rückweg führt zur Liste und setzt den Fokus auf die zuvor
+geöffnete Unterhaltung. Auf breiten Bildschirmen stehen beide nebeneinander.
+
+Nachrichten sind nach Tagen gegliedert und nennen nur die Uhrzeit. Den Namen des
+Gegenübers trägt die Überschrift; an jeder Nachricht bleibt der Name für
+Vorleseprogramme erhalten. Blockieren liegt im Menü der Unterhaltung, Freigeben
+direkt beim Hinweis auf die Blockade.
+
 Das eigene Konto wird nicht als Empfänger angeboten. Beim Öffnen einer
 Unterhaltung sendet der Browser die Kennung der neuesten tatsächlich geladenen
 Nachricht zurück. Der Server markiert nur bis zu genau dieser Nachricht als
@@ -161,7 +172,10 @@ Mitgliedschaftssperre; reine Sichtbarkeitsregeln im Browser reichen nicht aus.
 Ein wirklicher Austritt bleibt eine davon getrennte, ausdrückliche Aktion.
 Die fachliche Mitgliedschaft bleibt maßgeblich; nach einer Aktion
 liest die Oberfläche den Status neu. Einladungen werden nicht durch
-bloßes Laden als gelesen markiert. Die bestehenden Direktnachrichten
+bloßes Laden als gelesen markiert. Ungelesene Mitteilungen und offene
+Einladungen an das eigene Konto stehen über den Unterhaltungen; alles Übrige,
+auch die eigenen gesendeten Einladungen nach dem Lesen, liegt unter „Frühere
+Mitteilungen“. Ohne Mitteilungen erscheint kein Abschnitt. Die bestehenden Direktnachrichten
 und deren Blockieren-, Gelesen- und Push-Verträge bleiben unabhängig
 und unverändert.
 
