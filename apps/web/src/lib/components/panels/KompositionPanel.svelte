@@ -349,8 +349,8 @@
         <div class="place">
           <strong>Ort ausstehend</strong>
           <span class="fp-note"
-            >Tippe auf die Karte. Der Punkt bleibt privat, bis du ihn in den
-            Einstellungen freigibst.</span
+            >Tippe auf die Karte. Veröffentlicht wird erst, was du danach in den
+            Einstellungen wählst und speicherst.</span
           >
         </div>
       {/if}
