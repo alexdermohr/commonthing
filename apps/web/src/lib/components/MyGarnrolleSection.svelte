@@ -834,7 +834,8 @@
             <div>
               <strong>Noch kein Kartenanker gewählt</strong>
               <small>
-                Wähle den Kartenpunkt. Die Adresse setzt keine Position.
+                Der Punkt wird erst öffentlich, wenn du es unten wählst. Die
+                Adresse setzt keine Position.
               </small>
             </div>
             <button
