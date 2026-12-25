@@ -1,0 +1,477 @@
+/*
+ * Gemeinsame Formensprache der Fokuspanels. Wird nur vom ContextPanel geladen
+ * und gilt nur darin: eine Titelgröße, Haarlinien statt Kästen, eine Zeilen-,
+ * Knopf- und Feldform. Farben ausschließlich aus styles/tokens.css.
+ */
+
+:where(.context-panel .fp)
+  :where(h1, h2, h3, h4, h5, p, ul, ol, dl, dd, summary) {
+  margin: 0;
+}
+
+.context-panel .fp {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1.1rem;
+}
+
+/* Programmatisch fokussierte Überschriften sind Ansagen, keine Bedienziele. */
+.context-panel :is(h1, h3)[tabindex="-1"]:is(:focus, :focus-visible) {
+  outline: none;
+}
+
+/* Kopf eines Eintrags: Zeichen von der Karte, Name, eine ruhige Metazeile. */
+.context-panel .fp-identity {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0.85rem;
+}
+
+.context-panel .fp-title {
+  font-size: 1.45rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.018em;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.context-panel .fp-meta,
+.context-panel .fp-note {
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.45;
+}
+
+.context-panel .fp-meta {
+  margin-top: 0.15rem;
+}
+
+.context-panel .fp-lead {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* Abschnitte trennt eine Haarlinie. */
+.context-panel .fp-stack,
+.context-panel .fp-section {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.context-panel .fp-stack {
+  gap: 1.1rem;
+}
+
+.context-panel .fp-section {
+  padding-top: 1.1rem;
+  border-top: 1px solid var(--panel-border);
+}
+
+.context-panel .fp-section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  column-gap: 0.75rem;
+  /* The link keeps its 44px target without pushing the lines apart. */
+  margin-block: -0.6rem;
+}
+
+.context-panel .fp-section h4,
+.context-panel .fp-heading {
+  font-size: 1.05rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+/* Angaben: Bezeichnung links, Wert rechts. */
+.context-panel .fp-facts {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.context-panel .fp-facts > div {
+  display: grid;
+  grid-template-columns: 6.5rem minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.context-panel .fp-facts dt {
+  color: var(--muted);
+}
+
+.context-panel .fp-facts dd {
+  overflow-wrap: anywhere;
+}
+
+.context-panel .fp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  padding: 0;
+  list-style: none;
+}
+
+.context-panel .fp-chips li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-width: 0;
+  padding: 0.2rem 0.65rem;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.context-panel .fp-chips.quiet li {
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--panel-border);
+}
+
+.context-panel .fp-chips i {
+  flex: none;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 50%;
+  background: var(--chip-color, var(--accent));
+}
+
+/* Eine Zeile = ein Ziel. Pfeil rechts, Haarlinie dazwischen. */
+.context-panel .fp-rows {
+  display: grid;
+  padding: 0;
+  list-style: none;
+}
+
+.context-panel .fp-rows > li + li {
+  border-top: 1px solid var(--panel-border);
+}
+
+.context-panel .fp-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 48px;
+  padding: 0.55rem 1.6rem 0.55rem 0;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  text-decoration: none;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.context-panel .fp-row::after {
+  content: "";
+  position: absolute;
+  right: 0.3rem;
+  top: 50%;
+  width: 0.45rem;
+  height: 0.45rem;
+  border: solid var(--muted);
+  border-width: 1.5px 1.5px 0 0;
+  transform: translateY(-50%) rotate(45deg);
+}
+
+.context-panel .fp-row > span {
+  min-width: 0;
+}
+
+.context-panel .fp-row small {
+  display: block;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
+.context-panel .fp-row:hover {
+  color: var(--accent);
+}
+
+.context-panel .fp-row:hover::after {
+  border-color: var(--accent);
+}
+
+.context-panel :is(.fp-row, .fp-link, .fp-disclosure > summary):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.context-panel .fp-link {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  min-height: 44px;
+  color: var(--accent);
+  font-size: 0.95rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.context-panel .fp-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+/* Knöpfe */
+.context-panel .fp-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 0.5rem 1.1rem;
+  border: 1px solid var(--panel-border-strong);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-weight: 650;
+  line-height: 1.25;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.context-panel .fp-button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.context-panel .fp-button.primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--panel-solid);
+}
+
+.context-panel .fp-button.primary:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--accent) 88%, var(--text));
+}
+
+.context-panel .fp-button.danger {
+  border-color: color-mix(in srgb, var(--danger) 55%, transparent);
+  color: var(--danger);
+}
+
+.context-panel .fp-button.danger.solid {
+  border-color: var(--danger);
+  background: var(--danger);
+  color: var(--panel-solid);
+}
+
+.context-panel .fp-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.context-panel .fp-button.start {
+  justify-self: start;
+}
+
+.context-panel .fp-actions {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 0.6rem;
+}
+
+/* Formulare */
+.context-panel .fp-form {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+}
+
+.context-panel .fp-field {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.35rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+.context-panel .fp-control {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 46px;
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--panel-border-strong);
+  border-radius: 10px;
+  background: var(--panel-solid);
+  color: var(--text);
+  font: inherit;
+  font-size: 1rem;
+  font-weight: 400;
+  line-height: 1.45;
+}
+
+.context-panel textarea.fp-control {
+  resize: vertical;
+}
+
+.context-panel .fp-control::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.context-panel .fp-control:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 0;
+  border-color: var(--accent);
+}
+
+.context-panel .fp-control[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+.context-panel .fp-hint {
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 400;
+  line-height: 1.4;
+}
+
+.context-panel .fp-error {
+  color: var(--danger);
+  font-size: 0.95rem;
+  font-weight: 600;
+}
+
+/* Seltenes bleibt erreichbar, aber zugeklappt. */
+.context-panel .fp-disclosure > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-height: 48px;
+  padding-right: 0.3rem;
+  font-weight: 600;
+  list-style: none;
+  cursor: pointer;
+}
+
+.context-panel .fp-disclosure > summary::-webkit-details-marker {
+  display: none;
+}
+
+.context-panel .fp-disclosure > summary::after {
+  content: "";
+  flex: none;
+  width: 0.45rem;
+  height: 0.45rem;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-25%) rotate(45deg);
+}
+
+.context-panel .fp-disclosure[open] > summary::after {
+  transform: translateY(25%) rotate(225deg);
+}
+
+.context-panel .fp-disclosure > summary:hover {
+  color: var(--accent);
+}
+
+.context-panel .fp-disclosure[open] > summary + * {
+  margin-top: 0.35rem;
+}
+
+.context-panel .fp-section.fp-disclosure {
+  display: block;
+  padding-top: 0.35rem;
+}
+
+/* Reiter: eine Zeile, eine Linie. */
+.context-panel .tabs {
+  gap: 0;
+  margin: 0;
+  scrollbar-width: none;
+}
+
+.context-panel .tabs button {
+  flex: 1 0 auto;
+  padding: 0.5rem 0.3rem;
+  font-size: 0.95rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+
+/* The narrow side panel and the smallest phones still fit all tabs in a row. */
+@media (min-width: 769px) and (max-width: 1240px), (max-width: 374px) {
+  .context-panel .tabs button {
+    padding-inline: 0.15rem;
+    font-size: 0.875rem;
+  }
+}
+
+.context-panel .tabs button.active {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.context-panel .tabs button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -3px;
+  border-radius: 6px;
+}
+
+.context-panel .timeline {
+  margin-left: 0.3rem;
+  border-left-width: 1px;
+}
+
+.context-panel .timeline li {
+  margin-bottom: 1.1rem;
+}
+
+.context-panel .timeline li::before {
+  left: -4.5px;
+  top: 0.4rem;
+  width: 8px;
+  height: 8px;
+}
+
+.context-panel .timeline .date {
+  margin-bottom: 0.1rem;
+  font-size: 0.875rem;
+}
+
+/* Kompakte Karte und ausführlicher Inhalt schließen einander aus. */
+.context-panel .fp-compact {
+  display: none;
+}
+
+@media (max-width: 768px), (max-height: 500px) and (pointer: coarse) {
+  .context-panel.stage-compact .fp-compact {
+    display: block;
+  }
+
+  .context-panel.stage-compact .fp-full {
+    display: none;
+  }
+
+  .context-panel.stage-compact .fp {
+    gap: 0.55rem;
+  }
+
+  .context-panel.stage-compact .fp-title {
+    font-size: 1.3rem;
+  }
+
+  .context-panel.stage-compact .fp-lead {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+}

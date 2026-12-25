@@ -17,9 +17,14 @@
   interface Props {
     selectedAccountId: string;
     selectedName?: string;
+    /** Inside a section that already carries the frame and the heading. */
+    embedded?: boolean;
   }
-  let { selectedAccountId, selectedName = "dieser Garnrolle" }: Props =
-    $props();
+  let {
+    selectedAccountId,
+    selectedName = "dieser Garnrolle",
+    embedded = false,
+  }: Props = $props();
 
   let circles: AudienceCircle[] = $state([]);
   let loading = $state(false);
@@ -204,10 +209,11 @@
 {#if $authStore.authenticated && selectedAccountId}
   <section
     class="household"
+    class:embedded
     data-testid="audience-circle-controls"
     aria-label="Hausgemeinschaft"
   >
-    <h4>Hausgemeinschaft</h4>
+    {#if !embedded}<h4>Hausgemeinschaft</h4>{/if}
     <p class="hint">
       Freiwillige Mitgliedschaft. Gleiche Kartenposition bedeutet noch keinen
       Beitritt.
@@ -371,6 +377,11 @@
     border: 1px solid var(--panel-border-strong);
     border-radius: 12px;
   }
+  .household.embedded {
+    margin: 0;
+    padding: 0 0 0.5rem;
+    border: 0;
+  }
   h4 {
     margin: 0 0 0.5rem;
     font-size: 1.05rem;
@@ -390,8 +401,8 @@
     color: var(--text);
     background: var(--panel-solid);
     border: 1px solid var(--panel-border-strong);
-    border-radius: 8px;
-    padding: 0.55rem 0.65rem;
+    border-radius: 10px;
+    padding: 0.55rem 0.9rem;
     min-height: 44px;
     max-width: 100%;
     margin: 0.35rem 0.35rem 0 0;
@@ -419,6 +430,7 @@
 
   .invite-by-code input {
     width: 100%;
+    min-height: 44px;
     min-width: 0;
     box-sizing: border-box;
     padding: 0.55rem 0.65rem;
@@ -457,6 +469,6 @@
     color: var(--text);
   }
   .error {
-    color: var(--error, #a02020);
+    color: var(--danger);
   }
 </style>

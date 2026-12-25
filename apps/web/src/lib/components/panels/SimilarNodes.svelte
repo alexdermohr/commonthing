@@ -107,7 +107,7 @@
 </script>
 
 <section
-  class="similar-nodes"
+  class="fp-section similar-nodes"
   aria-labelledby="similar-nodes-heading"
   aria-busy={requested && loading}
 >
@@ -125,7 +125,7 @@
     </InfoHeading>
     {#if !requested}
       <button
-        class="similar-trigger"
+        class="fp-button similar-trigger"
         type="button"
         aria-label="Ähnliche Knoten suchen"
         disabled={!sourceId || !query}
@@ -134,37 +134,36 @@
     {/if}
   </div>
   {#if !requested}
-    <p class="ghost">
-      Auf Wunsch suchen wir Vorschläge anhand des Inhalts und der Schlagwörter.
-    </p>
+    <!-- Heading, explanation and button say it all. -->
   {:else if loading}
-    <p class="ghost" role="status" aria-live="polite">
+    <p class="fp-note" role="status" aria-live="polite">
       Ähnliche Knoten werden berechnet…
     </p>
   {:else if error}
-    <p class="similar-error" role="status" aria-live="polite">{error}</p>
+    <p class="fp-error" role="status" aria-live="polite">{error}</p>
     <button
-      class="similar-trigger"
+      class="fp-button start"
       type="button"
       onclick={() => void load(query)}>Erneut versuchen</button
     >
   {:else}
     {#if mode === "lexical_fallback"}
-      <p class="similar-note" role="status" aria-live="polite">
+      <p class="fp-note" role="status" aria-live="polite">
         Die semantische Ergänzung ist gerade nicht verfügbar; die Vorschläge
-        stammen aus dem lexikalischen Serverpfad.
+        beruhen nur auf gleichen Wörtern.
       </p>
     {/if}
     {#if similarNodes.length > 0}
-      <p class="similar-result-status" role="status" aria-live="polite">
+      <p class="fp-note" role="status" aria-live="polite">
         {similarNodes.length}
         {similarNodes.length === 1 ? "Vorschlag" : "Vorschläge"}
       </p>
-      <ul aria-label="Vorgeschlagene ähnliche Knoten">
+      <ul class="fp-rows" aria-label="Vorgeschlagene ähnliche Knoten">
         {#each similarNodes as similar}
           <li>
             <button
               type="button"
+              class="fp-row"
               onclick={() =>
                 dispatch("select", {
                   type: "node",
@@ -173,14 +172,16 @@
                   data: nodeToMapEntity(similar) ?? undefined,
                 })}
             >
-              <span>{similar.title}</span>
-              <small>{nodeKindLabel(similar.kind)}</small>
+              <span
+                >{similar.title}
+                <small>{nodeKindLabel(similar.kind)}</small></span
+              >
             </button>
           </li>
         {/each}
       </ul>
     {:else}
-      <p class="ghost" role="status" aria-live="polite">
+      <p class="fp-note" role="status" aria-live="polite">
         Keine ähnlichen Knoten gefunden.
       </p>
     {/if}
@@ -188,75 +189,26 @@
 </section>
 
 <style>
-  .similar-nodes {
-    margin-top: 0.85rem;
-    padding-top: 0.75rem;
-    border-top: 1px solid var(--panel-border);
-  }
   .similar-heading-row {
     display: flex;
     align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
   }
   .similar-nodes :global(.info-heading-title) {
     font-size: 1rem;
+    font-weight: 700;
   }
-  .similar-explainer,
-  .similar-note,
-  .similar-error,
-  .similar-result-status {
-    margin: 0.45rem 0 0.65rem;
-    font-size: 0.82rem;
-    line-height: 1.4;
+  .similar-explainer {
+    margin: 0 0 0.65rem;
     color: var(--muted);
-  }
-  .similar-result-status {
-    margin-top: 0.65rem;
-  }
-  .similar-error {
-    color: var(--text);
-    border-left: 3px solid color-mix(in srgb, #a33 70%, var(--text));
-    padding-left: 0.6rem;
-  }
-  ul {
-    list-style: none;
-    padding: 0;
-    margin: 0;
-    display: grid;
-    gap: 0.5rem;
-  }
-  button {
-    width: 100%;
-    min-height: 44px;
-    padding: 0.65rem 0.75rem;
-    border: 1px solid var(--panel-border-strong);
-    border-radius: 8px;
-    background: var(--panel-solid);
-    color: var(--text);
-    text-align: left;
-    cursor: pointer;
-    display: grid;
-    gap: 0.15rem;
-  }
-  button:hover,
-  button:focus-visible {
-    border-color: var(--accent);
-  }
-  button:disabled {
-    cursor: not-allowed;
-    opacity: 0.6;
+    font-size: 0.9rem;
+    line-height: 1.45;
   }
   .similar-trigger {
-    width: auto;
+    flex: none;
     max-width: 48%;
-    margin-left: auto;
-    padding: 0.45rem 0.8rem;
-    border-radius: 999px;
-    font-weight: 650;
-  }
-  button span {
-    font-weight: 650;
-  }
-  button small {
-    color: var(--muted);
+    padding-inline: 0.9rem;
+    font-size: 0.95rem;
   }
 </style>

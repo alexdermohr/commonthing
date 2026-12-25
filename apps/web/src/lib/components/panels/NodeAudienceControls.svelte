@@ -137,25 +137,28 @@
 </script>
 
 <section
-  class="node-audience"
+  class="fp-section"
   data-testid="node-audience-controls"
   aria-label="Knoten-Sichtbarkeit"
 >
-  <h4>Sichtbarkeit und Geltungsbereich</h4>
-  <p class="hint">
-    Bestimme, wer diesen vorhandenen Knoten lesen darf. Das verändert nicht die
-    Karte oder die Schreibrechte.
-  </p>
+  <h4>Sichtbarkeit</h4>
   {#if loading}
-    <p role="status">Sichtbarkeit wird geladen…</p>
+    <p class="fp-note" role="status">Sichtbarkeit wird geladen…</p>
   {:else if scope === "unavailable"}
-    <p class="hint">
+    <p class="fp-hint">
       Ein verborgener oder widerrufener Knoten kann hier nicht freigegeben
       werden.
     </p>
   {:else}
-    <label for="node-audience-scope">Wer darf diesen Knoten lesen?</label>
-    <select id="node-audience-scope" bind:value={scope} disabled={saving}>
+    <label class="sr-only" for="node-audience-scope"
+      >Wer darf diesen Knoten lesen?</label
+    >
+    <select
+      id="node-audience-scope"
+      class="fp-control"
+      bind:value={scope}
+      disabled={saving}
+    >
       <option value="public">Öffentlich</option>
       <option value="private">Nur ich</option>
       <option value="circles">Nur ausgewählte Gemeinschaften</option>
@@ -176,13 +179,13 @@
           </label>
         {:else}
           {#if unavailableCircleIds.length === 0}
-            <p class="hint">
+            <p class="fp-hint">
               Zum Freigeben musst du einer bestätigten Gemeinschaft angehören.
             </p>
           {/if}
         {/each}
         {#if unavailableCircleIds.length > 0}
-          <p class="hint">
+          <p class="fp-hint">
             Alte Freigaben an nicht mehr verfügbare Gemeinschaften kannst du
             hier entfernen.
           </p>
@@ -200,62 +203,42 @@
         {/each}
       </fieldset>
     {/if}
-    <button type="button" disabled={!canSave} onclick={save}>
+    <button
+      type="button"
+      class="fp-button start"
+      disabled={!canSave}
+      onclick={save}
+    >
       {saving ? "Speichern…" : "Sichtbarkeit speichern"}
     </button>
   {/if}
-  {#if notice}<p role="status">{notice}</p>{/if}
-  {#if error}<p role="alert" class="error">{error}</p>{/if}
+  {#if notice}<p class="fp-note" role="status">{notice}</p>{/if}
+  {#if error}<p role="alert" class="fp-error">{error}</p>{/if}
 </section>
 
 <style>
-  .node-audience {
-    border: 1px solid var(--panel-border-strong);
-    border-radius: 12px;
-    padding: 0.75rem;
-    margin-top: 1rem;
+  section {
+    position: relative;
   }
-  h4 {
-    margin: 0 0 0.4rem;
-  }
-  .hint {
-    color: var(--muted);
-    font-size: 0.85rem;
-  }
-  label,
   legend {
-    display: block;
-    margin: 0.6rem 0 0.25rem;
-  }
-  select,
-  button {
-    color: var(--text);
-    background: var(--panel-solid);
-    border: 1px solid var(--panel-border-strong);
-    border-radius: 8px;
-    padding: 0.6rem;
-    min-height: 44px;
-    max-width: 100%;
+    padding: 0;
+    font-weight: 600;
   }
   fieldset {
-    border: 0;
+    margin: 0;
     padding: 0;
-    margin: 0.6rem 0;
+    border: 0;
   }
   .circle-option {
     display: flex;
     align-items: center;
-    gap: 0.5rem;
+    gap: 0.6rem;
     min-height: 44px;
   }
   .circle-option input {
-    width: 1.1rem;
-    height: 1.1rem;
-  }
-  button:disabled {
-    opacity: 0.55;
-  }
-  .error {
-    color: var(--error, #a02020);
+    flex: none;
+    width: 1.15rem;
+    height: 1.15rem;
+    accent-color: var(--accent);
   }
 </style>

@@ -124,12 +124,12 @@ test.describe("Knoten bearbeiten und löschen", () => {
     const panel = await openFirstNode(page);
     const originalTitle = await panel.locator("h3").innerText();
     await expect(
-      panel.getByRole("button", { name: "Bearbeiten", exact: true }),
+      panel.getByRole("button", { name: "Angaben ändern", exact: true }),
     ).toHaveCount(0);
     const editTab = panel.getByRole("tab", { name: "Bearbeiten" });
     await editTab.click();
     await panel
-      .getByRole("button", { name: "Bearbeiten", exact: true })
+      .getByRole("button", { name: "Angaben ändern", exact: true })
       .click();
     await expect(panel.getByLabel("Titel")).toBeFocused();
     await panel.getByLabel("Titel").fill("Verworfener Entwurf");
@@ -140,7 +140,7 @@ test.describe("Knoten bearbeiten und löschen", () => {
     await expect(editTab).toHaveAttribute("aria-selected", "true");
     await expect(panel.getByRole("alert")).toHaveCount(0);
     await panel
-      .getByRole("button", { name: "Bearbeiten", exact: true })
+      .getByRole("button", { name: "Angaben ändern", exact: true })
       .click();
     await expect(panel.getByLabel("Titel")).toBeFocused();
     await panel.getByLabel("Titel").fill("Gemeinsam gepflegter Knoten");
@@ -327,7 +327,7 @@ test.describe("Knoten bearbeiten und löschen", () => {
     await expect(panel.locator("h3")).toHaveText("Eigener Gastknoten");
     await panel.getByRole("tab", { name: "Bearbeiten" }).click();
     await panel
-      .getByRole("button", { name: "Bearbeiten", exact: true })
+      .getByRole("button", { name: "Angaben ändern", exact: true })
       .click();
     await panel.getByLabel("Titel").fill("Vom Gast gepflegt");
     await panel.getByRole("button", { name: "Änderungen speichern" }).click();
@@ -349,7 +349,7 @@ test.describe("Knoten bearbeiten und löschen", () => {
     const panel = await openFirstNode(page);
     await expect(panel.getByRole("tab", { name: "Bearbeiten" })).toHaveCount(0);
     await expect(
-      panel.getByRole("button", { name: "Bearbeiten", exact: true }),
+      panel.getByRole("button", { name: "Angaben ändern", exact: true }),
     ).toHaveCount(0);
     await expect(
       panel.getByRole("button", { name: "Aus dem Gewebe entfernen" }),
@@ -446,11 +446,14 @@ test.describe("Knoten bearbeiten und löschen", () => {
 
     const panel = await openFirstNode(page);
     await panel.getByRole("tab", { name: "Anträge" }).click();
+    await panel.getByText("Sachantrag stellen", { exact: true }).click();
     await panel
-      .getByLabel(/Sachantrag zu/)
+      .getByLabel("Worüber soll entschieden werden?")
       .fill("Nutzung des Knotens beschließen");
     await panel.getByLabel("Begründung").fill("Gemeinsam und nachvollziehbar.");
-    await panel.getByRole("button", { name: "Sachantrag stellen" }).click();
+    await panel
+      .getByRole("button", { name: "Antrag stellen", exact: true })
+      .click();
 
     await expect.poll(() => proposalRequests.length).toBe(1);
     expect(proposalRequests[0]).toMatchObject({
@@ -473,7 +476,7 @@ test.describe("Knoten bearbeiten und löschen", () => {
     const panel = await openFirstNode(page);
     await panel.getByRole("tab", { name: "Bearbeiten" }).click();
     await panel
-      .getByRole("button", { name: "Bearbeiten", exact: true })
+      .getByRole("button", { name: "Angaben ändern", exact: true })
       .click();
     await panel.getByLabel("Titel").fill("Nicht gespeicherter Entwurf");
     await expect(panel.locator("form")).toBeVisible();
@@ -613,7 +616,7 @@ test.describe("Knoten bearbeiten und löschen", () => {
     const panel = await openFirstNode(page);
     await panel.getByRole("tab", { name: "Bearbeiten" }).click();
     await panel
-      .getByRole("button", { name: "Bearbeiten", exact: true })
+      .getByRole("button", { name: "Angaben ändern", exact: true })
       .click();
     await panel.getByLabel("Titel").fill("Mein Konflikt");
     await panel.getByRole("button", { name: "Änderungen speichern" }).click();
@@ -715,7 +718,9 @@ test("verspätetes Speichern überschreibt keinen inzwischen ausgewählten Knote
   await expect(panel.locator("h3")).toHaveText("fairschenkbox");
   const originalTitle = "fairschenkbox";
   await panel.getByRole("tab", { name: "Bearbeiten" }).click();
-  await panel.getByRole("button", { name: "Bearbeiten", exact: true }).click();
+  await panel
+    .getByRole("button", { name: "Angaben ändern", exact: true })
+    .click();
   await panel.getByLabel("Titel").fill("Verspäteter Knoten A");
   const putA = page.waitForRequest(
     (request) =>
@@ -736,7 +741,7 @@ test("verspätetes Speichern überschreibt keinen inzwischen ausgewählten Knote
     const secondTitle = await panel.locator("h3").innerText();
     await panel.getByRole("tab", { name: "Bearbeiten" }).click();
     await panel
-      .getByRole("button", { name: "Bearbeiten", exact: true })
+      .getByRole("button", { name: "Angaben ändern", exact: true })
       .click();
     await panel.getByLabel("Titel").fill("Unabhängiger Knoten B");
     const saveFinished = page.waitForResponse(
@@ -881,7 +886,7 @@ for (const scenario of [
         : secondNode.title;
       await panel.getByRole("tab", { name: "Bearbeiten" }).click();
       await panel
-        .getByRole("button", { name: "Bearbeiten", exact: true })
+        .getByRole("button", { name: "Angaben ändern", exact: true })
         .click();
       await panel.getByLabel("Titel").fill("Neuer unabhängiger Entwurf");
       const finished = page.waitForResponse(

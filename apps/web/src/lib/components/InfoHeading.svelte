@@ -140,7 +140,7 @@
   }
 
   button {
-    min-height: 36px;
+    min-height: 44px;
     margin: 0.7rem 0 0 auto;
     padding: 0.4rem 0.65rem;
     border: 1px solid var(--panel-border-strong);

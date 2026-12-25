@@ -1,4 +1,5 @@
 <script lang="ts">
+  import "$lib/styles/focus-panel.css";
   import { createEventDispatcher, tick } from "svelte";
   import {
     FADEN_TYPE_LABELS,
@@ -45,6 +46,8 @@
     panelMarkers?: MapEntityViewModel[];
   } = $props();
   let panelContent = $state<HTMLDivElement>();
+  // A hairline below the header appears only while content runs beneath it.
+  let scrolled = $state(false);
   let lastEdge = $state<string | null>(null);
   async function follow(next: NonNullable<Selection>) {
     lastEdge = $selection?.type === "edge" ? $selection.id : null;
@@ -98,7 +101,7 @@
   ): string {
     if (state === "komposition") {
       return draft?.mode === "place-garnrolle"
-        ? "Garnrolle auf die Karte setzen"
+        ? "Garnrolle platzieren"
         : "Knoten knüpfen";
     }
 
@@ -131,6 +134,22 @@
           ? "full"
           : "compact";
       resetSheetPointerState();
+      scrolled = false;
+      pickingPlace = false;
+    }
+  });
+
+  // On a phone the open form covers the map. Lower the sheet for the choice
+  // of a place and raise it again as soon as the place is set.
+  let pickingPlace = false;
+  function pickPlace(): void {
+    pickingPlace = true;
+    setSheetStage("compact");
+  }
+  $effect.pre(() => {
+    if ($kompositionDraft?.lngLat && pickingPlace) {
+      pickingPlace = false;
+      setSheetStage("full");
     }
   });
 
@@ -262,6 +281,36 @@
 
 <svelte:window onkeydown={handleKeydown} />
 
+{#snippet threads()}
+  {#if panelEdges.length}
+    <section class="fp-section" aria-label="Sichtbare Fäden">
+      <h4>{panelEdges.length === 1 ? "Faden" : "Fäden"}</h4>
+      <ul class="fp-rows">
+        {#each panelEdges as edge, i (edge.id)}
+          {@const label = edge.faden_type
+            ? FADEN_TYPE_LABELS[edge.faden_type]
+            : "Faden"}
+          {@const position =
+            panelEdges.length > 1 ? `${i + 1} von ${panelEdges.length}` : ""}
+          <li>
+            <button
+              type="button"
+              class="fp-row"
+              aria-label={`${label} öffnen${position ? ` · ${position}` : ""}`}
+              onclick={() => follow({ type: "edge", id: edge.id })}
+            >
+              <span
+                >{label}
+                {#if position}<small>{position}</small>{/if}</span
+              >
+            </button>
+          </li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
+{/snippet}
+
 {#if $contextPanelOpen}
   <aside
     class="context-panel"
@@ -297,38 +346,34 @@
     <header
       class="panel-header"
       class:composition={$systemState === "komposition"}
+      class:scrolled
     >
-      <div class="heading-group">
-        <h2 class="desktop-panel-title">{panelTitle}</h2>
-        <button
-          type="button"
-          class="mobile-panel-title"
-          aria-controls="context-panel-content"
-          aria-expanded={sheetStage === "full"}
-          aria-label={`${panelTitle}: ${sheetStage === "compact" ? "Details öffnen" : "Verkleinern"}`}
-          onclick={toggleSheetStage}
-        >
-          <span
-            >{sheetStage === "compact" ? "Details öffnen" : "Verkleinern"}</span
-          >
-          <svg
-            width="18"
-            height="18"
-            viewBox="0 0 20 20"
-            fill="none"
-            stroke="currentColor"
-            stroke-width="2"
-            aria-hidden="true"
-          >
-            <path
-              d={sheetStage === "compact" ? "M4 13l6-6 6 6" : "M4 7l6 6 6-6"}
-            />
-          </svg>
-        </button>
-      </div>
-      <button class="close-btn" onclick={closePanel} aria-label="Schließen"
-        >✕</button
+      <h2 class="panel-title">{panelTitle}</h2>
+      <button
+        type="button"
+        class="mobile-panel-title"
+        aria-controls="context-panel-content"
+        aria-expanded={sheetStage === "full"}
+        aria-label={`${panelTitle}: ${sheetStage === "compact" ? "Details öffnen" : "Verkleinern"}`}
+        onclick={toggleSheetStage}
       >
+        {#if sheetStage === "compact"}<span>Details</span>{/if}
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <path
+            d={sheetStage === "compact" ? "M5 12.5l5-5 5 5" : "M5 7.5l5 5 5-5"}
+          />
+        </svg>
+      </button>
+      <button
+        type="button"
+        class="close-btn"
+        onclick={closePanel}
+        aria-label="Schließen"
+      >
+        <svg viewBox="0 0 20 20" aria-hidden="true">
+          <path d="M5 5l10 10M15 5L5 15" />
+        </svg>
+      </button>
     </header>
 
     <div
@@ -338,26 +383,39 @@
       tabindex="-1"
       role="group"
       aria-label={panelTitle}
+      onscroll={(event) => (scrolled = event.currentTarget.scrollTop > 4)}
     >
       {#if $systemState === "komposition"}
-        <KompositionPanel bind:this={kompositionPanel} />
+        <KompositionPanel
+          bind:this={kompositionPanel}
+          onPickPlace={pickPlace}
+        />
       {:else if $selection}
+        {#if $selection.type !== "edge" && panelEdges.some((edge) => edge.id === lastEdge)}
+          <button
+            type="button"
+            class="back"
+            onclick={() => lastEdge && follow({ type: "edge", id: lastEdge })}
+            >Zurück zum Faden</button
+          >
+        {/if}
         {#if $selection.type === "node"}
           <NodePanel
             on:selectRelated={handleRelated}
             on:domainChanged={handleDomainChanged}
+            {threads}
           />
         {:else if $selection.type === "account" || $selection.type === "garnrolle"}
           {#await import("./panels/AccountPanel.svelte")}
             <p role="status">Lade Garnrolle…</p>
           {:then accountPanel}
-            <accountPanel.default on:selectRelated={handleRelated} />
+            <accountPanel.default on:selectRelated={handleRelated} {threads} />
           {/await}
         {:else if $selection.type === "webgemeindezentrum"}
           {#await import("./panels/WebgemeindezentrumPanel.svelte")}
             <p role="status">Lade Webgemeindezentrum…</p>
           {:then centerPanel}
-            <centerPanel.default />
+            <centerPanel.default {threads} />
           {/await}
         {:else if $selection.type === "edge"}
           {#if panelEdges[0]?.id === $selection.id}
@@ -366,41 +424,12 @@
             <p role="status">Dieser Faden ist nicht mehr verfügbar.</p>
           {/if}
         {/if}
-        {#if $selection.type !== "edge" && panelEdges.length}
-          <section aria-label="Sichtbare Fäden" class="threads">
-            {#each panelEdges as edge, i (edge.id)}
-              <button
-                type="button"
-                onclick={() => follow({ type: "edge", id: edge.id })}
-              >
-                {edge.id === lastEdge
-                  ? "Zurück zum Faden"
-                  : (edge.faden_type
-                      ? FADEN_TYPE_LABELS[edge.faden_type]
-                      : "Faden") + " öffnen"}
-                {#if panelEdges.length > 1}
-                  · {i + 1} von {panelEdges.length}{/if}
-              </button>
-            {/each}
-          </section>
-        {/if}
       {/if}
     </div>
   </aside>
 {/if}
 
 <style>
-  .threads button {
-    display: block;
-    width: 100%;
-    min-height: 44px;
-    text-align: left;
-    text-decoration: underline;
-    background: transparent;
-    color: inherit;
-    border: 0;
-    cursor: pointer;
-  }
   .context-panel {
     position: fixed;
     top: 0;
@@ -408,13 +437,8 @@
     bottom: 0;
     width: var(--context-panel-width);
     z-index: var(--z-map-context-panel);
-    /* Material is painted behind content, never as an overlay on glyphs. */
-    background-color: var(--context-material);
-    background-image: linear-gradient(
-      145deg,
-      var(--context-light),
-      transparent 65%
-    );
+    /* Eine ruhige, deckende Fläche: keine Struktur hinter Schrift. */
+    background: var(--context-material);
     color: var(--text);
     box-shadow:
       inset 1px 0 0 var(--context-edge),
@@ -431,67 +455,102 @@
   }
 
   .panel-header {
-    background-image: var(--context-weave);
-    background-size: 192px 192px;
     display: flex;
-    justify-content: space-between;
     align-items: center;
-    min-height: 64px;
-    padding: 0.6rem 0.8rem 0.6rem 1rem;
-    border-bottom: 1px solid var(--panel-border);
+    gap: 0.25rem;
+    min-height: 56px;
+    padding: 0 0.4rem 0 1.25rem;
+    border-bottom: 1px solid transparent;
     flex: 0 0 auto;
   }
 
-  .heading-group {
-    min-width: 0;
+  .panel-header.scrolled {
+    border-bottom-color: var(--panel-border);
   }
 
-  .desktop-panel-title,
-  .mobile-panel-title {
+  .panel-title {
+    flex: 1;
+    min-width: 0;
     margin: 0;
     color: var(--muted);
-    font-size: 0.78rem;
-    font-weight: 700;
-    letter-spacing: 0.09em;
-    text-transform: uppercase;
+    font-size: 0.9rem;
+    font-weight: 600;
   }
 
-  .panel-header.composition .desktop-panel-title,
-  .panel-header.composition .mobile-panel-title {
+  .panel-header.composition .panel-title {
     color: var(--text);
-    font-size: 1.1rem;
-    letter-spacing: 0;
-    text-transform: none;
+    font-size: 1.25rem;
+    font-weight: 700;
+    letter-spacing: -0.015em;
+  }
+
+  .close-btn,
+  .mobile-panel-title {
+    align-items: center;
+    justify-content: center;
+    gap: 0.3rem;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--text);
+    font: inherit;
+    font-size: 0.9rem;
+    font-weight: 600;
+    cursor: pointer;
   }
 
   .close-btn {
-    background: none;
-    border: none;
-    font-size: 1.2rem;
-    cursor: pointer;
-    color: var(--text);
-    min-width: 44px;
-    min-height: 44px;
-    display: grid;
-    place-items: center;
+    display: flex;
+  }
+
+  .close-btn:hover,
+  .mobile-panel-title:hover {
+    background: var(--accent-soft);
+  }
+
+  .panel-header svg {
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 
   .panel-content {
-    padding: 1rem;
+    padding: 0.35rem 1.25rem 1.5rem;
     flex: 1 1 auto;
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
   }
 
+  .back {
+    min-height: 44px;
+    margin-top: -0.5rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: var(--accent);
+    font: inherit;
+    font-size: 0.95rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  .panel-content:focus-visible {
+    outline-offset: -3px;
+  }
+
   @media (max-width: 768px), (max-height: 500px) and (pointer: coarse) {
     .context-panel {
       top: auto;
-      bottom: 0;
       left: 0;
-      right: 0;
       width: auto;
-      max-height: none;
       padding-bottom: env(safe-area-inset-bottom);
       border-radius: 18px 18px 0 0;
       box-shadow:
@@ -508,91 +567,57 @@
       height: 88dvh;
     }
 
-    .sheet-handle {
-      width: 100%;
-      min-height: 44px;
-      margin: 0;
-      padding: 0;
-      border: 0;
-      background: transparent;
-      display: grid;
-      place-items: center;
-      cursor: ns-resize;
-      touch-action: none;
-    }
-
-    .sheet-handle span {
-      width: 44px;
-      height: 4px;
-      border-radius: 999px;
-      background: var(--panel-border-strong);
-    }
-
-    .sheet-handle:focus-visible,
-    .mobile-panel-title:focus-visible {
-      outline: 3px solid var(--accent);
-      outline-offset: -4px;
-    }
-
     .context-panel.dragging {
       transition: none;
       user-select: none;
     }
 
-    .panel-header {
-      min-height: 64px;
-      padding-top: 0.25rem;
-    }
-
-    .heading-group {
-      flex: 1;
-      text-align: left;
-    }
-
-    .desktop-panel-title {
+    /* Die ganze Kopfzeile ist die Greiffläche; nur die Knöpfe liegen darauf. */
+    .sheet-handle {
       position: absolute;
-      width: 1px;
-      height: 1px;
+      inset: 0 0 auto;
+      display: block;
+      height: 56px;
       padding: 0;
-      margin: -1px;
-      overflow: hidden;
-      clip: rect(0, 0, 0, 0);
-      white-space: nowrap;
       border: 0;
+      background: transparent;
+      cursor: ns-resize;
+      touch-action: none;
+    }
+
+    .sheet-handle span {
+      position: absolute;
+      top: 8px;
+      left: calc(50% - 18px);
+      width: 36px;
+      height: 4px;
+      border-radius: 999px;
+      background: var(--panel-border-strong);
+    }
+
+    .sheet-handle:focus-visible {
+      outline: 3px solid var(--accent);
+      outline-offset: -4px;
+      border-radius: 18px 18px 0 0;
+    }
+
+    .panel-header {
+      position: relative;
+      padding-top: 6px;
+      min-height: 50px;
+      pointer-events: none;
+    }
+
+    .panel-header button {
+      pointer-events: auto;
     }
 
     .mobile-panel-title {
       display: flex;
-      gap: 0.4rem;
-      align-items: center;
-      width: 100%;
-      min-height: 44px;
-      padding: 0;
-      border: 0;
-      background: transparent;
-      color: inherit;
-      font: inherit;
-      font-weight: inherit;
-      letter-spacing: inherit;
-      text-align: left;
-      text-transform: inherit;
-      cursor: pointer;
     }
 
-    .stage-compact .panel-content {
-      padding-top: 0.65rem;
-    }
-
-    .stage-compact :global(.compact-node-summary),
-    .stage-compact :global(.compact-account-summary),
-    .stage-compact :global(.node-mode.editing .node-summary) {
-      display: block;
-    }
-
-    .stage-compact :global(.node-full-content),
-    .stage-compact :global(.tabs),
-    .stage-compact :global(.account-full-content) {
-      display: none;
+    .stage-compact .mobile-panel-title {
+      padding-inline: 0.8rem 0.6rem;
     }
   }
 
@@ -605,11 +630,8 @@
   @media (max-width: 1024px), (max-width: 1400px) and (any-pointer: coarse) {
     .context-panel.placing-garnrolle {
       top: auto;
-      bottom: 0;
       left: 0;
-      right: 0;
       width: auto;
-      max-height: none;
       padding-bottom: env(safe-area-inset-bottom);
       border-radius: 18px 18px 0 0;
       box-shadow:
@@ -619,7 +641,7 @@
 
     .context-panel.placing-garnrolle.stage-compact {
       /* Keep both 44px action buttons fully visible on small touch screens. */
-      height: clamp(260px, 34dvh, 310px);
+      height: clamp(240px, 32dvh, 290px);
     }
 
     .context-panel.placing-garnrolle.stage-full {
@@ -627,77 +649,40 @@
     }
 
     .context-panel.placing-garnrolle .sheet-handle {
-      display: grid;
-      place-items: center;
-      min-height: 44px;
-      width: 100%;
+      position: absolute;
+      inset: 0 0 auto;
+      display: block;
+      height: 56px;
+      padding: 0;
       border: 0;
       background: transparent;
+      cursor: ns-resize;
       touch-action: none;
     }
 
     .context-panel.placing-garnrolle .sheet-handle span {
-      width: 44px;
+      position: absolute;
+      top: 8px;
+      left: calc(50% - 18px);
+      width: 36px;
       height: 4px;
       border-radius: 999px;
       background: var(--panel-border-strong);
     }
 
-    .context-panel.placing-garnrolle .desktop-panel-title {
-      display: none;
+    .context-panel.placing-garnrolle .panel-header {
+      position: relative;
+      padding-top: 6px;
+      min-height: 50px;
+      pointer-events: none;
+    }
+
+    .context-panel.placing-garnrolle .panel-header button {
+      pointer-events: auto;
     }
 
     .context-panel.placing-garnrolle .mobile-panel-title {
       display: flex;
-      align-items: center;
-      width: 100%;
-      min-height: 44px;
-      padding: 0;
-      border: 0;
-      background: transparent;
-      color: inherit;
-      font: inherit;
-      font-weight: inherit;
-      text-align: left;
-      cursor: pointer;
-    }
-
-    .context-panel.placing-garnrolle.stage-compact .panel-header {
-      min-height: 48px;
-      padding-top: 0;
-    }
-
-    .context-panel.placing-garnrolle.stage-compact .panel-content {
-      padding: 0.25rem 0.75rem;
-    }
-
-    .context-panel.placing-garnrolle.stage-compact
-      :global([data-testid="garnrolle-placement"] .state-pending),
-    .context-panel.placing-garnrolle.stage-compact
-      :global([data-testid="garnrolle-placement"] .state-set) {
-      padding: 0.25rem 0.5rem;
-      margin-bottom: 0.25rem;
-    }
-
-    .context-panel.placing-garnrolle.stage-compact
-      :global(
-        [data-testid="garnrolle-placement"] .state-pending p:not(:first-child)
-      ),
-    .context-panel.placing-garnrolle.stage-compact
-      :global([data-testid="garnrolle-placement"] .state-set p.ghost) {
-      display: none;
-    }
-
-    .context-panel.placing-garnrolle.stage-compact
-      :global([data-testid="garnrolle-placement"] .actions) {
-      margin-top: 0.5rem;
-      gap: 0.5rem;
-    }
-
-    .context-panel.placing-garnrolle.stage-compact
-      :global([data-testid="garnrolle-placement"] .btn) {
-      min-height: 44px;
-      padding: 0.5rem;
     }
   }
 

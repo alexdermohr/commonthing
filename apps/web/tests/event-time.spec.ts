@@ -70,7 +70,9 @@ test("event time is a separate editable instant, not its creation time", async (
   const more = panel.getByRole("button", { name: /Details öffnen/ });
   if (await more.isVisible()) await more.click();
   await panel.getByRole("tab", { name: "Bearbeiten", exact: true }).click();
-  await panel.getByRole("button", { name: "Bearbeiten", exact: true }).click();
+  await panel
+    .getByRole("button", { name: "Angaben ändern", exact: true })
+    .click();
   await expect(panel.getByLabel("Beginn", { exact: true })).toHaveValue(
     "2027-01-21T18:00",
   );
@@ -81,7 +83,9 @@ test("event time is a separate editable instant, not its creation time", async (
     .click();
   await expect(panel.getByText("Termin nicht separat angegeben")).toBeVisible();
   await panel.getByRole("tab", { name: "Bearbeiten", exact: true }).click();
-  await panel.getByRole("button", { name: "Bearbeiten", exact: true }).click();
+  await panel
+    .getByRole("button", { name: "Angaben ändern", exact: true })
+    .click();
   await expect(panel.getByLabel("Beginn", { exact: true })).toHaveValue("");
   await expect(
     panel.getByLabel("Ende (optional)", { exact: true }),

@@ -87,54 +87,95 @@
 </script>
 
 {#snippet participant(label: string, item: ReturnType<typeof endpoint>)}
-  {#if item}
-    <button type="button" onclick={() => follow(item.next)}
-      >{label} öffnen · {item.title}</button
-    >
-  {:else}
-    <p>{label} nicht verfügbar</p>
-  {/if}
+  <li>
+    {#if item}
+      <button
+        type="button"
+        class="fp-row"
+        aria-label={`${label} öffnen · ${item.title}`}
+        onclick={() => follow(item.next)}
+      >
+        <span><small>{label}</small>{item.title}</span>
+      </button>
+    {:else}
+      <p class="fp-note">{label} nicht verfügbar</p>
+    {/if}
+  </li>
 {/snippet}
 
-<section aria-label="Fadenverlauf">
+<section class="fp" aria-label="Fadenverlauf">
   {#if $loading}
-    <p role="status">Faden wird geladen…</p>
+    <p class="fp-note" role="status">Faden wird geladen…</p>
   {:else if current}
-    <h3>
-      {current.faden_type
-        ? FADEN_TYPE_LABELS[current.faden_type]
-        : "Verbindung"}
-    </h3>
-    {#if current.created_at}<p>
-        Erstellt am {formatDate(current.created_at)}
-      </p>{/if}
-    {@render participant(
-      "Ursprung",
-      endpoint(current.source_type, current.source_id, current.source_details),
-    )}
-    {@render participant(
-      "Ziel",
-      endpoint(current.target_type, current.target_id, current.target_details),
-    )}
+    <div>
+      <h3 class="fp-title">
+        {current.faden_type
+          ? FADEN_TYPE_LABELS[current.faden_type]
+          : "Verbindung"}
+      </h3>
+      {#if current.created_at}<p class="fp-meta">
+          Geknüpft am {formatDate(current.created_at)}
+        </p>{/if}
+    </div>
+    <ol class="ends">
+      {@render participant(
+        "Ursprung",
+        endpoint(
+          current.source_type,
+          current.source_id,
+          current.source_details,
+        ),
+      )}
+      {@render participant(
+        "Ziel",
+        endpoint(
+          current.target_type,
+          current.target_id,
+          current.target_details,
+        ),
+      )}
+    </ol>
   {:else}
-    <p role="status">Dieser Faden ist nicht mehr verfügbar.</p>
+    <p class="fp-note" role="status">Dieser Faden ist nicht mehr verfügbar.</p>
   {/if}
 </section>
 
 <style>
-  button {
-    display: block;
-    width: 100%;
-    margin-block: 0.5rem;
-    min-height: 44px;
-    text-align: left;
-    text-decoration: underline;
-    overflow-wrap: anywhere;
-    color: inherit;
-    background: transparent;
-    border: 1px solid currentColor;
-    border-radius: 0.5rem;
-    padding: 0.5rem;
-    cursor: pointer;
+  /* Zwei Enden, ein Faden dazwischen. */
+  .ends {
+    display: grid;
+    gap: 0;
+    padding: 0;
+    list-style: none;
+  }
+  li {
+    position: relative;
+    display: grid;
+    align-items: center;
+    min-height: 52px;
+    padding-left: 1.75rem;
+  }
+  li::before {
+    content: "";
+    position: absolute;
+    left: 0.2rem;
+    top: calc(50% - 0.35rem);
+    box-sizing: border-box;
+    width: 0.7rem;
+    height: 0.7rem;
+    border: 2px solid var(--accent);
+    border-radius: 50%;
+  }
+  li:last-child::before {
+    background: var(--accent);
+  }
+  li:first-child::after {
+    content: "";
+    position: absolute;
+    left: calc(0.55rem - 1px);
+    top: calc(50% + 0.35rem);
+    width: 2px;
+    height: calc(100% - 0.7rem);
+    background: var(--accent);
   }
 </style>

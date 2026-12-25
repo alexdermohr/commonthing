@@ -2,39 +2,26 @@
   import { onMount } from "svelte";
   import { authStore } from "$lib/auth/store";
   import {
-    createSachProposal,
     createWeberProposal,
-    formatRemaining,
     GovernanceApiError,
     listProposals,
-    proposalTitle,
-    proposalStatusLabel,
     type Proposal,
   } from "$lib/api/governance";
-  import { repeatableKeys } from "$lib/utils/operationKey";
+  import ProposalList from "./ProposalList.svelte";
+  import SachProposalForm from "./SachProposalForm.svelte";
 
   interface Props {
     centerId: string;
-    proposalCount?: number | null;
-    openProposalCount?: number | null;
-    votingProposalCount?: number | null;
+    headingLevel?: 2 | 4;
   }
 
-  let {
-    centerId,
-    proposalCount = null,
-    openProposalCount = null,
-    votingProposalCount = null,
-  }: Props = $props();
+  let { centerId, headingLevel = 4 }: Props = $props();
 
   let proposals: Proposal[] = $state([]);
   let loading = $state(true);
   let error = $state("");
   let summary = $state("");
-  let sachTitle = $state("");
-  let sachSummary = $state("");
   let submitting = $state(false);
-  const { keyFor, forget } = repeatableKeys();
   let submitError = $state("");
   let mounted = $state(false);
   let loadedCenterId = $state("");
@@ -60,18 +47,6 @@
         proposal.kind === "weberantrag" &&
         proposal.applicant_account_id === $authStore.account_id,
     ),
-  );
-  let displayedProposalCount = $derived(
-    loading || error ? proposalCount : centerProposals.length,
-  );
-  let displayedOpenProposalCount = $derived(
-    loading || error ? openProposalCount : activeProposals.length,
-  );
-  let displayedVotingProposalCount = $derived(
-    loading || error
-      ? votingProposalCount
-      : centerProposals.filter((proposal) => proposal.status === "voting")
-          .length,
   );
   let canApplyForWeber = $derived(
     $authStore.authenticated && $authStore.role === "gast" && !ownOpenProposal,
@@ -104,10 +79,7 @@
     submitError = "";
     try {
       const proposal = await createWeberProposal(summary, centerId);
-      proposals = [
-        proposal,
-        ...proposals.filter((item) => item.id !== proposal.id),
-      ];
+      addProposal(proposal);
       summary = "";
     } catch (submitFailure) {
       submitError =
@@ -122,40 +94,17 @@
     }
   }
 
-  async function submitSachProposal() {
-    if (submitting || !canCreateSach || !sachTitle.trim()) return;
-    submitting = true;
-    submitError = "";
-    try {
-      const proposal = await createSachProposal(
-        sachTitle,
-        sachSummary,
-        centerId,
-        undefined,
-        undefined,
-        keyFor([sachTitle.trim(), sachSummary.trim(), centerId]),
-      );
-      forget();
-      proposals = [
-        proposal,
-        ...proposals.filter((item) => item.id !== proposal.id),
-      ];
-      sachTitle = "";
-      sachSummary = "";
-    } catch (submitFailure) {
-      console.error(submitFailure);
-      submitError = "Der Sachantrag konnte nicht gespeichert werden.";
-    } finally {
-      submitting = false;
-    }
+  function addProposal(proposal: Proposal) {
+    proposals = [
+      proposal,
+      ...proposals.filter((item) => item.id !== proposal.id),
+    ];
   }
 
   $effect.pre(() => {
     if (mounted && centerId !== loadedCenterId) {
       loadedCenterId = centerId;
       summary = "";
-      sachTitle = "";
-      sachSummary = "";
       submitError = "";
       void load();
     }
@@ -173,202 +122,72 @@
 </script>
 
 <section
-  class="governance"
+  class="fp-section"
   aria-labelledby="center-governance-heading"
   data-testid="center-governance"
 >
-  <header>
-    <div>
-      <p class="eyebrow">Örtliche Selbstverwaltung</p>
-      <h4 id="center-governance-heading">Governance der Ortsweberei</h4>
-    </div>
-    <a href="/antraege">Alle Anträge</a>
+  <header class="fp-section-head">
+    <h4
+      id="center-governance-heading"
+      class="fp-heading"
+      aria-level={headingLevel}
+    >
+      Entscheidungen
+    </h4>
+    <a class="fp-link" href="/antraege">Alle Anträge</a>
   </header>
 
-  <dl class="counts" aria-label="Governance-Überblick">
-    <div>
-      <dt>Insgesamt</dt>
-      <dd>{displayedProposalCount ?? "—"}</dd>
-    </div>
-    <div>
-      <dt>Offen</dt>
-      <dd>{displayedOpenProposalCount ?? "—"}</dd>
-    </div>
-    <div>
-      <dt>Abstimmung</dt>
-      <dd>{displayedVotingProposalCount ?? "—"}</dd>
-    </div>
-  </dl>
-
   {#if loading}
-    <p class="muted" role="status">Lade Anträge…</p>
+    <p class="fp-note" role="status">Lade Anträge…</p>
   {:else if error}
-    <p class="error" role="alert">{error}</p>
-  {:else if centerProposals.length > 0}
-    {#snippet list(items: Proposal[])}
-      <ol class="proposals">
-        {#each items as proposal (proposal.id)}
-          <li>
-            <a href={`/antraege?id=${encodeURIComponent(proposal.id)}`}>
-              <strong>{proposalTitle(proposal)}</strong>
-              <span
-                >{proposal.kind === "sachantrag" ? "Sachantrag" : "Weberantrag"}
-                · {proposalStatusLabel(proposal)} · {formatRemaining(
-                  proposal.remaining_seconds,
-                )}</span
-              >
-              {#if proposal.summary}<p>{proposal.summary}</p>{/if}
-            </a>
-          </li>
-        {/each}
-      </ol>
-    {/snippet}
+    <p class="fp-error" role="alert">{error}</p>
+  {:else}
     {#if activeProposals.length}
-      {@render list(activeProposals)}
+      <ProposalList proposals={activeProposals} label="Offene Anträge" />
     {:else}
-      <p class="muted">Zurzeit keine offenen Anträge.</p>
+      <p class="fp-note">Zurzeit keine offenen Anträge.</p>
     {/if}
     {#if pastProposals.length}
-      <details>
-        <summary
-          >{pastProposals.length === 1
-            ? "1 abgeschlossenen Antrag ansehen"
-            : `${pastProposals.length} abgeschlossene Anträge ansehen`}</summary
-        >
-        {@render list(pastProposals)}
+      <details class="fp-section fp-disclosure">
+        <summary>Abgeschlossen ({pastProposals.length})</summary>
+        <ProposalList
+          proposals={pastProposals}
+          label="Abgeschlossene Anträge"
+        />
       </details>
     {/if}
-  {:else}
-    <p class="muted">Für dieses Zentrum liegt noch kein Antrag vor.</p>
   {/if}
 
   {#if canApplyForWeber}
-    <form
-      class="application"
-      onsubmit={(event) => {
-        event.preventDefault();
-        void submitApplication();
-      }}
-    >
-      <label for="center-weber-application">Weberstatus beantragen</label>
-      <textarea
-        id="center-weber-application"
-        bind:value={summary}
-        maxlength="1000"
-        rows="3"
-        placeholder="Warum möchtest du als Weber mitwirken?"></textarea>
-      {#if submitError}<p class="error" role="alert">{submitError}</p>{/if}
-      <button type="submit" disabled={submitting}>
-        {submitting ? "Antrag wird geknüpft…" : "Weberantrag stellen"}
-      </button>
-    </form>
-  {:else if ownOpenProposal}
-    <p class="muted">Dein Weberantrag ist bereits offen und oben verlinkt.</p>
-  {:else if !$authStore.authenticated}
-    <p class="muted">Melde dich an, um Anträge zu stellen oder mitzuwirken.</p>
+    <details class="fp-section fp-disclosure">
+      <summary>Weberstatus beantragen</summary>
+      <form
+        class="fp-form"
+        onsubmit={(event) => {
+          event.preventDefault();
+          void submitApplication();
+        }}
+      >
+        <label class="fp-field" for="center-weber-application"
+          >Warum möchtest du als Weber mitwirken?
+          <textarea
+            id="center-weber-application"
+            class="fp-control"
+            bind:value={summary}
+            maxlength="1000"
+            rows="3"></textarea>
+        </label>
+        {#if submitError}<p class="fp-error" role="alert">{submitError}</p>{/if}
+        <button type="submit" class="fp-button primary" disabled={submitting}>
+          {submitting ? "Antrag wird gestellt…" : "Weberantrag stellen"}
+        </button>
+      </form>
+    </details>
   {/if}
 
   {#if canCreateSach}
-    <form
-      class="application"
-      onsubmit={(event) => {
-        event.preventDefault();
-        void submitSachProposal();
-      }}
-    >
-      <label for="center-sach-title">Sachantrag stellen</label>
-      <input
-        id="center-sach-title"
-        bind:value={sachTitle}
-        maxlength="200"
-        required
-        placeholder="Worüber soll die Ortsweberei entscheiden?"
-      />
-      <label for="center-sach-summary">Begründung</label>
-      <textarea
-        id="center-sach-summary"
-        bind:value={sachSummary}
-        maxlength="2000"
-        rows="3"
-        placeholder="Ausgangslage und gewünschter Beschluss"></textarea>
-      {#if submitError}<p class="error" role="alert">{submitError}</p>{/if}
-      <button type="submit" disabled={submitting || !sachTitle.trim()}>
-        {submitting ? "Antrag wird geknüpft…" : "Sachantrag stellen"}
-      </button>
-    </form>
+    {#key centerId}
+      <SachProposalForm id="center-sach" {centerId} onCreated={addProposal} />
+    {/key}
   {/if}
 </section>
-
-<style>
-  .governance {
-    display: grid;
-    gap: 0.75rem;
-    padding: 1rem;
-    border: 1px solid var(--panel-border);
-    border-radius: 1rem;
-  }
-  header {
-    flex-wrap: wrap;
-  }
-  header,
-  .counts {
-    display: flex;
-    justify-content: space-between;
-    gap: 0.75rem;
-  }
-  h4,
-  p,
-  dl,
-  ol {
-    margin: 0;
-  }
-  .eyebrow,
-  .muted,
-  .proposals span {
-    color: var(--muted);
-    font-size: 0.85rem;
-  }
-  dd {
-    margin: 0;
-  }
-  a,
-  summary {
-    color: var(--accent);
-    cursor: pointer;
-  }
-  summary {
-    line-height: 1.45;
-    padding-block: 0.7rem;
-    min-height: 44px;
-    box-sizing: border-box;
-  }
-  .proposals {
-    list-style: none;
-    padding-left: 0;
-  }
-  .proposals a {
-    text-decoration: none;
-    padding-block: 0.7rem;
-    border-top: 1px solid var(--panel-border);
-    overflow-wrap: anywhere;
-  }
-  .proposals p {
-    color: var(--text);
-  }
-  .proposals a:hover strong {
-    text-decoration: underline;
-  }
-  .proposals a,
-  .application {
-    display: grid;
-    gap: 0.25rem;
-  }
-  input,
-  textarea {
-    box-sizing: border-box;
-    width: 100%;
-  }
-  .error {
-    color: var(--danger, #a21d1d);
-  }
-</style>
