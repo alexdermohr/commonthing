@@ -593,6 +593,7 @@ test("verspätetes Blockieren ändert ausschließlich das ursprüngliche Gesprä
       new URL(request.url()).pathname ===
         `/api/direct-conversations/${ALICE_CONVERSATION_ID}/block`,
   );
+  await page.getByLabel("Weitere Aktionen").click();
   await page.getByRole("button", { name: "Blockieren", exact: true }).click();
   await blockStarted;
   try {
@@ -1028,4 +1029,119 @@ test("Kontowechsel verwirft private Direktnachrichten und alte ausstehende Antwo
   } finally {
     releaseSend();
   }
+});
+
+test.describe("auf dem Handy", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  async function openInbox(page: Page) {
+    await mockApiResponses(page, {
+      auth: {
+        authenticated: true,
+        account_id: "current-account",
+        role: "weber",
+      },
+    });
+    const api = await installDirectMessagesApi(page);
+    api.releaseAliceResponse();
+    api.releaseAliceReadResponse();
+    await page.goto("/nachrichten");
+  }
+
+  test("eine Unterhaltung ersetzt die Liste, und jeder Rückweg führt zu ihr", async ({
+    page,
+  }) => {
+    await openInbox(page);
+    const bob = page.getByRole("button", { name: /Bob/ });
+    const heading = page.getByRole("heading", { name: "Bob" });
+    const back = page.getByRole("link", { name: "Alle Nachrichten" });
+
+    await bob.click();
+    await expect(page).toHaveURL(new RegExp(`id=${BOB_CONVERSATION_ID}$`));
+    // Everything needed to read and answer is on the screen at once.
+    await expect(heading).toBeInViewport({ ratio: 1 });
+    await expect(page.getByText("Aktuelle Nachricht von Bob")).toBeInViewport();
+    await expect(
+      page.getByRole("textbox", { name: "Nachricht" }),
+    ).toBeInViewport({ ratio: 1 });
+    await expect(bob).toBeHidden();
+    await expect(back).toBeFocused();
+
+    await back.click();
+    await expect(page).toHaveURL(/\/nachrichten$/);
+    await expect(heading).toHaveCount(0);
+    await expect(bob).toBeFocused();
+
+    await bob.click();
+    await expect(back).toBeFocused();
+    await page.goBack();
+    await expect(heading).toHaveCount(0);
+    await expect(bob).toBeVisible();
+    await page.goForward();
+    await expect(heading).toBeVisible();
+
+    await page.reload();
+    await expect(heading).toBeVisible();
+    await back.click();
+    await expect(page).toHaveURL(/\/nachrichten$/);
+    await expect(bob).toBeVisible();
+  });
+
+  test("der Hinweis auf eine neue Version verdeckt weder Rückweg noch Eingabe", async ({
+    page,
+  }) => {
+    await openInbox(page);
+    await page.route("**/_app/version.json", (route) =>
+      route.fulfill({ json: { version: "neuer" } }),
+    );
+    await page.reload();
+    const update = page.getByText("Eine neue Version ist verfügbar.");
+    await expect(update).toBeVisible();
+    await page.getByRole("button", { name: /Bob/ }).click();
+    await page.getByRole("textbox", { name: "Nachricht" }).fill("Hallo");
+    await page
+      .getByRole("button", { name: "Senden", exact: true })
+      .click({ trial: true, timeout: 5_000 });
+    await page.getByLabel("Weitere Aktionen").click({ timeout: 5_000 });
+    await page
+      .getByRole("link", { name: "Alle Nachrichten" })
+      .click({ timeout: 5_000 });
+
+    await page.getByRole("button", { name: "Später" }).click();
+    await expect(update).toHaveCount(0);
+  });
+});
+
+test("Blockieren liegt im Menü, Freigeben direkt beim Hinweis", async ({
+  page,
+}) => {
+  await mockApiResponses(page, {
+    auth: {
+      authenticated: true,
+      account_id: "current-account",
+      role: "weber",
+    },
+  });
+  await installDirectMessagesApi(page);
+  await page.route("**/api/direct-conversations/*/block", (route) => {
+    const blocked = route.request().method() === "PUT";
+    return route.fulfill({
+      status: 200,
+      json: { ...conversations[1], blocked_by_me: blocked, can_send: !blocked },
+    });
+  });
+  await page.goto("/nachrichten");
+  await page.getByRole("button", { name: /Bob/ }).click();
+  const block = page.getByRole("button", { name: "Blockieren", exact: true });
+  await expect(block).toBeHidden();
+  await page.getByLabel("Weitere Aktionen").click();
+  await expect(block).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(block).toBeHidden();
+
+  await page.getByLabel("Weitere Aktionen").click();
+  await block.click();
+  await expect(page.getByRole("textbox", { name: "Nachricht" })).toHaveCount(0);
+  await page.getByRole("button", { name: "Freigeben" }).click();
+  await expect(page.getByRole("textbox", { name: "Nachricht" })).toBeVisible();
 });

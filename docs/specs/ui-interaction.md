@@ -244,7 +244,8 @@ Für alle Unterseiten gelten dieselben Regeln wie im Fokuspanel, dazu:
 - ein Weg zurück genügt: „Zur Karte“ steht immer da, „Zurück“ nur, wenn es zu einer anderen Seite als der Karte führt;
 - ein Datum erscheint als „11. Juli 2026“, mit Uhrzeit als „11. Juli 2026 um 13:11“, eine Frist als „noch 4 Tage“; Gesprächslisten dürfen jüngere Zeiten kürzer nennen;
 - Zählwerte erscheinen erst ab eins; kann ein Wert nicht geladen werden, gilt er als unbekannt und nicht als null;
-- der Normalfall bleibt unerwähnt, nur die Abweichung wird benannt, zum Beispiel „Ohne Kartenort“.
+- der Normalfall bleibt unerwähnt, nur die Abweichung wird benannt, zum Beispiel „Ohne Kartenort“;
+- der Hinweis auf eine neue Version verdeckt weder Kopfzeile, Rückweg noch Eingabe und lässt sich für später schließen.
 
 ## Mobile-First und Zugänglichkeit
 

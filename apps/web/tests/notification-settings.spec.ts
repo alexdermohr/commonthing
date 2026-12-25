@@ -402,7 +402,7 @@ test.describe("Settings — notifications information architecture", () => {
     await setup(page);
     await page.goto("/nachrichten");
 
-    await expect(page.getByRole("heading", { name: "Postfach" })).toBeVisible();
+    await expect(page.getByRole("region", { name: "Postfach" })).toBeVisible();
     await expect(page.locator("#benachrichtigungen")).toHaveCount(0);
     await expect(
       page.getByRole("link", { name: "Benachrichtigungen einstellen" }),
