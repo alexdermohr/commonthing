@@ -161,7 +161,7 @@ test("proves withdrawal, consent, veto, voting, repeal, and atomic guest-to-Webe
     "Diesen Antrag ziehe ich bewusst wieder zurück.",
   );
   await applicantVoting.page.goto(`/antraege?id=${withdrawalProposal.id}`);
-  await expect(applicantVoting.page.getByText(/^Noch \d/)).toBeVisible();
+  await expect(applicantVoting.page.getByText(/^noch \d/)).toBeVisible();
   const withdrawalTrigger = applicantVoting.page.getByRole("button", {
     name: "Antrag zurückziehen",
     exact: true,
@@ -191,7 +191,7 @@ test("proves withdrawal, consent, veto, voting, repeal, and atomic guest-to-Webe
       .locator("header")
       .getByText("Zurückgezogen", { exact: true }),
   ).toBeVisible();
-  await expect(applicantVoting.page.getByText(/^Noch \d/)).toHaveCount(0);
+  await expect(applicantVoting.page.getByText(/^noch \d/)).toHaveCount(0);
   const withdrawn = await jsonRequest<Proposal>(
     applicantVoting.page,
     `/api/proposals/${withdrawalProposal.id}`,
