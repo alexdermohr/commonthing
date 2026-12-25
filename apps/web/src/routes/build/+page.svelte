@@ -80,13 +80,12 @@
   <meta name="robots" content="noindex" />
 </svelte:head>
 
-<div class="container">
+<main class="container">
   <a class="back-link" href="/settings">← Zu den Einstellungen</a>
   <h1>Build-Diagnose</h1>
   <p class="intro">
-    Diese Seite zeigt die im Browser geladene Build-Identität und vergleicht sie
-    mit dem aktuell auf dem Server ausgelieferten Stand. Sie ist als Support-
-    und Debug-Ansicht gedacht und nicht für die normale Nutzung erforderlich.
+    Welche Version dieser Browser geladen hat und welche der Server gerade
+    ausliefert. Nur für die Fehlersuche nötig.
   </p>
 
   <section class="card" data-testid="build-local">
@@ -174,7 +173,7 @@
       Erneut abfragen
     </button>
   </section>
-</div>
+</main>
 
 <style>
   .back-link {
@@ -194,8 +193,7 @@
     gap: 16px;
   }
   h1 {
-    font-size: 1.75rem;
-    margin: 0 0 0.25rem;
+    margin: 0;
   }
   h2 {
     font-size: 1.1rem;
@@ -206,10 +204,10 @@
     opacity: 0.8;
   }
   .card {
-    background: var(--panel, #141a21);
+    background: var(--panel);
     padding: 20px 24px;
     border-radius: 12px;
-    border: 1px solid var(--panel-border, rgba(255, 255, 255, 0.06));
+    border: 1px solid var(--panel-border);
   }
   dl {
     display: grid;
@@ -228,13 +226,14 @@
     word-break: break-all;
   }
   .ok {
-    color: var(--color-theme-2, #2ecc71);
+    color: var(--accent);
   }
   .warn {
-    color: var(--accent, #ff8c42);
+    color: var(--text);
+    font-weight: 600;
   }
   .error {
-    color: var(--color-danger, #ff6b6b);
+    color: var(--danger);
   }
   .btn {
     margin-top: 0.5rem;

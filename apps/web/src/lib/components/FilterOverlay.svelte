@@ -180,10 +180,8 @@
     padding: 0.9rem;
     border: 1px solid var(--panel-border-strong);
     border-radius: 16px;
-    background-color: var(--panel);
-    background-image: var(--context-weave);
+    background-color: var(--panel-solid);
     box-shadow: var(--shadow);
-    backdrop-filter: blur(var(--map-lens-blur));
     display: flex;
     flex-direction: column;
     box-sizing: border-box;
@@ -222,9 +220,7 @@
     margin: 0;
   }
   .topic-group {
-    margin-top: 0.85rem;
-    padding-top: 0.75rem;
-    border-top: 1px solid var(--panel-border);
+    margin-top: 1.1rem;
   }
   .filter-group legend {
     margin: 0 0 0.55rem;
@@ -286,7 +282,7 @@
     min-height: 44px;
     margin-top: 0.75rem;
     border: 1px solid var(--panel-border-strong);
-    border-radius: 12px;
+    border-radius: 999px;
     background: transparent;
     color: var(--accent);
     cursor: pointer;
@@ -305,13 +301,6 @@
     .filter-overlay.panel-open {
       right: calc(var(--context-panel-width) + 16px);
       width: min(380px, calc(100vw - var(--context-panel-width) - 32px));
-    }
-  }
-
-  @media (prefers-reduced-transparency: reduce) {
-    .filter-overlay {
-      background-color: var(--panel-solid);
-      backdrop-filter: none;
     }
   }
 

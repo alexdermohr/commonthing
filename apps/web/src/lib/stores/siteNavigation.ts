@@ -54,8 +54,13 @@ export async function navigateSiteLink(event: MouseEvent, href: string) {
   // Every admitted route has exactly one argument, with no dynamic params.
   const args = [href] as Parameters<typeof resolve<SiteHref>>;
   void goto(resolve<SiteHref>(...args), {
-    state: { siteBackToken: token },
+    state: { siteBackToken: token, siteBackFrom: current.pathname },
   });
+}
+
+/** True when Back leads to another page than the map link beside it. */
+export function hasOwnBackTarget(state: App.PageState): boolean {
+  return state.siteBackToken === token && state.siteBackFrom !== "/map";
 }
 
 export async function backToPrevious(fallback: SitePath = "/map") {

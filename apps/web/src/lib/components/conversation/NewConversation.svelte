@@ -8,7 +8,11 @@
     createConversation,
     type NodeReference,
   } from "$lib/api/conversations";
-  import { forgetDraft, keepDraft, readDraft } from "$lib/api/conversationDrafts";
+  import {
+    forgetDraft,
+    keepDraft,
+    readDraft,
+  } from "$lib/api/conversationDrafts";
   import { NodeConversationApiError } from "$lib/api/nodeConversation";
   import NodePicker from "./NodePicker.svelte";
 
@@ -48,11 +52,7 @@
 
   function save() {
     if (owner)
-      keepDraft(
-        owner,
-        slot,
-        title.trim() || content.trim() ? current() : null,
-      );
+      keepDraft(owner, slot, title.trim() || content.trim() ? current() : null);
   }
 
   function describe(cause: unknown): string {
@@ -86,7 +86,8 @@
     try {
       const created = await createConversation(input, operation.key);
       if (author) forgetDraft(author, slot, sent);
-      if (!left) await goto(conversationHref(created.id), { replaceState: true });
+      if (!left)
+        await goto(conversationHref(created.id), { replaceState: true });
     } catch (cause) {
       error = describe(cause);
     } finally {
@@ -119,7 +120,7 @@
   });
 </script>
 
-<main class="wg-page wg-page--paper" data-testid="new-conversation-page">
+<main class="wg-page" data-testid="new-conversation-page">
   <div class="wg-page__shell shell">
     <h1>Gespräch beginnen</h1>
     {#if !authChecked}
@@ -159,8 +160,7 @@
             id="conversation-opening"
             maxlength="4000"
             rows="6"
-            bind:value={content}
-          ></textarea>
+            bind:value={content}></textarea>
         </div>
         <NodePicker bind:value={node} />
         {#if error}<p class="wg-state wg-state--error" role="alert">
@@ -186,9 +186,6 @@
   }
   h1 {
     margin: 0.5rem 0 1.5rem;
-    font-size: clamp(1.8rem, 6vw, 2.6rem);
-    line-height: 1.1;
-    letter-spacing: -0.02em;
   }
   form {
     gap: 1.5rem;

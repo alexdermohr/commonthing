@@ -5,6 +5,7 @@
     loadArchivedConversation,
     type ArchivedConversationView,
   } from "$lib/api/archiveConversation";
+  import { formatDate } from "$lib/utils/formatDate";
 
   type ArchiveState =
     | "overview"
@@ -19,12 +20,6 @@
   let archiveState: ArchiveState = $state("overview");
   let archive: ArchivedConversationView | null = $state(null);
   let controller: AbortController | null = null;
-  const archiveDate = new Intl.DateTimeFormat("de-DE", {
-    timeZone: "UTC",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  });
 
   function classifyError(error: unknown): ArchiveState {
     if (error instanceof ArchiveConversationApiError) {
@@ -124,7 +119,7 @@
           <dt>Archiviert</dt>
           <dd>
             <time datetime={archive.conversation.archived_at}>
-              {archiveDate.format(new Date(archive.conversation.archived_at))}
+              {formatDate(archive.conversation.archived_at)}
             </time>
           </dd>
         </div>
@@ -147,7 +142,7 @@
                     {message.author_title}
                   </h3>
                   <time datetime={message.created_at}>
-                    {archiveDate.format(new Date(message.created_at))}
+                    {formatDate(message.created_at)}
                   </time>
                 </header>
                 {#if message.deleted_at}

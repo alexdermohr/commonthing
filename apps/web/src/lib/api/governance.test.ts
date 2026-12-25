@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createSachProposal,
   createWeberProposal,
-  formatRemaining,
+  remainingLabel,
   listProposals,
   proposalStatusLabel,
   requestProposalRepeal,
@@ -248,7 +248,12 @@ describe("governance presentation", () => {
   });
 
   it("formats remaining time without inventing a quorum", () => {
-    expect(formatRemaining(7 * 86_400 + 2 * 3_600)).toBe("7 T. 2 Std.");
-    expect(formatRemaining(undefined)).toBe("abgeschlossen");
+    expect(remainingLabel(7 * 86_400 + 2 * 3_600)).toBe("noch 7 Tage");
+    expect(remainingLabel(86_400)).toBe("noch 1 Tag");
+    expect(remainingLabel(5 * 3_600 + 60)).toBe("noch 5 Std.");
+    expect(remainingLabel(119)).toBe("noch 1 Min.");
+    expect(remainingLabel(59)).toBe("endet in Kürze");
+    expect(remainingLabel(0)).toBe("Frist abgelaufen");
+    expect(remainingLabel(undefined)).toBe("");
   });
 });

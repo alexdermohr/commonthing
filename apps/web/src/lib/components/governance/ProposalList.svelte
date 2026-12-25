@@ -2,29 +2,19 @@
   import {
     proposalStatusLabel,
     proposalTitle,
+    remainingLabel,
     type Proposal,
   } from "$lib/api/governance";
 
   let { proposals, label }: { proposals: Proposal[]; label: string } = $props();
-
-  const isOpen = (proposal: Proposal) =>
-    proposal.status === "consent" || proposal.status === "voting";
-
-  /** One unit is enough to decide whether to act today. */
-  function timeLeft(proposal: Proposal): string {
-    const seconds = proposal.remaining_seconds;
-    if (!isOpen(proposal) || seconds === undefined) return "";
-    const days = Math.floor(seconds / 86_400);
-    if (days > 0) return `noch ${days} ${days === 1 ? "Tag" : "Tage"}`;
-    const hours = Math.floor(seconds / 3_600);
-    if (hours > 0) return `noch ${hours} Std.`;
-    return seconds > 0 ? "endet in Kürze" : "Frist abgelaufen";
-  }
 </script>
 
 <ul class="fp-rows" aria-label={label}>
   {#each proposals as proposal (proposal.id)}
-    {@const left = timeLeft(proposal)}
+    {@const left =
+      proposal.status === "consent" || proposal.status === "voting"
+        ? remainingLabel(proposal.remaining_seconds)
+        : ""}
     <li>
       <a
         class="fp-row"

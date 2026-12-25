@@ -5,6 +5,7 @@
   import { readAccess } from "$lib/api/access";
   import AccessSection from "$lib/components/AccessSection.svelte";
   import { isRecord } from "$lib/utils/guards";
+  import { formatDateTime } from "$lib/utils/formatDate";
 
   const ROLE_LABELS: Record<AuthRole, string> = {
     gast: "Gast",
@@ -29,18 +30,6 @@
   let actionMessage: string | null = $state(null);
   let actionVariant: "info" | "error" | "success" = $state("info");
   let pending = $state(false);
-
-  function formatTimestamp(value: string): string {
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return value;
-    return new Intl.DateTimeFormat("de-DE", {
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(date);
-  }
 
   function shortenDeviceId(id: string): string {
     if (id.length <= 12) return id;
@@ -198,13 +187,13 @@
     </div>
   {:else}
     <dl class="status" data-testid="account-section-status">
-      <dt>Konto</dt>
-      <dd data-testid="account-section-account-id">
-        {$authStore.account_id ?? "–"}
-      </dd>
       <dt>Rolle</dt>
       <dd data-testid="account-section-role">
         {ROLE_LABELS[$authStore.role]}
+      </dd>
+      <dt>Konto-ID</dt>
+      <dd class="id" data-testid="account-section-account-id">
+        {$authStore.account_id ?? "–"}
       </dd>
     </dl>
 
@@ -232,7 +221,7 @@
       </button>
       <button
         type="button"
-        class="btn btn-secondary"
+        class="btn"
         onclick={handleLogoutAll}
         disabled={pending}
         data-testid="account-section-logout-all"
@@ -283,8 +272,8 @@
                 {/if}
               </div>
               <div class="device-meta">
-                Erstellt: {formatTimestamp(device.created_at)}
-                · Zuletzt aktiv: {formatTimestamp(device.last_active)}
+                Erstellt: {formatDateTime(device.created_at)}
+                · Zuletzt aktiv: {formatDateTime(device.last_active)}
               </div>
             </li>
           {/each}
@@ -325,7 +314,7 @@
     gap: 16px;
   }
   h2 {
-    font-size: 1.25rem;
+    font-size: 1.3rem;
     margin: 0;
   }
   h3 {
@@ -351,6 +340,8 @@
   }
   .status dd {
     margin: 0;
+  }
+  .status .id {
     font-family: monospace;
     word-break: break-all;
   }
@@ -359,45 +350,19 @@
     gap: 8px;
     flex-wrap: wrap;
   }
-  .btn {
-    min-height: 44px;
-    cursor: pointer;
-    padding: 0.45rem 0.9rem;
-    border-radius: 6px;
-    border: 1px solid var(--panel-border, rgba(255, 255, 255, 0.12));
-    background: transparent;
-    color: inherit;
-    font: inherit;
-  }
-  .btn[disabled] {
-    opacity: 0.5;
-    cursor: not-allowed;
-  }
-  .btn-primary {
-    background: var(--accent, #ff8c42);
-    color: var(--bg, #0e1116);
-    border-color: transparent;
-    text-decoration: none;
-    display: inline-flex;
-    align-items: center;
-  }
-  .btn-secondary {
-    background: rgba(255, 255, 255, 0.04);
-  }
   .message {
     padding: 8px 12px;
-    border-radius: 6px;
-    background: rgba(255, 255, 255, 0.04);
-    border: 1px solid var(--panel-border, rgba(255, 255, 255, 0.08));
+    border-radius: 12px;
+    border: 1px solid var(--panel-border);
     font-size: 0.9rem;
   }
   .message.success {
-    border-color: var(--color-theme-2, #2ecc71);
-    color: var(--color-theme-2, #2ecc71);
+    border-color: var(--accent);
+    color: var(--accent);
   }
   .message.error {
-    border-color: var(--color-danger, #ff6b6b);
-    color: var(--color-danger, #ff6b6b);
+    border-color: var(--danger);
+    color: var(--danger);
   }
   .devices ul {
     list-style: none;
@@ -409,15 +374,14 @@
   }
   .device {
     padding: 8px 12px;
-    border-radius: 6px;
-    background: rgba(255, 255, 255, 0.03);
-    border: 1px solid var(--panel-border, rgba(255, 255, 255, 0.08));
+    border-radius: 12px;
+    border: 1px solid var(--panel-border);
     display: flex;
     flex-direction: column;
     gap: 4px;
   }
   .device.current {
-    border-color: var(--accent, #ff8c42);
+    border-color: var(--accent);
   }
   .device-id {
     display: flex;
@@ -433,8 +397,8 @@
     font-size: 0.7rem;
     padding: 2px 6px;
     border-radius: 99px;
-    background: var(--accent, #ff8c42);
-    color: var(--bg, #0e1116);
+    background: var(--accent);
+    color: var(--bg);
     text-transform: uppercase;
     letter-spacing: 0.05em;
   }
@@ -443,7 +407,7 @@
     margin: 0;
   }
   .error {
-    color: var(--color-danger, #ff6b6b);
+    color: var(--danger);
     margin: 0;
   }
   .passkey {

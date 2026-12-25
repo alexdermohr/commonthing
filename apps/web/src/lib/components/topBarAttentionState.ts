@@ -1,6 +1,6 @@
 import type { DirectConversation } from "$lib/api/directMessages";
 import type { PersonalEventPage } from "$lib/api/personalEvents";
-import { formatRemaining, type Proposal } from "$lib/api/governance";
+import { remainingLabel, type Proposal } from "$lib/api/governance";
 import type { AuthRole } from "$lib/auth/store";
 
 const UNREAD_COUNT_OVERFLOW = 100;
@@ -157,8 +157,8 @@ export function attentionDeadlineLabel(
       : sourceTime(deadline) - nowMs;
   if (!Number.isFinite(remainingMs) || remainingMs <= 0) return undefined;
   const seconds = Math.max(1, Math.ceil(remainingMs / 1000));
-  if (seconds < 60) return "Endet in unter 1 Min.";
-  return `Endet in ${formatRemaining(seconds)}`;
+  const label = remainingLabel(seconds);
+  return label[0].toUpperCase() + label.slice(1);
 }
 
 export function hasPendingWeberApplication(

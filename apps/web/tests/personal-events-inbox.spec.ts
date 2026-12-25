@@ -449,7 +449,7 @@ test("Automatischer Postfach-Refresh erhält alle bereits geladenen älteren Mit
     inbox.getByText("Historische Mitteilung 55", { exact: true }),
   ).toBeVisible();
 
-  await inbox.getByRole("button", { name: "Aktualisieren" }).click();
+  await page.getByRole("button", { name: "Aktualisieren" }).click();
   await expect.poll(() => initialPageRequests).toBeGreaterThanOrEqual(2);
   await expect(
     inbox.getByText("Historische Mitteilung 55", { exact: true }),
@@ -541,7 +541,7 @@ test("Mehr als 50 neue Mitteilungen lassen keine unsichtbare Lücke in der Pagin
   const inbox = page.getByTestId("personal-events-inbox");
   await expect(inbox.getByText("Alt 3", { exact: true })).toBeVisible();
   burst = true;
-  await inbox.getByRole("button", { name: "Aktualisieren" }).click();
+  await page.getByRole("button", { name: "Aktualisieren" }).click();
   await expect(inbox.getByText("Neu 1", { exact: true })).toBeVisible();
   // Refresh re-fetches every previously visible page and the new middle
   // pages, so the 55 new and 3 old messages form a contiguous result.

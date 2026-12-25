@@ -173,10 +173,10 @@ describe("topBarAttentionState", () => {
 
   it("formats only live canonical deadlines", () => {
     expect(attentionDeadlineLabel("2026-08-17T13:30:00Z", NOW)).toBe(
-      "Endet in 1 Std. 30 Min.",
+      "Noch 1 Std.",
     );
     expect(attentionDeadlineLabel("2026-08-17T12:00:30Z", NOW)).toBe(
-      "Endet in unter 1 Min.",
+      "Endet in Kürze",
     );
     expect(attentionDeadlineLabel("2026-08-17T11:59:59Z", NOW)).toBeUndefined();
     expect(attentionDeadlineLabel("invalid", NOW)).toBeUndefined();
@@ -268,7 +268,7 @@ describe("topBarAttentionState", () => {
       "direct:newer-message",
       "proposal:urgent-vote",
     ]);
-    expect(items[1].deadlineLabel).toBe("Endet in 1 Std. 0 Min.");
+    expect(items[1].deadlineLabel).toBe("Noch 1 Std.");
   });
 
   it("uses server remaining time instead of a skewed device wall clock", () => {
@@ -292,7 +292,7 @@ describe("topBarAttentionState", () => {
 
     expect(items[0]).toMatchObject({
       id: "proposal:server-timed-vote",
-      deadlineLabel: "Endet in 1 Std. 0 Min.",
+      deadlineLabel: "Noch 1 Std.",
       remainingMs: 3_600_000,
     });
   });

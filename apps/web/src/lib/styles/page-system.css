@@ -10,14 +10,8 @@
   min-height: 100dvh;
   box-sizing: border-box;
   padding: clamp(1rem, 4vw, 2rem) 0 clamp(3rem, 8vw, 5rem);
-  background:
-    radial-gradient(circle at 12% 0, var(--accent-soft), transparent 34rem),
-    var(--bg);
+  background: var(--bg);
   color: var(--text);
-}
-
-.wg-page--paper {
-  --wg-surface: color-mix(in srgb, var(--panel-solid) 96%, var(--accent));
 }
 
 .wg-page *,
@@ -39,7 +33,7 @@
 .wg-page__header {
   display: grid;
   gap: 1rem;
-  padding-block: 0.5rem clamp(2rem, 6vw, 3.5rem);
+  padding-block: 0.5rem clamp(1.5rem, 4vw, 2.25rem);
 }
 
 .wg-back-link {
@@ -54,32 +48,15 @@
   color: var(--text);
 }
 
-.wg-eyebrow {
-  margin: 0;
-  color: var(--wg-action);
-  font-size: 0.76rem;
-  font-weight: 750;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-
 .wg-title {
   margin: 0;
-  font-size: clamp(2.5rem, 8vw, 4.5rem);
-  line-height: 0.98;
-  letter-spacing: -0.04em;
-}
-
-.wg-title--compact {
-  font-size: clamp(2rem, 8vw, 3rem);
 }
 
 .wg-lede {
   max-width: 68ch;
   margin: 0;
   color: var(--wg-muted);
-  font-size: 1.05rem;
-  line-height: 1.65;
+  line-height: 1.6;
 }
 
 .wg-stack {
@@ -90,9 +67,7 @@
 .wg-card {
   border: 1px solid var(--wg-border);
   border-radius: var(--radius);
-  background: color-mix(in srgb, var(--wg-surface) 94%, transparent);
-  background-image: var(--context-weave);
-  box-shadow: var(--shadow);
+  background: var(--panel-solid);
 }
 
 .wg-card--padded {

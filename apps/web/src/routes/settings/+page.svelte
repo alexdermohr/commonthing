@@ -67,18 +67,16 @@
 </svelte:head>
 
 <div class="settings-page">
-  <div class="container">
-    <header class="page-header">
+  <main class="container">
+    <div class="page-header">
       <h1>Einstellungen</h1>
-      <p class="intro">
-        {#if $authStore.state === "unauthenticated"}
-          Wähle die Darstellung für dieses Gerät. Melde dich an, um dein Profil,
-          deine Benachrichtigungen und dein Konto zu verwalten.
-        {:else}
-          Verwalte dein Profil, deine Gemeinschaften und dein Konto.
-        {/if}
-      </p>
-    </header>
+      {#if $authStore.state === "unauthenticated"}
+        <p class="intro">
+          Melde dich an, um dein Profil, deine Benachrichtigungen und dein Konto
+          zu verwalten.
+        </p>
+      {/if}
+    </div>
 
     <div class="settings-layout">
       <aside
@@ -87,7 +85,6 @@
         data-testid="settings-menu"
       >
         {#if $authStore.state !== "unauthenticated"}<div class="col">
-            <p class="menu-heading"><strong>Bereiche</strong></p>
             <nav class="menu-links" aria-label="Einstellungsbereiche">
               <a href="#meine-garnrolle">
                 <strong>Meine Garnrolle</strong>
@@ -119,7 +116,7 @@
           </p>
           <select
             id="theme-select"
-            class="btn touch-target"
+            class="theme-select touch-target"
             data-wg-theme-control
             data-testid="theme-select"
           >
@@ -139,7 +136,7 @@
         </a>
       </aside>
 
-      <main class="col settings-content">
+      <div class="col settings-content">
         {#if $authStore.state !== "unauthenticated"}<section
             class="panel primary-card"
             aria-label="Meine Garnrolle"
@@ -207,9 +204,9 @@
             </p>
           {/if}
         </div>
-      </main>
+      </div>
     </div>
-  </div>
+  </main>
 </div>
 
 <style>
@@ -225,7 +222,8 @@
 
   .page-header {
     display: grid;
-    margin-bottom: clamp(1.5rem, 4vw, 2.5rem);
+    gap: 0.5rem;
+    margin-bottom: clamp(1rem, 3vw, 1.75rem);
   }
 
   .page-header h1,
@@ -268,6 +266,14 @@
     display: inline-flex;
     align-items: center;
     width: fit-content;
+  }
+
+  .theme-select {
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--panel-border-strong);
+    border-radius: 12px;
+    background: var(--panel-solid);
+    color: var(--text);
   }
 
   .touch-target {

@@ -29,6 +29,14 @@ textarea {
   font: inherit;
 }
 
+/* Eine Titelgröße für alle Seiten. */
+h1 {
+  font-size: clamp(1.75rem, 1.4rem + 1.6vw, 2.25rem);
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  overflow-wrap: anywhere;
+}
+
 :focus {
   outline: 2px solid transparent;
   outline-offset: 3px;
@@ -51,12 +59,10 @@ textarea {
 }
 
 .panel {
-  background: var(--panel);
-  background-image: var(--context-weave);
+  background: var(--panel-solid);
   border: 1px solid var(--panel-border);
   border-radius: var(--radius);
   padding: 0.75rem;
-  box-shadow: var(--shadow);
 }
 
 .badge {
@@ -77,12 +83,25 @@ textarea {
 }
 
 .btn {
-  padding: 0.4rem 0.6rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 0.5rem 1.1rem;
   border: 1px solid var(--panel-border-strong);
-  background: var(--panel-solid);
+  background: transparent;
   color: var(--text);
-  border-radius: 8px;
+  border-radius: 999px;
+  font-weight: 650;
+  text-decoration: none;
   cursor: pointer;
+}
+
+.btn-primary {
+  border-color: transparent;
+  background: var(--accent);
+  color: var(--bg);
 }
 
 .btn:disabled {

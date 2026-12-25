@@ -14,6 +14,7 @@
     declineCircle,
     withdrawCircleInvitation,
   } from "$lib/api/audienceCircles";
+  import { formatDateTime } from "$lib/utils/formatDate";
 
   const emptyPage = (): PersonalEventPage => ({
     items: [],
@@ -31,16 +32,8 @@
   // Pages beyond this cap remain reachable through normal manual pagination.
   const MAX_REFRESH_PAGES = 12;
 
-  function formatDate(value: string): string {
-    const date = new Date(value);
-    if (Number.isNaN(date.getTime())) return "";
-    return new Intl.DateTimeFormat("de-DE", {
-      dateStyle: "short",
-      timeStyle: "short",
-    }).format(date);
-  }
-
-  async function refresh(): Promise<void> {
+  /** The page offers one refresh for the whole inbox and calls this. */
+  export async function refresh(): Promise<void> {
     const actor = $authStore.account_id;
     if (!$authStore.authenticated || !actor) {
       notices = emptyPage();
@@ -277,15 +270,13 @@
         >{notices.unread_count}</span
       >
     {/if}
-    <button type="button" class="quiet" onclick={refresh} disabled={loading}>
-      Aktualisieren
-    </button>
   </div>
   {#if error}<p role="alert" class="personal-error">{error}</p>{/if}
   {#if loading && notices.items.length === 0}
     <p class="muted">Persönliche Mitteilungen werden geladen…</p>
   {:else if notices.items.length === 0}
-    <p class="muted">Keine persönlichen Mitteilungen.</p>
+    <!-- A failed request must not read like an empty inbox. -->
+    {#if !error}<p class="muted">Keine persönlichen Mitteilungen.</p>{/if}
   {:else}
     <ul class="personal-event-list">
       {#each notices.items as event (event.id)}
@@ -294,7 +285,7 @@
             <strong>{event.circle_name ?? "Gemeinschaft"}</strong>
             <p>{event.content}</p>
             <time datetime={event.created_at}
-              >{formatDate(event.created_at)}</time
+              >{formatDateTime(event.created_at)}</time
             >
           </div>
           {#if event.actionable && event.circle_id && event.invitation_created_at}
@@ -366,7 +357,7 @@
     display: inline-block;
     border-radius: 999px;
     background: var(--accent);
-    color: var(--accent-contrast, #fff);
+    color: var(--bg);
     padding: 0.15rem 0.45rem;
     font-size: 0.76rem;
   }
@@ -390,7 +381,7 @@
     overflow-wrap: anywhere;
   }
   .personal-event-body time {
-    color: var(--text-muted, var(--text));
+    color: var(--muted);
     font-size: 0.75rem;
   }
   .personal-event-actions {
@@ -402,11 +393,11 @@
   .personal-event-actions button,
   .personal-read,
   .personal-more {
-    min-height: 38px;
+    min-height: 44px;
     border: 1px solid var(--panel-border-strong);
-    border-radius: 0.55rem;
-    padding: 0.45rem 0.7rem;
-    background: var(--panel);
+    border-radius: 999px;
+    padding: 0.45rem 1rem;
+    background: transparent;
     color: var(--text);
     cursor: pointer;
     font: inherit;
@@ -419,6 +410,6 @@
     margin-top: 0.6rem;
   }
   .personal-error {
-    color: var(--danger, var(--text));
+    color: var(--danger);
   }
 </style>

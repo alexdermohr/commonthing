@@ -65,13 +65,12 @@
   });
 </script>
 
-<main class="wg-page wg-page--paper" data-testid="conversations-page">
+<main class="wg-page" data-testid="conversations-page">
   <div class="wg-page__shell">
     <header class="wg-page__header">
       <h1 class="wg-title">Gespräche</h1>
       <p class="wg-lede">
-        Was gerade besprochen wird. Lesen können alle, schreiben alle mit einer
-        Garnrolle.
+        Lesen können alle, schreiben alle mit einer Garnrolle.
       </p>
       <a
         class="wg-button wg-button--primary begin"

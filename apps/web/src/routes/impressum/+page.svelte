@@ -35,13 +35,13 @@
     overflow-wrap: anywhere;
     margin: 0 auto;
     padding: 2rem 1.25rem 4rem;
-    font:
-      1rem/1.6 system-ui,
-      sans-serif;
+    line-height: 1.6;
+  }
+  h1 {
+    margin-top: 0;
   }
   h1,
   h2 {
-    line-height: 1.2;
     hyphens: auto;
   }
   address {

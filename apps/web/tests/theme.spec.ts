@@ -80,7 +80,7 @@ async function expectNoStripePattern(locator: Locator, label: string) {
 test.describe("Farbschema", () => {
   for (const width of [1280, 390]) {
     for (const mode of ["light", "dark"] as const) {
-      test(`Porzellanflächen: ${mode}, ${width}px`, async ({
+      test(`Ruhige Textflächen: ${mode}, ${width}px`, async ({
         page,
       }, testInfo) => {
         await page.setViewportSize({ width, height: 844 });
@@ -107,17 +107,20 @@ test.describe("Farbschema", () => {
               blur: computed.backdropFilter,
             };
           }, backing);
-          expect(style.image).toContain(`/textures/porcelain-${mode}.png`);
-          expect(style.image).not.toContain("repeating-");
+          // Nothing runs behind text: neither texture nor gradient nor map.
+          expect(style.image).toBe("none");
           expect(style.color).toBe(style.expectedColor);
           return style;
         };
         await page.goto("/settings");
-        await expectMaterial(page.locator(".panel").first(), "var(--panel)");
+        await expectMaterial(
+          page.locator(".panel").first(),
+          "var(--panel-solid)",
+        );
         await page.goto("/login");
         await expectMaterial(
           page.locator(".wg-card").first(),
-          "color-mix(in srgb, var(--wg-surface) 94%, transparent)",
+          "var(--panel-solid)",
         );
         await page.goto("/map");
         await expect(page.getByTestId("tool-fan-dock")).toHaveCSS(
@@ -139,15 +142,15 @@ test.describe("Farbschema", () => {
         await activateToolFanAction(page, "sight");
         const filter = await expectMaterial(
           page.getByTestId("filter-overlay"),
-          "var(--panel)",
+          "var(--panel-solid)",
         );
-        expect(filter.blur).toBe("blur(12px)");
+        expect(filter.blur).toBe("none");
         await activateToolFanAction(page, "find");
         const search = await expectMaterial(
           page.getByTestId("search-overlay"),
-          "var(--panel)",
+          "var(--panel-solid)",
         );
-        expect(search.blur).toBe("blur(12px)");
+        expect(search.blur).toBe("none");
         await expect(
           page.getByRole("combobox", { name: "Suchbegriff" }),
         ).toBeFocused();
@@ -155,11 +158,9 @@ test.describe("Farbschema", () => {
           "background-image",
           "none",
         );
-        const screenshot = testInfo.outputPath(
-          `porcelain-${mode}-${width}.png`,
-        );
+        const screenshot = testInfo.outputPath(`surfaces-${mode}-${width}.png`);
         await page.screenshot({ path: screenshot });
-        await testInfo.attach(`porcelain-${mode}-${width}`, {
+        await testInfo.attach(`surfaces-${mode}-${width}`, {
           path: screenshot,
           contentType: "image/png",
         });
@@ -167,106 +168,18 @@ test.describe("Farbschema", () => {
     }
   }
 
-  test("lädt lokale Porzellantexturen und setzt Materialfarben beim Moduswechsel zurück", async ({
-    page,
-  }) => {
+  test("setzt Flächenfarben beim Moduswechsel zurück", async ({ page }) => {
     await page.goto("/settings");
     const select = page.getByTestId("theme-select");
     for (const mode of ["dark", "light"] as const) {
       await select.selectOption(mode);
       await expect(themeRoot(page)).toHaveAttribute("data-color-scheme", mode);
-      const material = await page.evaluate(() => {
-        const style = getComputedStyle(document.documentElement);
-        return {
-          weave: style.getPropertyValue("--context-weave"),
-          color: style.getPropertyValue("--context-material").trim(),
-        };
-      });
-      expect(material.weave).toContain(`/textures/porcelain-${mode}.png`);
-      expect(material.color).toBe(mode === "dark" ? "#202b33" : "#fbf8f1");
-      const asset = await page.request.get(`/textures/porcelain-${mode}.png`);
-      expect(asset.ok()).toBe(true);
-      expect(asset.headers()["content-type"]).toContain("image/png");
-      expect((await asset.body()).length).toBeLessThan(55 * 1024);
-      const texture = await page.evaluate(async (theme) => {
-        const image = new Image();
-        image.src = `/textures/porcelain-${theme}.png`;
-        await image.decode();
-        const canvas = document.createElement("canvas");
-        canvas.width = image.naturalWidth;
-        canvas.height = image.naturalHeight;
-        const context = canvas.getContext("2d")!;
-        context.drawImage(image, 0, 0);
-        const pixels = context.getImageData(
-          0,
-          0,
-          canvas.width,
-          canvas.height,
-        ).data;
-        const alpha = Array.from(
-          { length: pixels.length / 4 },
-          (_, i) => pixels[i * 4 + 3] / 255,
-        );
-        const mean =
-          alpha.reduce((sum, value) => sum + value, 0) / alpha.length;
-        const variance =
-          alpha.reduce((sum, value) => sum + (value - mean) ** 2, 0) /
-          alpha.length;
-        const background = theme === "light" ? [251, 248, 241] : [32, 43, 51];
-        const luminance = alpha.map((a, i) =>
-          [0.2126, 0.7152, 0.0722].reduce(
-            (sum, weight, channel) =>
-              sum +
-              weight *
-                (pixels[i * 4 + channel] * a + background[channel] * (1 - a)),
-            0,
-          ),
-        );
-        const average =
-          luminance.reduce((sum, value) => sum + value, 0) / luminance.length;
-        // A coarse stripe/grid would modulate row or column averages strongly.
-        const axisDeviation = (transpose: boolean) => {
-          const means = Array.from(
-            { length: 192 },
-            (_, row) =>
-              Array.from(
-                { length: 192 },
-                (_, col) =>
-                  alpha[transpose ? col * 192 + row : row * 192 + col],
-              ).reduce((sum, value) => sum + value, 0) / 192,
-          );
-          return Math.sqrt(
-            means.reduce((sum, value) => sum + (value - mean) ** 2, 0) / 192,
-          );
-        };
-        return {
-          width: image.naturalWidth,
-          height: image.naturalHeight,
-          mean,
-          stddev: Math.sqrt(variance),
-          luminanceStddev: Math.sqrt(
-            luminance.reduce((sum, value) => sum + (value - average) ** 2, 0) /
-              luminance.length,
-          ),
-          rowDeviation: axisDeviation(false),
-          columnDeviation: axisDeviation(true),
-          image: getComputedStyle(document.querySelector(".panel")!)
-            .backgroundImage,
-        };
-      }, mode);
-      expect(texture.width).toBe(192);
-      expect(texture.height).toBe(192);
-      expect(texture.mean).toBeGreaterThan(0.04);
-      expect(texture.mean).toBeLessThan(0.16);
-      expect(texture.stddev).toBeGreaterThan(0.018);
-      expect(texture.luminanceStddev).toBeGreaterThan(
-        mode === "light" ? 2.5 : 2,
+      const material = await page.evaluate(() =>
+        getComputedStyle(document.documentElement)
+          .getPropertyValue("--context-material")
+          .trim(),
       );
-      if (mode === "light") expect(texture.luminanceStddev).toBeLessThan(6.5);
-      expect(texture.rowDeviation).toBeLessThan(texture.stddev * 0.8);
-      expect(texture.columnDeviation).toBeLessThan(texture.stddev * 0.8);
-      expect(texture.image).toContain(`/textures/porcelain-${mode}.png`);
-      expect(texture.image).not.toContain("repeating-");
+      expect(material).toBe(mode === "dark" ? "#202b33" : "#fbf8f1");
     }
   });
 
@@ -648,9 +561,10 @@ test.describe("Farbschema", () => {
       .boundingBox())!;
     expect(headingBox!.y).toBeGreaterThanOrEqual(navBox.y + navBox.height);
     expect(headingBox!.y - navBox.y - navBox.height).toBeLessThanOrEqual(40);
+    // Opened directly, the map is the only way back: one control, not two.
     await expect(
       page.getByRole("button", { name: "Zurück", exact: true }),
-    ).toBeVisible();
+    ).toHaveCount(0);
     await expect(page.getByTestId("site-menu-trigger")).toBeVisible();
     expect(diagnosticsBox!.y).toBeGreaterThanOrEqual(
       themeSelectBox!.y + themeSelectBox!.height + 8,
@@ -714,7 +628,7 @@ test.describe("Farbschema", () => {
     await page.goto("/settings");
 
     const menu = page.getByTestId("settings-menu");
-    const content = page.locator("main.settings-content");
+    const content = page.locator(".settings-content");
     const desktopMenu = await menu.boundingBox();
     const desktopContent = await content.boundingBox();
     expect(desktopMenu).not.toBeNull();

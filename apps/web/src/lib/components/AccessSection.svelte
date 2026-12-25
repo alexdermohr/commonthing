@@ -5,6 +5,7 @@
     type Access,
     type AccessRequest,
   } from "$lib/api/access";
+  import { formatDate } from "$lib/utils/formatDate";
 
   interface Props {
     accesses: Access[];
@@ -24,12 +25,6 @@
   let busy = $state("");
   let notice = $state("");
   let failed = $state(false);
-
-  function formatDate(value: string): string {
-    return new Intl.DateTimeFormat("de-DE", { dateStyle: "medium" }).format(
-      new Date(value),
-    );
-  }
 
   async function run(task: string, action: () => Promise<void>) {
     if (busy) return;
@@ -88,7 +83,9 @@
             aria-label={`${access.name} widerrufen`}
             disabled={!!busy}
             onclick={() => void revoke(access)}
-            >{busy === access.device_id ? "Einen Moment…" : "Widerrufen"}</button
+            >{busy === access.device_id
+              ? "Einen Moment…"
+              : "Widerrufen"}</button
           >
         </li>
       {/each}
@@ -147,8 +144,8 @@
     justify-content: space-between;
     gap: 8px;
     padding: 8px 12px;
-    border-radius: 6px;
-    border: 1px solid var(--panel-border, rgba(255, 255, 255, 0.08));
+    border-radius: 12px;
+    border: 1px solid var(--panel-border);
     overflow-wrap: anywhere;
   }
   .row {
@@ -160,8 +157,8 @@
   button {
     min-height: 44px;
     padding: 0.45rem 0.9rem;
-    border-radius: 6px;
-    border: 1px solid var(--panel-border, rgba(255, 255, 255, 0.12));
+    border-radius: 12px;
+    border: 1px solid var(--panel-border);
     background: transparent;
     color: inherit;
     font: inherit;
@@ -171,6 +168,10 @@
     min-width: 0;
   }
   button {
+    padding-inline: 1.1rem;
+    border-color: var(--panel-border-strong);
+    border-radius: 999px;
+    font-weight: 650;
     cursor: pointer;
   }
   button[disabled] {
@@ -182,6 +183,6 @@
     font-size: 0.9rem;
   }
   .error {
-    color: var(--color-danger, #ff6b6b);
+    color: var(--danger);
   }
 </style>

@@ -69,7 +69,7 @@ test("commons uses dedicated public endpoint for every page; search retains owne
   }
   expect(listRequests[1].searchParams.get("cursor")).toBe("next-public-page");
 
-  await page.getByLabel("Knoten suchen").fill("private Commons");
+  await page.getByLabel("Eintrag suchen").fill("private Commons");
   await page.getByRole("button", { name: "Suchen", exact: true }).click();
   await expect(
     page.getByRole("link", { name: "Owner's private Commons", exact: true }),
@@ -111,7 +111,7 @@ test("commons uses dedicated public endpoint for every page; search retains owne
   await page
     .getByRole("button", { name: "Alle öffentlichen Einträge" })
     .click();
-  await expect(page.getByLabel("Knoten suchen")).toHaveValue("");
+  await expect(page.getByLabel("Eintrag suchen")).toHaveValue("");
   await expect(
     page.getByRole("heading", { name: "Öffentliche Einträge", exact: true }),
   ).toBeVisible();
@@ -159,7 +159,7 @@ test("commons uses dedicated public endpoint for every page; search retains owne
       searchFinished();
     }
   });
-  await page.getByLabel("Knoten suchen").fill("slow private search");
+  await page.getByLabel("Eintrag suchen").fill("slow private search");
   const request = page.waitForRequest(
     (r) => new URL(r.url()).pathname === "/api/search",
   );
@@ -345,7 +345,7 @@ test("create, search, link, open and edit Commons without a map location", async
   ).toBeVisible();
 
   await page.goto("/commons");
-  await page.getByLabel("Knoten suchen").fill("Digital Commons");
+  await page.getByLabel("Eintrag suchen").fill("Digital Commons");
   await page.getByRole("button", { name: "Suchen", exact: true }).click();
   const link = page.getByRole("link", { name: "Digital Commons", exact: true });
   await expect(link).toHaveAttribute("href", "/map?focus=node:digital-commons");
@@ -356,7 +356,9 @@ test("create, search, link, open and edit Commons without a map location", async
     panel.getByText("Digital Commons", { exact: true }).first(),
   ).toBeVisible();
   await panel.getByRole("tab", { name: "Bearbeiten", exact: true }).click();
-  await panel.getByRole("button", { name: "Bearbeiten", exact: true }).click();
+  await panel
+    .getByRole("button", { name: "Angaben ändern", exact: true })
+    .click();
   await panel.getByLabel("Titel", { exact: true }).fill("Commons bearbeitet");
   await panel
     .getByRole("button", { name: "Änderungen speichern", exact: true })
@@ -401,7 +403,7 @@ test("explicit map/list switches preserve the search term without putting it int
     .getByRole("link", { name: "Einträge als Liste · auch ohne Kartenort" })
     .click();
   await expect(page).toHaveURL(/\/commons\/?$/);
-  await expect(page.getByLabel("Knoten suchen")).toHaveValue(
+  await expect(page.getByLabel("Eintrag suchen")).toHaveValue(
     "Digitales Wissen",
   );
   await expect(
@@ -411,7 +413,7 @@ test("explicit map/list switches preserve the search term without putting it int
     .poll(() => requests.filter((q) => q === "Digitales Wissen").length)
     .toBeGreaterThan(1);
 
-  await page.getByLabel("Knoten suchen").fill("Wissen teilen");
+  await page.getByLabel("Eintrag suchen").fill("Wissen teilen");
   await page
     .getByRole("link", { name: "Auf Karte weitersuchen", exact: true })
     .click();
@@ -422,13 +424,13 @@ test("explicit map/list switches preserve the search term without putting it int
   // Each history entry retains its own draft in memory, not in history state.
   await page.goBack();
   await expect(page).toHaveURL(/\/commons\/?$/);
-  await expect(page.getByLabel("Knoten suchen")).toHaveValue("Wissen teilen");
+  await expect(page.getByLabel("Eintrag suchen")).toHaveValue("Wissen teilen");
   await page.goBack();
   await expect(page).toHaveURL(/\/map\?lens=search$/);
   await expect(mapSearch).toHaveValue("Digitales Wissen");
   await page.goForward();
   await expect(page).toHaveURL(/\/commons\/?$/);
-  await expect(page.getByLabel("Knoten suchen")).toHaveValue("Wissen teilen");
+  await expect(page.getByLabel("Eintrag suchen")).toHaveValue("Wissen teilen");
   await page.goForward();
   await expect(page).toHaveURL(/\/map\?lens=search$/);
   await expect(mapSearch).toHaveValue("Wissen teilen");
@@ -445,11 +447,11 @@ test("explicit map/list switches preserve the search term without putting it int
   // A normal menu visit opens the public catalog, not a stale private search.
   await page.getByTestId("site-menu-trigger").click();
   await page.getByRole("link", { name: "Einträge", exact: true }).click();
-  await expect(page.getByLabel("Knoten suchen")).toHaveValue("");
+  await expect(page.getByLabel("Eintrag suchen")).toHaveValue("");
   await page.goBack();
   await expect(mapSearch).toHaveValue("Wissen teilen");
   await page.goForward();
-  await expect(page.getByLabel("Knoten suchen")).toHaveValue("");
+  await expect(page.getByLabel("Eintrag suchen")).toHaveValue("");
   await page.goBack();
   await expect(mapSearch).toHaveValue("Wissen teilen");
   await page.reload();
@@ -525,7 +527,7 @@ test("discovery history never restores a previous account's search", async ({
   await page
     .getByRole("link", { name: "Einträge als Liste · auch ohne Kartenort" })
     .click();
-  await expect(page.getByLabel("Knoten suchen")).toHaveValue(
+  await expect(page.getByLabel("Eintrag suchen")).toHaveValue(
     "Suchentwurf nur für A",
   );
   await page
@@ -541,7 +543,7 @@ test("discovery history never restores a previous account's search", async ({
   await page
     .getByRole("link", { name: "Einträge als Liste · auch ohne Kartenort" })
     .click();
-  const catalogSearch = page.getByLabel("Knoten suchen");
+  const catalogSearch = page.getByLabel("Eintrag suchen");
   await expect(catalogSearch).toHaveValue("Neuer Kartenentwurf B");
   await catalogSearch.fill("Neuer Katalogentwurf B");
   await page.getByRole("button", { name: "Suchen", exact: true }).click();

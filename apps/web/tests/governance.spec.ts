@@ -346,15 +346,12 @@ test("Sachantrag list and detail keep the same center decision linked to its nod
   await expect(
     page.getByRole("heading", { name: "Werkstatt dauerhaft öffnen" }),
   ).toBeVisible();
-  await expect(page.getByText("Knoten:").locator("..")).toContainText(
-    "Offene Werkstatt",
-  );
   await expect(
     page.getByRole("link", { name: "Offene Werkstatt" }),
   ).toHaveAttribute("href", "/map?focus=node%3Anode-werkstatt");
 
   await page.getByRole("link", { name: "Werkstatt dauerhaft öffnen" }).click();
-  await expect(page.getByText("Gemeinschaftlicher Beschluss")).toBeVisible();
+  await expect(page.getByText("Sachantrag", { exact: true })).toBeVisible();
   await expect(
     page.getByRole("link", { name: "Offene Werkstatt" }),
   ).toHaveAttribute("href", "/map?focus=node%3Anode-werkstatt");
@@ -523,7 +520,7 @@ test("the conversation of a proposal opens full screen and leads back", async ({
   await expect(page).toHaveURL(new RegExp(`id=${CONVERSATION_ID}$`));
   const room = page.getByTestId("conversation-room");
   await expect(room.getByTestId("room-proposal")).toContainText(
-    /Offene Konsentphase\s+Noch 7 T. 0 Std./,
+    /Offene Konsentphase\s+noch 7 Tage/,
   );
   await room.getByLabel("Neuer Beitrag").fill("Erster belegter Beitrag");
   await room.getByRole("button", { name: "Beitrag veröffentlichen" }).click();
@@ -910,7 +907,8 @@ test("guest can read, discuss, and submit the own Weber application", async ({
   await expect(
     page.getByTestId("proposal-process-step-consent"),
   ).toHaveAttribute("aria-current", "step");
-  await expect(page.getByTestId("proposal-process-vetoes")).toContainText("0");
+  // Nothing happened yet, so there is no zero to read.
+  await expect(page.getByTestId("proposal-process-vetoes")).toHaveCount(0);
   await expect(page.getByTestId("proposal-process-messages")).toContainText(
     "1",
   );
