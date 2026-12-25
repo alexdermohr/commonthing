@@ -1080,6 +1080,32 @@ test("withdrawal explains the refusal and returns focus when the server rejects 
   await expect(page.getByRole("alertdialog")).toHaveCount(0);
 });
 
+test("the link to the repealing proposal uses the shared link colour", async ({
+  page,
+}) => {
+  await page.emulateMedia({ colorScheme: "light" });
+  await mockApiResponses(page, {
+    auth: { authenticated: false, role: "gast" },
+  });
+  await installGovernanceRoutes(page);
+  await page.route(`**/api/proposals/${SECOND_PROPOSAL_ID}`, (route) =>
+    route.fulfill({
+      json: {
+        ...sachProposal(),
+        id: SECOND_PROPOSAL_ID,
+        status: "accepted",
+        repealed_by_proposal_id: PROPOSAL_ID,
+        repealed_at: "2026-08-23T10:00:00Z",
+      },
+    }),
+  );
+  await page.goto(`/antraege?id=${SECOND_PROPOSAL_ID}`);
+  // Without a shared rule the browser would fall back to its default blue.
+  await expect(
+    page.getByRole("link", { name: "Aufhebungsantrag öffnen" }),
+  ).toHaveCSS("color", "rgb(47, 119, 109)");
+});
+
 test("a Weber who vetoed is not asked for a second veto", async ({ page }) => {
   await mockApiResponses(page, {
     auth: { authenticated: true, account_id: WEBER_ID, role: "weber" },
