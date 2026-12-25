@@ -622,6 +622,7 @@
 <section
   id="meine-garnrolle"
   class="my-garnrolle"
+  tabindex="-1"
   data-testid="my-garnrolle-section"
 >
   <h2>Meine Garnrolle</h2>
@@ -664,8 +665,7 @@
       onsubmit={handleSave}
     >
       <fieldset disabled={formDisabled}>
-        <legend>1. Garnrolle beschreiben</legend>
-        <p class="field-intro">Nur der Anzeigename ist Pflicht.</p>
+        <legend>Profil</legend>
         <label>
           Anzeigename
           <input
@@ -757,30 +757,37 @@
           </small>
         {/if}
         <p class="field-intro" data-testid="garnrolle-public-tags-notice">
-          Profil-Tags sind immer öffentlich, auch bei privatem Kartenanker. Für
-          private oder gemeinschaftssichtbare Güter und Fähigkeiten nutze eigene
-          Knoten; trage sie nicht zusätzlich als Profil-Tag ein.
+          Fähigkeiten, Güter und Interessen sind immer öffentlich, auch ohne Ort
+          auf der Karte.
         </p>
-        <button
-          type="button"
-          class="btn"
-          data-testid="garnrolle-private-resource-link"
-          onclick={createScopedResource}
-        >
-          Einzelne Ressource mit eigener Sichtbarkeit knüpfen
-        </button>
-        {#if moveEditorOpen || savedTags.some((tag) => MOVABLE_TAG.test(tag))}
-          <button
-            type="button"
-            class="btn"
-            data-testid="garnrolle-move-open"
-            aria-expanded={moveEditorOpen}
-            disabled={isMoving || !!tagReview}
-            onclick={toggleMoveEditor}
-          >
-            Gespeicherte Güter/Fähigkeiten mit eigener Sichtbarkeit verwalten
-          </button>
-        {/if}
+        <details data-testid="garnrolle-scoped">
+          <summary>Etwas nur für bestimmte Menschen zeigen</summary>
+          <p class="field-intro">
+            Knüpfe dafür einen eigenen Knoten und lass die Angabe hier weg.
+          </p>
+          <div class="actions">
+            <button
+              type="button"
+              class="btn"
+              data-testid="garnrolle-private-resource-link"
+              onclick={createScopedResource}
+            >
+              Neuen Knoten knüpfen
+            </button>
+            {#if moveEditorOpen || savedTags.some( (tag) => MOVABLE_TAG.test(tag), )}
+              <button
+                type="button"
+                class="btn"
+                data-testid="garnrolle-move-open"
+                aria-expanded={moveEditorOpen}
+                disabled={isMoving || !!tagReview}
+                onclick={toggleMoveEditor}
+              >
+                Angabe von hier umwandeln
+              </button>
+            {/if}
+          </div>
+        </details>
         {#if moveEditorError}
           <p class="field-intro" role="alert">
             Der Editor konnte nicht geladen werden.
@@ -803,20 +810,12 @@
       </fieldset>
 
       <fieldset disabled={formDisabled}>
-        <legend>2. Privaten Kartenanker wählen</legend>
-        <p class="field-intro">
-          Der Kartenanker bleibt privat, bis du seine Sichtbarkeit wählst.
-        </p>
+        <legend>Ort</legend>
 
         <div class="location-card" data-testid="garnrolle-location-state">
           {#if selectedLocation}
             <div>
-              <strong>Privater Kartenanker gewählt</strong>
-              <small>
-                {visibilityChoice === "not_on_map"
-                  ? "Der Punkt bleibt unsichtbar."
-                  : "Grundlage deiner öffentlichen Darstellung."}
-              </small>
+              <strong>Kartenanker gewählt</strong>
             </div>
             <div class="actions">
               <button
@@ -862,8 +861,7 @@
       </fieldset>
 
       <fieldset disabled={formDisabled}>
-        <legend>3. Öffentliche Sichtbarkeit wählen</legend>
-        <p class="field-intro">Jederzeit änderbar.</p>
+        <legend>Sichtbarkeit auf der Karte</legend>
         <div class="radio-group" role="radiogroup" aria-label="Sichtbarkeit">
           <label class="radio-card">
             <input
@@ -963,9 +961,7 @@
         </button>
       </div>
       <p id="my-garnrolle-save-note" class="muted">
-        Profilangaben sind öffentlich; die Adresse bleibt privat. Der
-        Kartenanker wird nur nach Wahl exakt oder ungefähr veröffentlicht.
-        Beides wird nicht automatisch abgeglichen.
+        Dein Profil ist öffentlich, Adresse und Ortsnotiz bleiben privat.
       </p>
     </form>
   {/if}
@@ -1044,6 +1040,16 @@
     font-size: 1.05rem;
     font-weight: 700;
     padding: 0;
+  }
+
+  summary {
+    padding: 0.6rem 0;
+    font-weight: 600;
+    cursor: pointer;
+  }
+
+  details .actions {
+    margin-top: 0.75rem;
   }
 
   label {

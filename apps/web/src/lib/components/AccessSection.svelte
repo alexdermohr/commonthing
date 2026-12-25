@@ -60,13 +60,8 @@
     });
 </script>
 
-<div class="access" data-testid="access-section">
-  <h3>Zugänge ohne Browser</h3>
-  <p class="muted">
-    Damit arbeiten Programme mit deiner Garnrolle. Ein Zugang darf alles, was du
-    darfst, gilt 90 Tage und lässt sich jederzeit widerrufen. Er endet auch,
-    wenn du dich auf allen Geräten abmeldest.
-  </p>
+<div data-testid="access-section">
+  <h3>Zugänge für Programme</h3>
   {#if accesses.length}
     <ul>
       {#each accesses as access (access.device_id)}
@@ -91,40 +86,51 @@
       {/each}
     </ul>
   {/if}
-  <form
-    onsubmit={(event) => {
-      event.preventDefault();
-      if (name.trim()) void request();
-    }}
-  >
-    <label for="access-name">Name des neuen Zugangs</label>
-    <div class="row">
-      <input
-        id="access-name"
-        maxlength="80"
-        required
-        autocomplete="off"
-        placeholder="Zum Beispiel: Werkstattrechner"
-        bind:value={name}
-      />
-      <button type="submit" disabled={!!busy || !name.trim()}
-        >{busy === "request" ? "Einen Moment…" : "Zugang einrichten"}</button
-      >
-    </div>
-  </form>
+  <details>
+    <summary>Neuen Zugang einrichten</summary>
+    <p class="muted">
+      Ein Zugang darf alles, was du darfst. Er gilt 90 Tage, lässt sich
+      jederzeit widerrufen und endet, wenn du dich auf allen Geräten abmeldest.
+    </p>
+    <form
+      onsubmit={(event) => {
+        event.preventDefault();
+        if (name.trim()) void request();
+      }}
+    >
+      <label for="access-name">Name des neuen Zugangs</label>
+      <div class="row">
+        <input
+          id="access-name"
+          maxlength="80"
+          required
+          autocomplete="off"
+          placeholder="Zum Beispiel: Werkstattrechner"
+          bind:value={name}
+        />
+        <button type="submit" disabled={!!busy || !name.trim()}
+          >{busy === "request" ? "Einen Moment…" : "Zugang einrichten"}</button
+        >
+      </div>
+    </form>
+  </details>
   <p class:error={failed} role={failed ? "alert" : "status"}>{notice}</p>
 </div>
 
 <style>
-  .access,
   form {
     display: flex;
     flex-direction: column;
     gap: 8px;
+    margin-top: 0.75rem;
+  }
+  summary {
+    padding: 0.6rem 0;
+    cursor: pointer;
   }
   h3 {
-    font-size: 1rem;
     margin: 0;
+    font-size: 1rem;
   }
   p {
     margin: 0;
@@ -133,9 +139,6 @@
     list-style: none;
     margin: 0;
     padding: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
   }
   li {
     display: flex;
@@ -143,9 +146,8 @@
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 8px 12px;
-    border-radius: 12px;
-    border: 1px solid var(--panel-border);
+    padding: 0.6rem 0;
+    border-bottom: 1px solid var(--panel-border);
     overflow-wrap: anywhere;
   }
   .row {

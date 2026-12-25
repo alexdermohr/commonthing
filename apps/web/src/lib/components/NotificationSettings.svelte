@@ -323,17 +323,6 @@
     <a class="inbox-link touch-target" href="/nachrichten">Zum Postfach</a>
   </div>
 
-  <p class="explanation">
-    Push ist nur ein Hinweis. Die Nachricht selbst bleibt in commonThing und
-    wird erst nach dem Öffnen geladen. Auf dem Sperrbildschirm erscheint daher
-    kein Nachrichtentext und kein Absendername.
-  </p>
-
-  <p class="platform-note">
-    Auf iPhone und iPad funktioniert Push in der zum Home-Bildschirm
-    hinzugefügten commonThing-Web-App.
-  </p>
-
   {#if $authStore.state === "checking" || loading}
     <p class="status">Benachrichtigungseinstellungen werden geladen …</p>
   {:else if $authStore.state === "degraded"}
@@ -355,9 +344,8 @@
     </div>
   {:else if !supported}
     <p class="status warning">
-      Web Push ist in diesem Browser oder in dieser Browser-Ansicht nicht
-      verfügbar. Registrierte Push-Geräte des Kontos kannst du unten trotzdem
-      verwalten.
+      Dieser Browser kann keine Hinweise anzeigen. Auf iPhone und iPad geht es,
+      sobald commonThing auf dem Home-Bildschirm liegt.
     </p>
     <PushDeviceManager currentEndpoint={null} />
   {:else if error && !config}
@@ -368,12 +356,18 @@
       >
     </div>
   {:else}
+    {#if config && !config.enabled}
+      <p class="status warning">
+        Hinweise sind zurzeit nicht verfügbar. Deine Nachrichten bleiben im
+        Postfach.
+      </p>
+    {/if}
     <div class="preference-row">
       <div>
-        <strong>Kontoeinstellung</strong>
+        <strong>Hinweise auf private Nachrichten</strong>
         <p>
-          Push-Hinweise für private Nachrichten. Diese Einstellung legt fest, ob
-          commonThing solche Hinweise für dein Konto senden soll.
+          Gilt für dein ganzes Konto. Der Sperrbildschirm zeigt weder Absender
+          noch Text.
         </p>
       </div>
       <label class="switch-label">
@@ -390,18 +384,16 @@
 
     <div class="device-card">
       <div>
-        <strong>Geräteeinstellung</strong>
+        <strong>Dieses Gerät</strong>
         <p>
           {#if currentDeviceEnabled}
-            Push auf diesem Gerät: aktiviert.
+            Hinweise sind an.
           {:else if localCleanupAvailable}
-            Push auf diesem Gerät: serverseitig deaktiviert. Das lokale
-            Browser-Abo muss noch entfernt werden.
+            Hinweise sind aus, das Abo in diesem Browser besteht aber noch.
           {:else if permission === "denied"}
-            Push auf diesem Gerät: blockiert. Die Freigabe muss im Browser oder
-            Betriebssystem geändert werden.
+            Hinweise sind blockiert.
           {:else}
-            Push auf diesem Gerät: nicht aktiviert.
+            Hinweise sind aus.
           {/if}
         </p>
       </div>
@@ -469,12 +461,6 @@
       />
     {/key}
 
-    {#if config && !config.enabled}
-      <p class="status warning">
-        Push ist auf diesem commonThing-Server derzeit nicht verfügbar. Deine
-        Nachrichten bleiben im Postfach.
-      </p>
-    {/if}
     {#if notice}<p class="status success" aria-live="polite">{notice}</p>{/if}
     {#if warning}
       <div class="status warning status-with-action" role="status">
@@ -489,13 +475,6 @@
   .notification-settings {
     display: grid;
     gap: 1rem;
-    padding: clamp(1rem, 3vw, 1.5rem);
-    scroll-margin-top: 1rem;
-  }
-
-  .notification-settings:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 3px;
   }
 
   .section-heading,
@@ -518,20 +497,15 @@
     font-size: 1.3rem;
   }
 
-  .explanation,
-  .platform-note,
   .preference-row p,
   .device-card p,
   .blocked-action {
     color: var(--muted);
   }
 
-  .preference-row,
   .device-card {
-    padding: 1rem;
-    border: 1px solid var(--panel-border);
-    border-radius: var(--radius, 0.8rem);
-    background: var(--panel-solid);
+    padding-top: 1rem;
+    border-top: 1px solid var(--panel-border);
   }
 
   .switch-label {

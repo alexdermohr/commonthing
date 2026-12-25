@@ -5,7 +5,7 @@
   import { readAccess } from "$lib/api/access";
   import AccessSection from "$lib/components/AccessSection.svelte";
   import { isRecord } from "$lib/utils/guards";
-  import { formatDateTime } from "$lib/utils/formatDate";
+  import { formatDate, formatDateTime } from "$lib/utils/formatDate";
 
   const ROLE_LABELS: Record<AuthRole, string> = {
     gast: "Gast",
@@ -30,11 +30,6 @@
   let actionMessage: string | null = $state(null);
   let actionVariant: "info" | "error" | "success" = $state("info");
   let pending = $state(false);
-
-  function shortenDeviceId(id: string): string {
-    if (id.length <= 12) return id;
-    return `${id.slice(0, 8)}…${id.slice(-4)}`;
-  }
 
   function isDeviceInfo(value: unknown): value is DeviceInfo {
     if (!isRecord(value)) return false;
@@ -191,10 +186,6 @@
       <dd data-testid="account-section-role">
         {ROLE_LABELS[$authStore.role]}
       </dd>
-      <dt>Konto-ID</dt>
-      <dd class="id" data-testid="account-section-account-id">
-        {$authStore.account_id ?? "–"}
-      </dd>
     </dl>
 
     {#if $authStore.role === "gast"}
@@ -242,7 +233,7 @@
     {/if}
 
     <div class="devices" data-testid="account-section-devices">
-      <h3>Aktive Geräte</h3>
+      <h3>Angemeldete Geräte</h3>
       {#if devicesStatus === "loading"}
         <p class="muted">Wird geladen…</p>
       {:else if devicesStatus === "unauthorized"}
@@ -256,25 +247,21 @@
           {#each browsers as device (device.device_id)}
             <li
               class="device"
-              class:current={device.current}
               data-testid="account-section-device"
               data-device-current={device.current ? "true" : "false"}
             >
-              <div class="device-id">
-                <code>{shortenDeviceId(device.device_id)}</code>
-                {#if device.current}
-                  <span
-                    class="badge"
-                    data-testid="account-section-device-current"
-                  >
-                    Dieses Gerät
-                  </span>
-                {/if}
-              </div>
-              <div class="device-meta">
-                Erstellt: {formatDateTime(device.created_at)}
-                · Zuletzt aktiv: {formatDateTime(device.last_active)}
-              </div>
+              {#if device.current}
+                <strong data-testid="account-section-device-current"
+                  >Dieses Gerät</strong
+                >
+                <span>Angemeldet seit {formatDate(device.created_at)}</span>
+              {:else}
+                <strong>Weiteres Gerät</strong>
+                <span>
+                  Zuletzt aktiv {formatDateTime(device.last_active)}, angemeldet
+                  seit {formatDate(device.created_at)}
+                </span>
+              {/if}
             </li>
           {/each}
         </ul>
@@ -284,26 +271,6 @@
     {#if devicesStatus === "ok" || accesses.length}
       <AccessSection {accesses} onrevoked={() => void loadDevices()} />
     {/if}
-
-    <div class="passkey" data-testid="account-section-passkey">
-      <h3>Passkey</h3>
-      <p class="muted">
-        Passkeys sind als optionaler Komfort- und Sicherheitsgewinn vorgesehen
-        (siehe Auth-Roadmap Phase 4). Die Aktivierung wird hier sichtbar
-        gemacht, sobald Register-Verify, Auth-Optionen und Auth-Verify im
-        Backend vollständig nachgewiesen sind.
-      </p>
-      <button
-        type="button"
-        class="btn"
-        disabled
-        aria-disabled="true"
-        data-testid="account-section-passkey-cta"
-        title="Backend-Pfad noch nicht vollständig implementiert"
-      >
-        Passkey aktivieren (demnächst)
-      </button>
-    </div>
   {/if}
 </section>
 
@@ -341,10 +308,6 @@
   .status dd {
     margin: 0;
   }
-  .status .id {
-    font-family: monospace;
-    word-break: break-all;
-  }
   .actions {
     display: flex;
     gap: 8px;
@@ -365,42 +328,20 @@
     color: var(--danger);
   }
   .devices ul {
-    list-style: none;
-    padding: 0;
     margin: 0;
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
+    padding: 0;
+    list-style: none;
   }
   .device {
-    padding: 8px 12px;
-    border-radius: 12px;
-    border: 1px solid var(--panel-border);
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
+    display: grid;
+    padding: 0.6rem 0;
   }
-  .device.current {
-    border-color: var(--accent);
+  .device + .device {
+    border-top: 1px solid var(--panel-border);
   }
-  .device-id {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-  .device-meta {
-    font-size: 0.8rem;
-    opacity: 0.75;
-  }
-  .badge {
-    font-size: 0.7rem;
-    padding: 2px 6px;
-    border-radius: 99px;
-    background: var(--accent);
-    color: var(--bg);
-    text-transform: uppercase;
-    letter-spacing: 0.05em;
+  .device span {
+    color: var(--muted);
+    font-size: 0.85rem;
   }
   .muted {
     opacity: 0.75;
@@ -409,10 +350,5 @@
   .error {
     color: var(--danger);
     margin: 0;
-  }
-  .passkey {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
   }
 </style>

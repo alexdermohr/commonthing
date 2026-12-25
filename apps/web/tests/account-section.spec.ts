@@ -104,7 +104,7 @@ test.describe("Settings — AccountSection", () => {
       initial: { authenticated: false, role: "gast" },
     });
 
-    await page.goto("/settings");
+    await page.goto("/settings#konto-und-sicherheit");
 
     const section = page.locator('[data-testid="account-section"]');
     await expect(section).toBeVisible();
@@ -114,9 +114,6 @@ test.describe("Settings — AccountSection", () => {
     await expect(section.locator('a[href="/login"]')).toBeVisible();
     await expect(
       section.locator('[data-testid="account-section-status"]'),
-    ).toHaveCount(0);
-    await expect(
-      section.locator('[data-testid="account-section-passkey"]'),
     ).toHaveCount(0);
     await expect(
       section.locator('[data-testid="account-section-guest-cta"]'),
@@ -134,7 +131,7 @@ test.describe("Settings — AccountSection", () => {
       },
     });
 
-    await page.goto("/settings");
+    await page.goto("/settings#konto-und-sicherheit");
 
     const section = page.locator('[data-testid="account-section"]');
     await expect(
@@ -178,12 +175,9 @@ test.describe("Settings — AccountSection", () => {
       ],
     });
 
-    await page.goto("/settings");
+    await page.goto("/settings#konto-und-sicherheit");
 
     const section = page.locator('[data-testid="account-section"]');
-    await expect(
-      section.locator('[data-testid="account-section-account-id"]'),
-    ).toHaveText("acc-1");
     await expect(
       section.locator('[data-testid="account-section-role"]'),
     ).toHaveText("Weber");
@@ -202,6 +196,9 @@ test.describe("Settings — AccountSection", () => {
       "data-device-current",
       "true",
     );
+    // People recognise a device by when it was used, not by its identifier.
+    await expect(deviceItems.nth(1)).toContainText("Weiteres Gerät");
+    await expect(section).not.toContainText("device-o");
   });
 
   test("logout-all surfaces step-up confirmation message", async ({ page }) => {
@@ -221,7 +218,7 @@ test.describe("Settings — AccountSection", () => {
       ],
     });
 
-    await page.goto("/settings");
+    await page.goto("/settings#konto-und-sicherheit");
 
     const section = page.locator('[data-testid="account-section"]');
     await section.locator('[data-testid="account-section-logout-all"]').click();
@@ -240,7 +237,7 @@ test.describe("Settings — AccountSection", () => {
       },
     });
 
-    await page.goto("/settings");
+    await page.goto("/settings#konto-und-sicherheit");
 
     const section = page.locator('[data-testid="account-section"]');
     await expect(
@@ -265,7 +262,7 @@ test.describe("Settings — AccountSection", () => {
       },
       logoutStatus: 503,
     });
-    await page.goto("/settings");
+    await page.goto("/settings#konto-und-sicherheit");
     const section = page.locator('[data-testid="account-section"]');
     await section.locator('[data-testid="account-section-logout"]').click();
     await expect(
@@ -277,22 +274,6 @@ test.describe("Settings — AccountSection", () => {
     await expect(
       section.locator('[data-testid="account-section-action-message"]'),
     ).toContainText("nicht bestätigt");
-  });
-
-  test("passkey entry stub is present and disabled", async ({ page }) => {
-    await setupAuthMocks(page, {
-      initial: {
-        authenticated: true,
-        account_id: "acc-4",
-        role: "gast",
-      },
-    });
-
-    await page.goto("/settings");
-
-    const cta = page.locator('[data-testid="account-section-passkey-cta"]');
-    await expect(cta).toBeVisible();
-    await expect(cta).toBeDisabled();
   });
 
   test("regression: devices fetched exactly once on initial load", async ({
@@ -319,7 +300,7 @@ test.describe("Settings — AccountSection", () => {
       },
     });
 
-    await page.goto("/settings");
+    await page.goto("/settings#konto-und-sicherheit");
     await expect(
       page.locator('[data-testid="account-section-device"]'),
     ).toHaveCount(1);
@@ -345,7 +326,7 @@ test.describe("Settings — AccountSection", () => {
       stepUpRequestStatus: 500,
     });
 
-    await page.goto("/settings");
+    await page.goto("/settings#konto-und-sicherheit");
 
     const section = page.locator('[data-testid="account-section"]');
     await section.locator('[data-testid="account-section-logout-all"]').click();
@@ -403,8 +384,9 @@ test.describe("Settings — AccountSection", () => {
       return route.fulfill({ status: 204 });
     });
 
-    await page.goto("/settings");
+    await page.goto("/settings#konto-und-sicherheit");
     const section = page.getByTestId("access-section");
+    await section.getByText("Neuen Zugang einrichten").click();
     await section
       .getByLabel("Name des neuen Zugangs")
       .fill(" Werkstattrechner ");
@@ -419,6 +401,7 @@ test.describe("Settings — AccountSection", () => {
     await expect(page.getByLabel(/^Schlüssel/)).toHaveValue("ct_einmalig");
     await page.getByRole("link", { name: "Einstellungen" }).click();
 
+    await page.getByRole("link", { name: /Konto & Sicherheit/ }).click();
     await expect(page.getByTestId("account-section-device")).toHaveCount(1);
     await expect(section.getByText("Werkstattrechner")).toBeVisible();
     await section
@@ -437,5 +420,49 @@ test.describe("Settings — AccountSection", () => {
     await page.goto("/auth/step-up/consume?token=t&challenge_id=challenge-7");
     await page.getByRole("button", { name: "Jetzt bestätigen" }).click();
     await expect(page.getByText("Du hast schon 20 Zugänge.")).toBeVisible();
+  });
+});
+
+test.describe("Einstellungen zeigen einen Bereich auf einmal", () => {
+  const settings = (page: Page) =>
+    setupAuthMocks(page, {
+      initial: { authenticated: true, account_id: "acc-1", role: "weber" },
+    });
+
+  test("auf breiten Bildschirmen neben dem Menü", async ({ page }) => {
+    await settings(page);
+    await page.setViewportSize({ width: 1180, height: 820 });
+    await page.goto("/settings");
+    const profile = page.locator("#meine-garnrolle");
+    const account = page.getByTestId("account-section");
+    await expect(profile).toBeVisible();
+    await expect(account).toBeHidden();
+
+    await page.getByRole("link", { name: /Konto & Sicherheit/ }).click();
+    await expect(account).toBeVisible();
+    await expect(profile).toBeHidden();
+    await expect(page.locator("#konto-und-sicherheit")).toBeFocused();
+
+    await page.goBack();
+    await expect(profile).toBeVisible();
+  });
+
+  test("auf dem Handy anstelle des Menüs", async ({ page }) => {
+    await settings(page);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/settings");
+    const menu = page.getByTestId("settings-menu");
+    const account = page.getByTestId("account-section");
+    await expect(menu).toBeVisible();
+    await expect(page.locator("#meine-garnrolle")).toBeHidden();
+
+    await page.getByRole("link", { name: /Konto & Sicherheit/ }).click();
+    await expect(account).toBeInViewport();
+    await expect(menu).toBeHidden();
+
+    await page.getByRole("link", { name: "Alle Einstellungen" }).click();
+    await expect(page).toHaveURL(/\/settings$/);
+    await expect(menu).toBeVisible();
+    await expect(account).toBeHidden();
   });
 });

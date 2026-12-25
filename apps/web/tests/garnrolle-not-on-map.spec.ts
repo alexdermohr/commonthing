@@ -98,7 +98,7 @@ test.describe("Own settings entry", () => {
     ).toBeChecked();
     await expect(
       section.locator('[data-testid="garnrolle-location-state"]'),
-    ).toContainText("Privater Kartenanker gewählt");
+    ).toContainText("Kartenanker gewählt");
     const mapLink = section.locator('[data-testid="my-garnrolle-map-link"]');
     await expect(mapLink).toHaveAttribute("href", "/map");
     await expect(mapLink).not.toHaveAttribute("aria-disabled");

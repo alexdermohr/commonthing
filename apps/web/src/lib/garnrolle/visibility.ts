@@ -49,7 +49,7 @@ export function describeGarnrolleVisibility(
     return {
       state: "exact",
       label: "Öffentlich exakt",
-      description: "Dein privater Kartenanker wird öffentlich exakt angezeigt.",
+      description: "Deine Garnrolle steht genau am Kartenanker.",
       publicPos: account.public_pos ?? null,
       radiusM: 0,
       canZoomToMap: true,

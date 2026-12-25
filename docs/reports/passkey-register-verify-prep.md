@@ -69,8 +69,8 @@ Er enthält **nicht**:
 | `apps/api/src/routes/auth.rs` | `passkey_register_options` Handler (Zeile 1560 ff.) | implementiert |
 | `apps/api/src/routes/accounts.rs` | `webauthn_user_id: Uuid` am `AccountInternal`-Struct (Zeile 84), Lazy-Backfill beim Laden (Zeile 299–315) | implementiert |
 | `apps/api/src/config.rs` | `webauthn_rp_id`, `webauthn_rp_origin`, `webauthn_rp_name` | implementiert |
-| `apps/web/src/lib/components/AccountSection.svelte` | deaktivierter Passkey-Eintragspunkt (`data-testid="account-section-passkey"`, `data-testid="account-section-passkey-cta"`) | Stub, deaktiviert |
-| `apps/web/tests/account-section.spec.ts` | Test „passkey entry stub is present and disabled" (Zeile 216) | belegt |
+| `apps/web/src/lib/components/AccountSection.svelte` | deaktivierter Passkey-Eintragspunkt (`data-testid="account-section-passkey"`, `data-testid="account-section-passkey-cta"`) | am 2026-12-25 entfernt; ein Eintragspunkt folgt erst mit der Aktivierung |
+| `apps/web/tests/account-section.spec.ts` | Test „passkey entry stub is present and disabled" | am 2026-12-25 mit dem Stub entfernt |
 
 ### 2.2 Register-Options – aktueller Zwischenstand
 
@@ -331,7 +331,7 @@ Der `register/verify`-Implementierungs-PR darf erst starten, wenn:
 | Step-up-Handoff-Zielbild entschieden | **belegt (Pfad A: Step-up vor `register/options`)** |
 | Step-up-Handoff technisch realisiert | **belegt** — `PasskeyRegistrationGrantStore` (TTL 5 Min, single-use, account/device-gebunden); `BeginPasskeyRegistration`-Consume erzeugt Grant; `register/options` konsumiert Grant und startet Ceremony |
 | T1 / positiver Browser-/Authenticator-Pfad | **erledigt** — Durch CI belegt: Workflow `auth-passkey-register-proof`, [Run 27487642565](https://github.com/heimgewebe/weltgewebe/actions/runs/27487642565), Commit `cc54460`. |
-| UI bleibt deaktiviert (`account-section-passkey-cta` disabled, Test grün) | **belegt** (Zeile 227 in account-section.spec.ts) |
+| UI bietet Passkeys nicht an | **belegt** (seit 2026-12-25 kein Eintragspunkt mehr; vorher deaktivierter Stub) |
 | Magic-Link-Pfad bleibt grün | **belegt** (api_auth.rs) |
 
 ---
@@ -398,8 +398,8 @@ Dieser CI-Proof belegt den positiven Passkey-Register-Verify-Pfad mit Browser-/A
 
 **Frontend:**
 
-- `apps/web/src/lib/components/AccountSection.svelte` — deaktivierter Passkey-Stub
-- `apps/web/tests/account-section.spec.ts` — Tests für Passkey-Stub (Zeile 114, 216, 227)
+- `apps/web/src/lib/components/AccountSection.svelte` — deaktivierter Passkey-Stub, am 2026-12-25 entfernt
+- `apps/web/tests/account-section.spec.ts` — Tests für den Passkey-Stub, mit ihm entfernt
 
 **Dokumentation:**
 
