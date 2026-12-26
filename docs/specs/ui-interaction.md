@@ -104,6 +104,7 @@ Typische Tabs:
 - Knoten: Übersicht, Gespräch, Verlauf, Anträge und bei Berechtigung Bearbeiten (Stiftsymbol mit zugänglichem Namen);
 - Garnrolle: Profil, Aktivität, Knoten;
 - Faden: Art, beteiligte Endpunkte, Zeit und vorhandene Notiz.
+- Fadenliste an Knoten, Garnrolle und Zentrum: jede Zeile nennt zuerst, was am anderen Ende liegt, darunter die Fadenart. Der Name stammt nur aus gerade sichtbaren Kartenobjekten; fehlt er, steht dort die Fadenart.
 
 Tabs sind lokal. Sie werden erst Teil der URL, wenn ein eigener verbindlicher Tab-Vertrag existiert.
 
@@ -245,6 +246,8 @@ Für alle Unterseiten gelten dieselben Regeln wie im Fokuspanel, dazu:
 - ein Datum erscheint als „11. Juli 2026“, mit Uhrzeit als „11. Juli 2026 um 13:11“, eine Frist als „noch 4 Tage“; Gesprächslisten dürfen jüngere Zeiten kürzer nennen;
 - Zählwerte erscheinen erst ab eins; kann ein Wert nicht geladen werden, gilt er als unbekannt und nicht als null;
 - der Normalfall bleibt unerwähnt, nur die Abweichung wird benannt, zum Beispiel „Ohne Kartenort“;
+- die Einstellungen zeigen einen Bereich auf einmal, den die Adresse benennt; auf schmalen Bildschirmen ersetzt er das Menü, und Getipptes bleibt beim Wechsel erhalten;
+- technische Kennungen erscheinen nur dort, wo jemand sie weitergeben soll; Geräte werden an ihrer Nutzung erkannt;
 - der Hinweis auf eine neue Version verdeckt weder Kopfzeile, Rückweg noch Eingabe und lässt sich für später schließen.
 
 ## Mobile-First und Zugänglichkeit

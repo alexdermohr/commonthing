@@ -636,11 +636,13 @@ test.describe("Farbschema", () => {
     expect(desktopContent!.x).toBeGreaterThan(desktopMenu!.x);
 
     await page.setViewportSize({ width: 390, height: 844 });
+    // A phone shows the menu first; its sections open in its place.
+    await expect(content).toBeHidden();
     const mobileMenu = await menu.boundingBox();
-    const mobileContent = await content.boundingBox();
-    expect(mobileMenu).not.toBeNull();
-    expect(mobileContent).not.toBeNull();
-    expect(mobileContent!.y).toBeGreaterThan(mobileMenu!.y);
+    const title = await page
+      .getByRole("heading", { name: "Einstellungen" })
+      .boundingBox();
+    expect(mobileMenu!.y).toBeGreaterThan(title!.y);
     expect(
       await page.evaluate(() => document.documentElement.scrollWidth),
     ).toBeLessThanOrEqual(390);

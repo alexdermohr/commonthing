@@ -224,7 +224,7 @@
   <title>Anträge · commonThing</title>
   <meta
     name="description"
-    content="Offene Anträge, Konsentphasen, Vetos, Gespräche und Abstimmungen in commonThing."
+    content="Offene Anträge, Einspruchsfristen, Vetos, Gespräche und Abstimmungen in commonThing."
   />
 </svelte:head>
 
@@ -293,18 +293,6 @@
             >
               {submitting ? "Antrag wird gestellt…" : "Weberstatus beantragen"}
             </button>
-          {/if}
-          <button
-            class="wg-button wg-button--danger"
-            onclick={leaveWeltgewebe}
-            disabled={leaving}
-          >
-            {leaving
-              ? "Gastkonto wird aufgelöst…"
-              : "commonThing vollständig verlassen"}
-          </button>
-          {#if leaveNotice}
-            <div class="wg-state" role="status">{leaveNotice}</div>
           {/if}
         </section>
       {/if}
@@ -425,14 +413,40 @@
           {/if}
         {/if}
       </section>
+
+      {#if isGuest}
+        <details class="leave">
+          <summary>Gastkonto auflösen</summary>
+          <button
+            class="wg-button wg-button--danger"
+            onclick={leaveWeltgewebe}
+            disabled={leaving}
+          >
+            {leaving
+              ? "Gastkonto wird aufgelöst…"
+              : "commonThing vollständig verlassen"}
+          </button>
+          {#if leaveNotice}
+            <div class="wg-state" role="status">{leaveNotice}</div>
+          {/if}
+        </details>
+      {/if}
     </div>
   </main>
 {/if}
 
 <style>
+  .leave {
+    margin-top: 2.5rem;
+  }
+  .leave summary {
+    color: var(--muted);
+  }
   .rules summary {
-    cursor: pointer;
     color: var(--accent);
+  }
+  :is(.rules, .leave) summary {
+    cursor: pointer;
     font-weight: 600;
     padding-block: 0.7rem;
     min-height: 44px;

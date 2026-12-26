@@ -485,6 +485,7 @@ test("query navigation rebinds detail and mutations to the selected proposal", a
   await expect(
     page.getByRole("heading", { name: "Antrag Beta" }),
   ).toBeVisible();
+  await page.getByTestId("veto-form").locator("summary").click();
   await page
     .getByPlaceholder("Konkreter Einwand und mögliche Lösung")
     .fill("Einwand zu Beta");
@@ -520,7 +521,7 @@ test("the conversation of a proposal opens full screen and leads back", async ({
   await expect(page).toHaveURL(new RegExp(`id=${CONVERSATION_ID}$`));
   const room = page.getByTestId("conversation-room");
   await expect(room.getByTestId("room-proposal")).toContainText(
-    /Offene Konsentphase\s+noch 7 Tage/,
+    /Einspruchsfrist\s+noch 7 Tage/,
   );
   await room.getByLabel("Neuer Beitrag").fill("Erster belegter Beitrag");
   await room.getByRole("button", { name: "Beitrag veröffentlichen" }).click();
@@ -676,6 +677,7 @@ test("guest exit requests fresh step-up confirmation before deleting the account
   });
 
   await page.goto("/antraege");
+  await page.getByText("Gastkonto auflösen").click();
   await page
     .getByRole("button", { name: "commonThing vollständig verlassen" })
     .click();
@@ -748,6 +750,7 @@ for (const phase of ["module", "challenge"] as const) {
         });
       }
       await page.goto("/antraege");
+      await page.getByText("Gastkonto auflösen").click();
       const button = page.getByRole("button", {
         name: "commonThing vollständig verlassen",
       });
@@ -1183,6 +1186,7 @@ test("Weber veto opens the second phase and voting uses yes greater than no with
   const governance = await installGovernanceRoutes(page);
   await page.goto(`/antraege?id=${PROPOSAL_ID}`);
 
+  await page.getByTestId("veto-form").locator("summary").click();
   await page
     .getByPlaceholder("Konkreter Einwand und mögliche Lösung")
     .fill("Bitte die offene Verantwortungsfrage zuerst klären.");

@@ -248,7 +248,7 @@ test("Unverortete Garnrollen können die Hausgemeinschaft über freiwillig getei
     });
   });
 
-  await page.goto("/settings");
+  await page.goto("/settings#meine-gemeinschaften");
   const controls = page.getByTestId("audience-circle-controls");
   const code = controls.getByRole("textbox", {
     name: "Deine Garnrollen-Kennung",
@@ -259,6 +259,7 @@ test("Unverortete Garnrollen können die Hausgemeinschaft über freiwillig getei
   const send = controls.getByRole("button", {
     name: "Hausgemeinschaft vorschlagen",
   });
+  await controls.getByText("Jemanden ohne Kartenort einladen").click();
 
   await expect(code).toHaveValue("personal-a");
   await expect(code).toHaveAttribute("readonly", "");
@@ -321,8 +322,9 @@ test("Erfolgreicher Hausgemeinschaftsvorschlag bleibt bei fehlgeschlagenem Nachl
     });
   });
 
-  await page.goto("/settings");
+  await page.goto("/settings#meine-gemeinschaften");
   const controls = page.getByTestId("audience-circle-controls");
+  await controls.getByText("Jemanden ohne Kartenort einladen").click();
   await controls
     .getByRole("textbox", { name: "Kennung der anderen Person" })
     .fill("personal-b");
@@ -381,7 +383,7 @@ test("Alte Hausgemeinschaftsoberfläche darf nach Annahme anderswo keine Mitglie
     return route.fulfill({ status: membership === "active" ? 409 : 204 });
   });
 
-  await page.goto("/settings");
+  await page.goto("/settings#meine-gemeinschaften");
   const controls = page.getByTestId("audience-circle-controls");
   await expect(
     controls.getByRole("button", { name: "Ablehnen" }),

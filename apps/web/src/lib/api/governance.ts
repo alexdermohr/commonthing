@@ -266,7 +266,7 @@ export function remainingLabel(seconds?: number): string {
 export function statusLabel(status: ProposalStatus): string {
   switch (status) {
     case "consent":
-      return "Offene Konsentphase";
+      return "Einspruchsfrist";
     case "voting":
       return "Gespräch und Abstimmung";
     case "accepted":

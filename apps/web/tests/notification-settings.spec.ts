@@ -302,15 +302,11 @@ test.describe("Settings — notifications information architecture", () => {
     ).toBeVisible();
     await expect(
       page.getByRole("heading", {
-        name: "Registrierte Push-Geräte",
+        name: "Geräte mit Hinweisen",
         level: 3,
       }),
     ).toBeVisible();
-    await expect(
-      page.getByText(
-        "Für dieses Konto sind keine aktiven Push-Geräte registriert.",
-      ),
-    ).toBeVisible();
+    await expect(page.getByText("Noch kein Gerät.")).toBeVisible();
   });
 
   test("keeps account device recovery available without local Push support", async ({
@@ -327,19 +323,15 @@ test.describe("Settings — notifications information architecture", () => {
 
     const section = page.locator("#benachrichtigungen");
     await expect(section).toContainText(
-      "Web Push ist in diesem Browser oder in dieser Browser-Ansicht nicht verfügbar.",
+      "Dieser Browser kann keine Hinweise anzeigen.",
     );
     await expect(
       section.getByRole("heading", {
-        name: "Registrierte Push-Geräte",
+        name: "Geräte mit Hinweisen",
         level: 3,
       }),
     ).toBeVisible();
-    await expect(
-      section.getByText(
-        "Für dieses Konto sind keine aktiven Push-Geräte registriert.",
-      ),
-    ).toBeVisible();
+    await expect(section.getByText("Noch kein Gerät.")).toBeVisible();
     await expect(
       section.getByRole("button", { name: "Auf diesem Gerät aktivieren" }),
     ).toHaveCount(0);
@@ -422,11 +414,13 @@ test.describe("Settings — notifications information architecture", () => {
     await page.goto("/settings#benachrichtigungen");
 
     const section = page.locator("#benachrichtigungen");
-    await expect(section.getByText("Kontoeinstellung")).toBeVisible();
-    await expect(section.getByText("Geräteeinstellung")).toBeVisible();
     await expect(
-      section.getByText("Push auf diesem Gerät: nicht aktiviert."),
+      section.getByText("Hinweise auf private Nachrichten"),
     ).toBeVisible();
+    await expect(
+      section.getByText("Dieses Gerät", { exact: true }),
+    ).toBeVisible();
+    await expect(section.getByText("Hinweise sind aus.")).toBeVisible();
 
     const preference = section.getByRole("checkbox", {
       name: "Push-Hinweise für private Nachrichten",
@@ -444,9 +438,7 @@ test.describe("Settings — notifications information architecture", () => {
     await page.goto("/settings#benachrichtigungen");
 
     const section = page.locator("#benachrichtigungen");
-    await expect(
-      section.getByText(/Push auf diesem Gerät: blockiert\./),
-    ).toBeVisible();
+    await expect(section.getByText("Hinweise sind blockiert.")).toBeVisible();
     await expect(
       section.getByText("In Browser- oder Systemeinstellungen freigeben"),
     ).toBeVisible();
@@ -497,9 +489,7 @@ test.describe("Settings — notifications information architecture", () => {
     await page.goto("/settings#benachrichtigungen");
 
     const section = page.locator("#benachrichtigungen");
-    await expect(
-      section.getByText("Push auf diesem Gerät: aktiviert."),
-    ).toBeVisible();
+    await expect(section.getByText("Hinweise sind an.")).toBeVisible();
 
     const deactivate = section.getByRole("button", {
       name: "Auf diesem Gerät deaktivieren",
@@ -513,9 +503,7 @@ test.describe("Settings — notifications information architecture", () => {
       "raw backend detail",
     );
     await expect(deactivate).toBeVisible();
-    await expect(
-      section.getByText("Push auf diesem Gerät: aktiviert."),
-    ).toBeVisible();
+    await expect(section.getByText("Hinweise sind an.")).toBeVisible();
   });
 
   test("reconciles a stale local subscription that was removed on another device", async ({
@@ -530,7 +518,7 @@ test.describe("Settings — notifications information architecture", () => {
 
     const section = page.locator("#benachrichtigungen");
     await expect(
-      section.getByText(/Push auf diesem Gerät: serverseitig deaktiviert\./),
+      section.getByText(/das Abo in diesem Browser besteht aber noch/),
     ).toBeVisible();
     await expect(
       section.getByRole("button", { name: "Auf diesem Gerät deaktivieren" }),
@@ -539,9 +527,7 @@ test.describe("Settings — notifications information architecture", () => {
     await section
       .getByRole("button", { name: "Auf diesem Gerät aktivieren" })
       .click();
-    await expect(
-      section.getByText("Push auf diesem Gerät: aktiviert."),
-    ).toBeVisible();
+    await expect(section.getByText("Hinweise sind an.")).toBeVisible();
     await expect(
       section.getByLabel("1 von 20 Push-Geräten belegt"),
     ).toBeVisible();
@@ -591,9 +577,7 @@ test.describe("Settings — notifications information architecture", () => {
       .getByRole("button", { name: "Auf diesem Gerät aktivieren" })
       .click();
     await expect(section.getByRole("alert")).toBeVisible();
-    await expect(
-      section.getByText("Push auf diesem Gerät: nicht aktiviert."),
-    ).toBeVisible();
+    await expect(section.getByText("Hinweise sind aus.")).toBeVisible();
     expect(deletes).toBe(0);
   });
 
@@ -671,7 +655,7 @@ test.describe("Settings — notifications information architecture", () => {
       .click();
 
     await expect(
-      section.getByText(/Push auf diesem Gerät: serverseitig deaktiviert\./),
+      section.getByText(/das Abo in diesem Browser besteht aber noch/),
     ).toBeVisible();
     const retry = section.getByRole("button", {
       name: "Lokales Browser-Abo entfernen",

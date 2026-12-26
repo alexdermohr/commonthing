@@ -214,17 +214,18 @@
     aria-label="Hausgemeinschaft"
   >
     {#if !embedded}<h4 aria-level="3">Hausgemeinschaft</h4>{/if}
-    <p class="hint">
-      Freiwillige Mitgliedschaft. Gleiche Kartenposition bedeutet noch keinen
-      Beitritt.
-    </p>
+    {#if !ownView}
+      <p class="hint">
+        Die Mitgliedschaft ist freiwillig und entsteht erst durch Annahme.
+      </p>
+    {/if}
     {#if loading}
       <p class="hint" role="status">Hausgemeinschaften werden geladen…</p>
     {:else if ownView}
       {#if households.length === 0}
         <p class="hint">
-          Noch keine Hausgemeinschaft. Öffne eine andere Garnrolle auf der Karte
-          oder gib unten ihre freiwillig geteilte Kennung ein.
+          Noch keine Hausgemeinschaft. Öffne auf der Karte die Garnrolle eines
+          Menschen, mit dem du zusammenlebst, und schlage sie dort vor.
         </p>
       {:else}
         <ul class="circles">
@@ -232,10 +233,11 @@
             <li>
               <strong>{circle.name}</strong>
               {#if circle.membership_status === "invited"}
-                <span class="hint">Einladung – noch keine Mitgliedsrechte</span>
+                <span class="hint">Du bist eingeladen</span>
                 {#if circle.state !== "inactive"}
                   <button
                     type="button"
+                    class="primary"
                     disabled={busy || !circle.invitation_created_at}
                     onclick={() =>
                       perform(
@@ -264,7 +266,7 @@
               {:else}
                 <span class="hint"
                   >{circle.state === "forming"
-                    ? "Einladung versendet – warte auf Bestätigung"
+                    ? "Wartet auf Bestätigung"
                     : circle.state === "active"
                       ? "Du bist Mitglied"
                       : "Gemeinschaft nicht mehr aktiv"}</span
@@ -302,10 +304,11 @@
           {/each}
         </ul>
       {/if}
-      <div class="invite-by-code" data-testid="household-offmap-invite">
+      <details class="invite-by-code" data-testid="household-offmap-invite">
+        <summary>Jemanden ohne Kartenort einladen</summary>
         <p class="hint">
-          Auch ohne Kartenort: Tausche deine Garnrollen-Kennung direkt mit einer
-          anderen Person, um eine Hausgemeinschaft vorzuschlagen.
+          Tauscht eure Kennungen direkt aus. Eine von euch beiden Personen gibt
+          die andere hier ein.
         </p>
         <label for="own-garnrolle-code">Deine Garnrollen-Kennung</label>
         <input
@@ -334,7 +337,7 @@
             otherGarnrolleCode.trim() === selectedAccountId}
           onclick={proposeHouseholdByCode}>Hausgemeinschaft vorschlagen</button
         >
-      </div>
+      </details>
     {:else}
       {#if activeHouseholds.length > 0}
         <label for="household-choice"
@@ -401,13 +404,14 @@
     color: var(--text);
     background: var(--panel-solid);
     border: 1px solid var(--panel-border-strong);
-    border-radius: 10px;
-    padding: 0.55rem 0.9rem;
+    border-radius: 999px;
+    padding: 0.55rem 1rem;
     min-height: 44px;
     max-width: 100%;
     margin: 0.35rem 0.35rem 0 0;
   }
   button {
+    font-weight: 650;
     cursor: pointer;
     text-align: left;
   }
@@ -420,12 +424,19 @@
   select:focus-visible {
     border-color: var(--accent);
   }
+  .primary {
+    border-color: transparent;
+    background: var(--accent);
+    color: var(--bg);
+  }
   .invite-by-code {
-    display: grid;
-    gap: 0.3rem;
-    padding-top: 0.65rem;
     margin-top: 0.65rem;
-    border-top: 1px solid var(--panel-border-strong);
+    border-top: 1px solid var(--panel-border);
+  }
+  summary {
+    padding: 0.75rem 0;
+    font-weight: 650;
+    cursor: pointer;
   }
 
   .invite-by-code input {
@@ -452,8 +463,10 @@
     margin: 0.5rem 0;
   }
   .circles > li {
-    border-top: 1px solid var(--panel-border-strong);
     padding: 0.6rem 0;
+  }
+  .circles > li + li {
+    border-top: 1px solid var(--panel-border);
   }
   .circles strong,
   .circles span {

@@ -226,7 +226,7 @@ describe("governance API", () => {
 
 describe("governance presentation", () => {
   it("renders phase labels", () => {
-    expect(statusLabel("consent")).toBe("Offene Konsentphase");
+    expect(statusLabel("consent")).toBe("Einspruchsfrist");
     expect(statusLabel("voting")).toBe("Gespräch und Abstimmung");
     expect(statusLabel("withdrawn")).toBe("Zurückgezogen");
   });

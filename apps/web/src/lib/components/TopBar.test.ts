@@ -43,9 +43,9 @@ describe("TopBar destination contract", () => {
     expect(menuSource.slice(accountBlock, end)).toContain(
       'href: "/settings#meine-gemeinschaften"',
     );
-    expect(settingsSource).toContain('href="#meine-gemeinschaften"');
+    expect(settingsSource).toContain("href={`#${id}`}");
     expect(settingsSource).toMatch(
-      /id="meine-gemeinschaften">\s*{#if AudienceCircleControls}/,
+      /id="meine-gemeinschaften"[\s\S]*?{#if AudienceCircleControls}/,
     );
   });
 });

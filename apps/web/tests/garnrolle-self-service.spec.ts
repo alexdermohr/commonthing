@@ -62,6 +62,17 @@ function expectValidLocation(location: unknown) {
 }
 
 test.describe("Eigene Garnrolle speichern", () => {
+  test("keeps typed text while another settings section is open", async ({
+    page,
+  }) => {
+    const section = await openSettingsAsWeber(page);
+    await section.getByLabel("Anzeigename").fill("Entwurf");
+    await page.getByRole("link", { name: /Konto & Sicherheit/ }).click();
+    await expect(section).toBeHidden();
+    await page.getByRole("link", { name: /Meine Garnrolle/ }).click();
+    await expect(section.getByLabel("Anzeigename")).toHaveValue("Entwurf");
+  });
+
   test("clears sensitive Garnrolle drafts on logout", async ({ page }) => {
     await mockApiResponses(page, {
       auth: {
@@ -70,7 +81,7 @@ test.describe("Eigene Garnrolle speichern", () => {
         role: "weber",
       },
     });
-    await page.goto("/settings#meine-garnrolle");
+    await page.goto("/settings#konto-und-sicherheit");
     await expect(
       page.locator('[data-testid="account-section-status"]'),
     ).toBeVisible();
@@ -285,7 +296,7 @@ test.describe("Eigene Garnrolle speichern", () => {
     });
     await expect(
       section.getByTestId("garnrolle-public-tags-notice"),
-    ).toContainText("öffentlich, auch bei privatem Kartenanker");
+    ).toContainText("immer öffentlich, auch ohne Ort auf der Karte");
     // An unfinished public profile edit must survive the transition.
     await section.getByLabel("Güter").fill("Werkzeug");
 
@@ -297,6 +308,7 @@ test.describe("Eigene Garnrolle speichern", () => {
       )
         profileWrites += 1;
     });
+    await section.getByTestId("garnrolle-scoped").locator("summary").click();
     await section.getByTestId("garnrolle-private-resource-link").click();
     await expect(page).toHaveURL(/\/map\?compose=node/);
     const panel = page.getByTestId("context-panel");
@@ -400,10 +412,10 @@ test.describe("Eigene Garnrolle speichern", () => {
     await page.reload();
 
     const stepTwo = section.getByRole("group", {
-      name: "2. Privaten Kartenanker wählen",
+      name: "Ort",
     });
     const stepThree = section.getByRole("group", {
-      name: "3. Öffentliche Sichtbarkeit wählen",
+      name: "Sichtbarkeit auf der Karte",
     });
     await expect(stepTwo).toBeVisible();
     await expect(stepThree).toBeVisible();

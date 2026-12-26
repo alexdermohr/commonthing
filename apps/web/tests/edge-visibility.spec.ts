@@ -47,7 +47,13 @@ for (const mode of [
       const panel = page.getByTestId("context-panel");
       // The compact phone stage shows the essentials; threads are a detail.
       if (mode === "available") await page.getByTestId("sheet-handle").click();
-      await panel.getByRole("button", { name: "Faden öffnen" }).click();
+      // The row names what waits at the other end, never the open node itself.
+      await panel
+        .getByRole("button", {
+          name: account.title + ", Faden öffnen",
+          exact: true,
+        })
+        .click();
       const thread = panel.getByRole("region", { name: "Fadenverlauf" });
       if (mode === "available") {
         const openSource = thread.getByRole("button", {

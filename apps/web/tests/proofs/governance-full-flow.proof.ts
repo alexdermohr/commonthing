@@ -241,6 +241,7 @@ test("proves withdrawal, consent, veto, voting, repeal, and atomic guest-to-Webe
     "Ich möchte nach öffentlicher Beratung Weber werden.",
   );
   await weberA.page.goto(`/antraege?id=${votingProposal.id}`);
+  await weberA.page.getByTestId("veto-form").locator("summary").click();
   await weberA.page
     .getByPlaceholder("Konkreter Einwand und mögliche Lösung")
     .fill("Bitte klären, welche Verantwortung übernommen wird.");

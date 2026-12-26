@@ -95,13 +95,9 @@
 >
   <div class="manager-heading">
     <div>
-      <h3 id="push-device-manager-heading">Registrierte Push-Geräte</h3>
-      <p>
-        Hier siehst du nur Push-Abos dieses Kontos, keine vollständigen
-        Geräteprofile. Nicht mehr benötigte Einträge kannst du entfernen.
-      </p>
+      <h3 id="push-device-manager-heading">Geräte mit Hinweisen</h3>
     </div>
-    {#if !loading && !error}
+    {#if !loading && !error && subscriptions.length > 0}
       <span class="device-count" aria-label={`${subscriptions.length} von ${limit} Push-Geräten belegt`}>
         {subscriptions.length} / {limit}
       </span>
@@ -126,7 +122,7 @@
     {/if}
 
     {#if subscriptions.length === 0}
-      <p class="empty-state">Für dieses Konto sind keine aktiven Push-Geräte registriert.</p>
+      <p class="empty-state">Noch kein Gerät.</p>
     {:else}
       <ul class="device-list" aria-label="Aktive Push-Geräte">
         {#each subscriptions as subscription (subscription.id)}
@@ -178,10 +174,8 @@
   .managed-devices {
     display: grid;
     gap: 0.8rem;
-    padding: 1rem;
-    border: 1px solid var(--panel-border);
-    border-radius: var(--radius, 0.8rem);
-    background: var(--panel-solid);
+    padding-top: 1rem;
+    border-top: 1px solid var(--panel-border);
   }
 
   .manager-heading,
@@ -198,7 +192,6 @@
     margin: 0;
   }
 
-  .manager-heading p,
   .device-copy p,
   .empty-state {
     color: var(--muted);
@@ -221,10 +214,9 @@
     list-style: none;
   }
 
-  .device-row {
-    padding: 0.85rem;
-    border: 1px solid var(--panel-border);
-    border-radius: 0.65rem;
+  .device-row + .device-row {
+    padding-top: 0.7rem;
+    border-top: 1px solid var(--panel-border);
   }
 
   .device-copy {

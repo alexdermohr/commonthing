@@ -233,7 +233,10 @@ function holdLazyChunk(state: ServerState): () => void {
 
 /** The editor is lazy: it only exists after this explicit click. */
 async function openEditor(section: Locator) {
-  await section.getByTestId("garnrolle-move-open").click();
+  const open = section.getByTestId("garnrolle-move-open");
+  if (!(await open.isVisible()))
+    await section.getByTestId("garnrolle-scoped").locator("summary").click();
+  await open.click();
   const move = section.getByTestId("garnrolle-move-resource");
   await expect(move).toBeVisible();
   return move;
@@ -403,9 +406,7 @@ test.describe("Gespeicherten Profil-Tag als eigene Ressource", () => {
     await page.waitForLoadState("networkidle");
 
     const open = section.getByTestId("garnrolle-move-open");
-    await expect(open).toHaveText(
-      "Gespeicherte Güter/Fähigkeiten mit eigener Sichtbarkeit verwalten",
-    );
+    await expect(open).toHaveText("Angabe von hier umwandeln");
     await expect(open).toHaveAttribute("aria-expanded", "false");
     await expect(section.getByTestId("garnrolle-move-resource")).toHaveCount(0);
     expect(state.moves).toHaveLength(0);
@@ -465,7 +466,7 @@ test.describe("Gespeicherten Profil-Tag als eigene Ressource", () => {
 
     // Another account takes over while that circle request is still open.
     state.accountId = OTHER_ACCOUNT_ID;
-    await page.getByTestId("account-section-logout-all").click();
+    await page.getByTestId("account-section-logout-all").dispatchEvent("click");
     await expect(section.getByTestId("garnrolle-move-resource")).toHaveCount(0);
     await expect(section.getByLabel("Güter")).toHaveValue("Leiter");
     const otherMove = await openEditor(section);
@@ -605,6 +606,7 @@ test.describe("Gespeicherten Profil-Tag als eigene Ressource", () => {
     const state = newState();
     const section = await openSettings(page, state);
     await section.getByLabel("Güter").fill("Leiter, Werkzeug");
+    await section.getByTestId("garnrolle-scoped").locator("summary").click();
     await section.getByTestId("garnrolle-private-resource-link").click();
     await page.waitForURL(/\/map\?compose=node/);
     const stored = await page.evaluate(
@@ -651,6 +653,7 @@ test.describe("Gespeicherten Profil-Tag als eigene Ressource", () => {
     await expect(save).toBeDisabled();
 
     // The map hand-off would store a draft too: it waits for the decision.
+    await section.getByTestId("garnrolle-scoped").locator("summary").click();
     await section.getByTestId("garnrolle-private-resource-link").click();
     await page.waitForTimeout(300);
     await expect(page).toHaveURL(/\/settings/);
@@ -1003,7 +1006,7 @@ test.describe("Gespeicherten Profil-Tag als eigene Ressource", () => {
     // The other account takes over while the lazy module is still loading.
     state.accountId = OTHER_ACCOUNT_ID;
     state.tags = [...SAVED_TAGS];
-    await page.getByTestId("account-section-logout-all").click();
+    await page.getByTestId("account-section-logout-all").dispatchEvent("click");
     await expect(section.getByLabel("Fähigkeiten")).toHaveValue(
       "Fahrrad reparieren",
     );
@@ -1038,7 +1041,7 @@ test.describe("Gespeicherten Profil-Tag als eigene Ressource", () => {
 
     state.accountId = OTHER_ACCOUNT_ID;
     state.tags = ["account", "garnrolle", "interest:Commons"];
-    await page.getByTestId("account-section-logout-all").click();
+    await page.getByTestId("account-section-logout-all").dispatchEvent("click");
     await expect(section.getByLabel("Interessen")).toHaveValue("Commons");
     release();
     await page.waitForTimeout(300);
