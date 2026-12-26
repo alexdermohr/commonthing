@@ -9,8 +9,8 @@ lifecycle_state: active
 role: norm
 organ: product-ui
 owner: product-ui
-last_reviewed: 2026-12-25
-review_after: 2027-03-25
+last_reviewed: 2026-12-26
+review_after: 2027-03-26
 depends_on:
   - specs.ui-state-machine
   - specs.garnrolle-knoten-faden
@@ -71,6 +71,15 @@ Interaktionen:
 - leere Kartenfläche wählen → Fokus schließen, sofern kein lokaler Dialog Vorrang hat;
 - Karte bewegen → kein neuer globaler Zustand;
 - neue Webung beginnen → Komposition im Fokuspanel.
+
+Liegen mehrere Objekte auf dem Bildschirm so dicht beieinander, dass ein Tipp nicht eindeutig ist, öffnet sich eine kleine Auswahl:
+
+- Überschrift ist die Zahl der Objekte; geschlossen wird mit einem Kreuz, dessen zugänglicher Name die Aktion nennt;
+- die Einträge stehen nach Art gruppiert, Orte vor Garnrollen und innerhalb einer Art alphabetisch; die Art steht einmal über der Gruppe, nicht vor jedem Namen;
+- überlappt eine weitere Garnrolle nur den angetippten Stapel, steht sie in einer eigenen Gruppe „daneben“, damit die Zahl am Stapel aufgeht;
+- aufgeführt wird nur, was sich mit dem angetippten Objekt überschneidet, nicht das gerade geöffnete Objekt an anderer Stelle.
+
+Auswahl, Hausgemeinschaftsansicht, Zoomknöpfe und Quellenhinweis folgen dem Farbschema. Nur die gewebten Kartenzeichen behalten ihre eigenen Farben.
 
 Der erste Kartenausschnitt folgt einer eindeutigen Priorität:
 

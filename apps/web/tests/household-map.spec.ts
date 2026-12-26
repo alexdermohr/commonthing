@@ -60,6 +60,14 @@ test.describe("household map view", () => {
     await expect(close).toBeVisible();
     await expect(pager).toBeVisible();
     await expect(pager).toContainText("Seite 2 von 2");
+    await expect(close).toHaveAccessibleName(
+      "Hausgemeinschaft · 20 Garnrollen schließen",
+    );
+    await expect(close).not.toContainText("Schließen");
+    // The page control must leave the action dock usable.
+    const pagerBox = (await pager.boundingBox())!;
+    const dockBox = (await page.getByTestId("tool-fan-find").boundingBox())!;
+    expect(pagerBox.y + pagerBox.height).toBeLessThanOrEqual(dockBox.y);
 
     await pager.getByRole("button", { name: "Zurück" }).click();
     await expect(pager).toContainText("Seite 1 von 2");

@@ -85,8 +85,27 @@
   }
   :global([data-color-scheme="dark"])
     #map
-    :global(.maplibregl-ctrl-group .maplibregl-ctrl-icon) {
+    :global(
+      :is(
+        .maplibregl-ctrl-group .maplibregl-ctrl-icon,
+        .maplibregl-ctrl-attrib-button
+      )
+    ) {
     filter: invert(1);
+  }
+  #map :global(.maplibregl-ctrl-group button + button) {
+    border-top-color: var(--panel-border-strong);
+  }
+  /* The source note follows the colour scheme instead of staying a white box. */
+  #map :global(.maplibregl-ctrl-attrib) {
+    background: var(--panel);
+    color: var(--text);
+  }
+  #map :global(.maplibregl-ctrl-attrib a) {
+    color: inherit;
+  }
+  #map :global(.maplibregl-ctrl-attrib-button) {
+    background-color: transparent;
   }
   #map :global(.maplibregl-ctrl-group button) {
     width: 44px;

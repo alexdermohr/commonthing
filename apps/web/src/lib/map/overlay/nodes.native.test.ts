@@ -461,15 +461,18 @@ describe("NodesOverlay native dense-entity layer", () => {
     const chooser = map.container.children.find(
       (element) => element.dataset.testid === "map-object-chooser",
     );
-    expect(
-      chooser?.children[1].children.map((button) => button.textContent),
-    ).toEqual([
-      "Knoten: Node 0",
-      "Garnrolle: Garnrolle home-b",
-      "Garnrolle: Garnrolle home-a",
+    const [nodes, spools] = chooser?.children[1].children ?? [];
+    expect(nodes.children.map((entry) => entry.textContent)).toEqual([
+      "Knoten",
+      "Node 0",
     ]);
-    const selected = chooser?.children[1].children[2];
-    selected?.fire("click");
+    expect(spools.children.map((entry) => entry.textContent)).toEqual([
+      "Garnrollen",
+      "Garnrolle home-a",
+      "Garnrolle home-b",
+    ]);
+    const selected = spools.children[1];
+    selected.fire("click");
     expect(onActivate).toHaveBeenCalledWith(
       first,
       overlay.getActiveMarker(second.id)?.element,

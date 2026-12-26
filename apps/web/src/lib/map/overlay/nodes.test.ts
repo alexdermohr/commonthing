@@ -1493,6 +1493,19 @@ describe("one on-demand chooser for overlapping map hit boxes", () => {
     };
   }
 
+  /** Flat reading order: "[Gruppe]" lines followed by their rows. */
+  function choicesOf(container: FakeElement): string[] {
+    return (chooserOf(container)?.children[1].children ?? []).flatMap(
+      (entry) =>
+        entry.getAttribute("role") === "group"
+          ? [
+              `[${entry.getAttribute("aria-label")}]`,
+              ...entry.children.slice(1).map((row) => row.textContent),
+            ]
+          : [entry.textContent],
+    );
+  }
+
   function chooserOf(container: FakeElement): FakeElement | undefined {
     return container.children
       .filter((node) => node.dataset.testid === "map-object-chooser")
@@ -1528,16 +1541,23 @@ describe("one on-demand chooser for overlapping map hit boxes", () => {
     expect(activate).not.toHaveBeenCalled();
     const chooser = chooserOf(container);
     expect(chooser).toBeDefined();
-    expect(
-      chooser?.children[1].children.map((button) => button.textContent),
-    ).toEqual([
-      "Knoten: Node a",
-      "Garnrolle: Garnrolle spool",
-      "Knoten: Node b",
-      "Gemeinschaftszentrum: Webgemeindezentrum Hammer Park",
+    expect(chooser?.children[0].children[0].textContent).toBe(
+      "4 Objekte zur Auswahl",
+    );
+    const dismiss = chooser?.children[0].children[1] as FakeElement;
+    expect(dismiss.textContent).toBe("");
+    expect(dismiss.getAttribute("aria-label")).toBe("Objektauswahl schließen");
+    expect(choicesOf(container)).toEqual([
+      "[Webgemeindezentrum]",
+      "Webgemeindezentrum Hammer Park",
+      "[Knoten]",
+      "Node a",
+      "Node b",
+      "[Garnrolle]",
+      "Garnrolle spool",
     ]);
-    const target = chooser?.children[1].children[3] as FakeElement;
-    expect(target.focused).toBe(false);
+    const target = chooser?.children[1].children[0].children[1] as FakeElement;
+    expect(target.focused).toBe(true);
     target.fire("click");
     expect(activate).toHaveBeenCalledWith(
       center,
@@ -1638,13 +1658,12 @@ describe("one on-demand chooser for overlapping map hit boxes", () => {
       ?.element as unknown as FakeElement;
     const click = nodeMarker.fire("click", { detail: 1 });
     expect(click.stopPropagation).toHaveBeenCalledOnce();
-    const choices = chooserOf(container)?.children[1].children.map(
-      (button) => button.textContent,
-    );
-    expect(choices).toEqual([
-      "Knoten: Node near-house",
-      "Garnrolle: Garnrolle resident-1",
-      "Garnrolle: Garnrolle resident-2",
+    expect(choicesOf(container)).toEqual([
+      "[Knoten]",
+      "Node near-house",
+      "[Garnrollen]",
+      "Garnrolle resident-1",
+      "Garnrolle resident-2",
     ]);
     overlay.destroy();
   });
@@ -1714,6 +1733,10 @@ describe("one on-demand chooser for overlapping map hit boxes", () => {
       "click",
     );
     const chooser = chooserOf(container);
+    // One kind only: the title names it, no group label repeats it.
+    expect(chooser?.children[0].children[0].textContent).toBe(
+      "65 Knoten zur Auswahl",
+    );
     expect(chooser?.children[1].children.length).toBe(20);
     const pager = chooser?.children[2] as FakeElement;
     expect(pager.children.map((x) => x.textContent)).toEqual([
