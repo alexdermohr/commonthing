@@ -18,6 +18,7 @@ import {
 } from "$lib/map/householdStack";
 import "./markers.css";
 import { garnrolleIcon } from "$lib/ui/icons";
+import { groupObjectChoices } from "./objectChoices";
 import { weaveRuntime, type WeaveRuntime } from "./weaveRuntime";
 
 export {
@@ -526,31 +527,28 @@ export class NodesOverlay {
     const header = document.createElement("div");
     header.className = "map-object-chooser__header";
     const heading = document.createElement("span");
-    const spools = overlapping.filter(
-      (candidate) => candidate.type === "garnrolle",
-    );
+    heading.className = "map-object-chooser__title";
     const stack =
       item.type === "garnrolle"
         ? this.households.byAccountId.get(item.id)
         : undefined;
-    // A neighbouring marker may overlap the stack on screen. Count only
-    // the displayed choices, using the same membership as the tapped badge.
-    const inStack =
+    // A neighbouring marker may overlap the stack on screen. Group only the
+    // displayed choices, using the same membership as the tapped badge.
+    const groups = groupObjectChoices(
+      overlapping,
       stack && stack.key !== this.expandedHouseholdKey
-        ? spools.filter(
-            (spool) => this.households.byAccountId.get(spool.id) === stack,
-          ).length
-        : 0;
-    heading.textContent = `${overlapping.length} Objekte zur Auswahl`;
-    if (inStack > 1 && inStack < spools.length) {
-      heading.textContent += ` · ${inStack} Profile am selben Ort, ${spools.length - inStack} daneben`;
-    } else if (spools.length) {
-      heading.textContent += `, davon ${spools.length} ${spools.length === 1 ? "Garnrolle" : "Garnrollen"}`;
-    }
+        ? new Set(stack.members.map((member) => member.id))
+        : undefined,
+    );
+    const choices = groups.flatMap((group) =>
+      group.items.map((candidate) => ({ group, candidate })),
+    );
+    heading.textContent = `${choices.length} ${groups.length === 1 ? groups[0].label : "Objekte"} zur Auswahl`;
     const dismiss = document.createElement("button");
     dismiss.type = "button";
-    dismiss.textContent = "Schließen ×";
+    dismiss.className = "map-object-chooser__close";
     dismiss.setAttribute("aria-label", "Objektauswahl schließen");
+    dismiss.append(this.createCloseCross());
     dismiss.addEventListener("click", (event) => {
       event.stopPropagation();
       this.closeObjectChooser(true);
@@ -561,24 +559,37 @@ export class NodesOverlay {
     const pager = document.createElement("div");
     pager.className = "map-object-chooser__pager";
     let page = 0;
-    const pages = Math.ceil(overlapping.length / MARKER_CHOOSER_PAGE_SIZE);
+    let firstChoice = null as HTMLElement | null;
+    const pages = Math.ceil(choices.length / MARKER_CHOOSER_PAGE_SIZE);
     const renderPage = () => {
       list.replaceChildren();
-      for (const candidate of overlapping.slice(
+      firstChoice = null;
+      let shownGroup: (typeof groups)[number] | null = null;
+      let rows: HTMLElement = list;
+      for (const { group, candidate } of choices.slice(
         page * MARKER_CHOOSER_PAGE_SIZE,
         (page + 1) * MARKER_CHOOSER_PAGE_SIZE,
       )) {
+        // One kind only: the title already names it.
+        if (groups.length > 1 && group !== shownGroup) {
+          shownGroup = group;
+          rows = document.createElement("div");
+          rows.className = "map-object-chooser__group";
+          rows.setAttribute("role", "group");
+          rows.setAttribute("aria-label", group.label);
+          const label = document.createElement("span");
+          label.className = "map-object-chooser__label";
+          label.setAttribute("aria-hidden", "true");
+          label.textContent =
+            pages > 1 ? `${group.label} · ${group.items.length}` : group.label;
+          rows.append(label);
+          list.append(rows);
+        }
         const button = document.createElement("button");
         button.type = "button";
         button.className = "map-object-chooser__item";
         button.dataset.testid = `choose-map-object-${candidate.id}`;
-        const type =
-          candidate.type === "node"
-            ? "Knoten"
-            : candidate.type === "garnrolle"
-              ? "Garnrolle"
-              : "Gemeinschaftszentrum";
-        button.textContent = `${type}: ${candidate.title}`;
+        button.textContent = candidate.title;
         if (candidate.id === this.selectedMarkerId)
           button.setAttribute("aria-current", "true");
         button.addEventListener("click", (event) => {
@@ -596,7 +607,8 @@ export class NodesOverlay {
           this.closeObjectChooser();
           this.onEntityActivate?.(candidate, focusReturnTarget, "chooser");
         });
-        list.append(button);
+        firstChoice ??= button;
+        rows.append(button);
       }
       pager.replaceChildren();
       if (pages > 1) {
@@ -608,7 +620,7 @@ export class NodesOverlay {
           event.stopPropagation();
           page -= 1;
           renderPage();
-          (list.firstElementChild as HTMLElement | null)?.focus();
+          firstChoice?.focus();
         });
         const count = document.createElement("span");
         count.textContent = `Seite ${page + 1} von ${pages}`;
@@ -620,16 +632,17 @@ export class NodesOverlay {
           event.stopPropagation();
           page += 1;
           renderPage();
-          (list.firstElementChild as HTMLElement | null)?.focus();
+          firstChoice?.focus();
         });
         pager.append(previous, count, next);
       }
     };
     renderPage();
-    chooser.append(header, list, pager);
+    chooser.append(header, list);
+    if (pages > 1) chooser.append(pager);
     this.mapScaleContainer.append(chooser);
     this.objectChooser = chooser;
-    (list.firstElementChild as HTMLElement | null)?.focus();
+    firstChoice?.focus();
     return true;
   }
 
@@ -908,6 +921,14 @@ export class NodesOverlay {
     return group.members.slice(start, start + capacity);
   }
 
+  /** The panels' cross; the accessible name stays on the button. */
+  private createCloseCross(): HTMLElement {
+    const cross = document.createElement("span");
+    cross.className = "map-close-cross";
+    cross.setAttribute("aria-hidden", "true");
+    return cross;
+  }
+
   private isolateHouseholdControl(element: HTMLElement) {
     // MapLibre and the map's node-composition longpress must not interpret
     // operating the pager/close button as a map pan or a place gesture.
@@ -1072,11 +1093,11 @@ export class NodesOverlay {
       this.householdCloseButton = button;
     }
     if (this.householdCloseButton) {
-      this.householdCloseButton.textContent = `Hausgemeinschaft · ${group.members.length} Garnrollen · Schließen ×`;
-      this.householdCloseButton.setAttribute(
-        "aria-label",
-        "Hausgemeinschaftssicht schließen",
-      );
+      const name = `Hausgemeinschaft · ${group.members.length} Garnrollen`;
+      const label = document.createElement("span");
+      label.textContent = name;
+      this.householdCloseButton.replaceChildren(label, this.createCloseCross());
+      this.householdCloseButton.setAttribute("aria-label", `${name} schließen`);
     }
     this.syncHouseholdPager(group);
     this.reconcileMarkers(this.latestPoints, this.latestShowNodes, false);

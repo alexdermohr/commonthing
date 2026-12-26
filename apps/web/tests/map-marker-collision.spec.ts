@@ -127,9 +127,23 @@ test("real pointer selects each co-located node, Garnrolle and center through on
   await page.mouse.click(point.x, point.y);
   const chooser = page.getByTestId("map-object-chooser");
   await expect(chooser).toBeVisible();
-  await expect(chooser).toContainText(
-    "5 Objekte zur Auswahl, davon 1 Garnrolle",
-  );
+  await expect(chooser).toContainText("5 Objekte zur Auswahl");
+  // One group per kind, places before people; the cross is the only control.
+  await expect(chooser.getByRole("group")).toHaveCount(3);
+  expect(
+    await chooser
+      .getByRole("group")
+      .evaluateAll((groups) =>
+        groups.map((group) => group.getAttribute("aria-label")),
+      ),
+  ).toEqual(["Webgemeindezentrum", "Knoten", "Garnrolle"]);
+  await expect(chooser).not.toContainText("Schließen");
+  const dismiss = chooser.getByRole("button", {
+    name: "Objektauswahl schließen",
+  });
+  const dismissBox = await dismiss.boundingBox();
+  expect(dismissBox?.width).toBeGreaterThanOrEqual(44);
+  expect(dismissBox?.height).toBeGreaterThanOrEqual(44);
   for (const id of [demoNodes[0].id, otherNodeId, account.id, center.id]) {
     await expect(page.getByTestId(`choose-map-object-${id}`)).toBeVisible();
   }
@@ -225,6 +239,31 @@ test("focused marker Enter opens its detail directly despite nearby overlapping 
   await expect(page.getByTestId("map-object-chooser")).toHaveCount(0);
 });
 
+for (const colorScheme of ["light", "dark"] as const) {
+  test(`the chooser follows the ${colorScheme} scheme`, async ({ page }) => {
+    await page.emulateMedia({ colorScheme });
+    await overlappingMap(page);
+    const point = await anchorScreenPoint(page);
+    await page.mouse.click(point.x, point.y);
+    const chooser = page.getByTestId("map-object-chooser");
+    await expect(chooser).toBeVisible();
+    const brightness = (property: "backgroundColor" | "color") =>
+      chooser.evaluate((element, name) => {
+        const channels = getComputedStyle(element)[name].match(/\d+/g) ?? [];
+        return channels.slice(0, 3).reduce((sum, v) => sum + Number(v), 0) / 3;
+      }, property);
+    const surface = await brightness("backgroundColor");
+    const text = await brightness("color");
+    if (colorScheme === "dark") {
+      expect(surface).toBeLessThan(80);
+      expect(text).toBeGreaterThan(200);
+    } else {
+      expect(surface).toBeGreaterThan(200);
+      expect(text).toBeLessThan(80);
+    }
+  });
+}
+
 test.describe("touchscreen emulation, not physical iPad Safari", () => {
   test.use({ hasTouch: true, viewport: { width: 820, height: 1180 } });
 
@@ -249,9 +288,17 @@ test.describe("touchscreen emulation, not physical iPad Safari", () => {
     await expect(stack).toHaveAttribute("data-household-count", "2");
     await stack.tap();
     const chooser = page.getByTestId("map-object-chooser");
-    await expect(chooser).toContainText(
-      "7 Objekte zur Auswahl · 2 Profile am selben Ort, 1 daneben",
-    );
+    await expect(chooser).toContainText("7 Objekte zur Auswahl");
+    await expect(
+      chooser
+        .getByRole("group", { name: "Garnrollen am selben Ort" })
+        .getByRole("button"),
+    ).toHaveCount(2);
+    await expect(
+      chooser
+        .getByRole("group", { name: "Garnrolle daneben" })
+        .getByRole("button"),
+    ).toHaveCount(1);
     expect(
       await chooser.evaluate((el) => el.scrollWidth <= el.clientWidth),
     ).toBe(true);
@@ -287,9 +334,7 @@ test.describe("touchscreen emulation, not physical iPad Safari", () => {
         await page.waitForTimeout(400);
         await stack.tap();
       }
-      await expect(chooser).toContainText(
-        "7 Objekte zur Auswahl · 2 Profile am selben Ort, 1 daneben",
-      );
+      await expect(chooser).toContainText("7 Objekte zur Auswahl");
       await page.getByTestId("choose-map-object-" + target.id).tap();
       await expect(panel).toContainText(target.title);
       await panel
@@ -332,9 +377,10 @@ test.describe("touchscreen emulation, not physical iPad Safari", () => {
     await page.touchscreen.tap(point.x, point.y);
     const chooser = page.getByTestId("map-object-chooser");
     await expect(chooser).toBeVisible();
-    await expect(chooser).toContainText(
-      "6 Objekte zur Auswahl, davon 2 Garnrollen",
-    );
+    await expect(chooser).toContainText("6 Objekte zur Auswahl");
+    await expect(
+      chooser.getByRole("group", { name: "Garnrollen" }).getByRole("button"),
+    ).toHaveCount(2);
     for (const id of [
       demoNodes[0].id,
       otherNodeId,
