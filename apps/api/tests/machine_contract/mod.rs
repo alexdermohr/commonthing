@@ -58,7 +58,8 @@ pub fn assert_answer(method: &str, path: &str, status: u16, answer: &Value) {
         return;
     };
     let status_text = status.to_string();
-    let named = if status < 400 {
+    // A failed node If-Match returns the current resource as JSON, not a Problem.
+    let named = if status < 400 || operation["responses"].get(&status_text).is_some() {
         operation["responses"]
             .get(&status_text)
             .unwrap_or_else(|| panic!("{key} does not list status {status}"))
@@ -240,4 +241,38 @@ pub fn assert_accepted_request(method: &str, path: &str, body: &Value) {
     if let Err(reason) = check(schema(name), body) {
         panic!("{key} accepted a request its contract forbids: {reason}\n{body}");
     }
+}
+
+#[test]
+fn conditional_node_contract_distinguishes_stale_and_missing_versions() {
+    use serde_json::json;
+    let path = "/machine/v1/nodes/10692928-fec3-43ed-8640-f6f4627ee367";
+    let current = json!({
+        "id": "10692928-fec3-43ed-8640-f6f4627ee367",
+        "title": "Werkstatt",
+        "kind": "place",
+        "created_at": "2026-12-27T09:00:00Z",
+        "updated_at": "2026-12-27T09:02:00Z"
+    });
+    let missing = json!({"code": "machine_if_match_required", "message": "If-Match"});
+    for method in ["PATCH", "PUT", "DELETE"] {
+        let (_, mutation) = operation(method, path).expect("missing conditional mutation");
+        assert_eq!(mutation["responses"]["412"], "Node");
+        assert_answer(method, path, 412, &current);
+        assert_answer(method, path, 428, &missing);
+    }
+    assert_accepted_request("PATCH", path, &json!({"info": null}));
+    assert_accepted_request("PUT", path, &json!({"kind": "place", "title": "Werkstatt"}));
+    assert!(check(schema("ReplaceNode"), &current).is_err());
+    assert_answer(
+        "DELETE",
+        path,
+        200,
+        &json!({
+            "node_id": current["id"],
+            "node_state": "removed",
+            "removed_edge_ids": [],
+            "conversation": {"effect": "not_applicable"}
+        }),
+    );
 }
