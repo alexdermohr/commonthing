@@ -397,9 +397,9 @@ fi
 reset_auth_source
 
 # The anonymous descriptor is the only discovery request redirected across origins.
-if command -v caddy >/dev/null 2>&1; then
+if command -v caddy > /dev/null 2>&1; then
   caddy adapt --adapter caddyfile --config "$REPO_ROOT/infra/caddy/Caddyfile.vps" > "$TEMP_DIR/routes.json"
-  uv run --project "$REPO_ROOT/tools/py" --locked python - "$TEMP_DIR/routes.json" <<'PY'
+  uv run --project "$REPO_ROOT/tools/py" --locked python - "$TEMP_DIR/routes.json" << 'PY'
 import json
 import sys
 

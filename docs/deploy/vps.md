@@ -515,6 +515,32 @@ curl -sS -o /dev/null -D - 'https://weltgewebe.net/map?from=legacy'
 Beide Metrics-Requests müssen `404` liefern. Der neue Host ist damit kanonisch
 belegt, während der alte Host ausdrücklich als Kompatibilitätsweg weiterläuft.
 
+### Maschinenzugang nach dem Rollout prüfen
+
+Die öffentliche Beschreibung liegt auf `https://api.commonthing.net/.well-known/weltgewebe`.
+Die Webadresse `https://commonthing.net/api/.well-known/weltgewebe` verweist bei
+anonymem GET und HEAD per HTTP 307 auf diesen festen Einstieg. Caddy übernimmt
+keine URL-Parameter. Anfragen mit Cookie oder Authorization und schreibende
+Methoden folgen weiter der bestehenden API-Route.
+
+Nach einer Änderung an `infra/caddy/Caddyfile.vps` sowohl die geladene
+Proxykonfiguration als auch den API-Build prüfen. Der anonyme Abruf benötigt
+keine Zugangsdaten.
+
+```bash
+curl -fsSI 'https://commonthing.net/api/.well-known/weltgewebe?probe=1'
+curl -fsSL 'https://commonthing.net/api/.well-known/weltgewebe' | jq '.build.commit, .api.openapi, .schemas.domain'
+curl -fsS 'https://api.commonthing.net/.well-known/weltgewebe' | jq '.build.commit, .api.openapi, .schemas.domain'
+```
+
+Der erste Aufruf muss die API-Adresse ohne Query als Location liefern.
+Die beiden JSON-Antworten müssen denselben ausgelieferten Commit nennen.
+Die Links zu OpenAPI und zum Nachrichtenschema gegen die **endgültige**
+Dokumentadresse auflösen und abrufen. Beide müssen JSON mit Status 200 liefern.
+Anschließend die veröffentlichte Leseoperation für die Version prüfen.
+Bei Fehlern den letzten geprüften Proxy- und API-Stand wiederherstellen und
+denselben Pfad erneut prüfen. Keine Schreibprobe gegen Produktionsdaten.
+
 ### Public live readiness receipt
 
 Nach einem Public-Cutover kann der öffentliche Zustand mit einem read-only
