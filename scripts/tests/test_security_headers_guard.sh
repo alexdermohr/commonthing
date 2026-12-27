@@ -396,4 +396,29 @@ if REPO_ROOT="$TEMP_DIR" bash "$GUARD" > /dev/null 2>&1; then
 fi
 reset_auth_source
 
+# The anonymous descriptor is the only discovery request redirected across origins.
+if command -v caddy >/dev/null 2>&1; then
+  caddy adapt --adapter caddyfile --config "$REPO_ROOT/infra/caddy/Caddyfile.vps" > "$TEMP_DIR/routes.json"
+  uv run --project "$REPO_ROOT/tools/py" --locked python - "$TEMP_DIR/routes.json" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as source:
+    servers = json.load(source)["apps"]["http"]["servers"]
+site, = (r for s in servers.values() for r in s["routes"]
+         if r.get("match") == [{"host": ["commonthing.net"]}] and ":443" in s["listen"])
+path = "/api/.well-known/weltgewebe"
+route, = (r for r in site["handle"][0]["routes"]
+          if any(path in m.get("path", []) for m in r.get("match", [])))
+assert route["match"] == [{"path": [path], "method": ["GET", "HEAD"],
+                           "header": {"Authorization": None, "Cookie": None}}]
+response, = route["handle"]
+assert response["handler"] == "static_response" and str(response["status_code"]) == "307"
+assert response["headers"]["Location"] == ["https://api.commonthing.net/.well-known/weltgewebe"]
+PY
+  echo "PASS: anonymous discovery redirect"
+else
+  echo "SKIP: discovery redirect requires caddy"
+fi
+
 echo "PASS: security headers guard"

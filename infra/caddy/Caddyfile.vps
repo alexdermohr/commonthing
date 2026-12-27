@@ -1,6 +1,16 @@
 (app_common) {
 	encode zstd gzip
 
+	# Resolve root-relative public links on their canonical API origin.
+	# Never forward credentials, query strings or writes through this redirect.
+	@publicDescriptor {
+		method GET HEAD
+		path /api/.well-known/weltgewebe
+		header !Authorization
+		header !Cookie
+	}
+	redir @publicDescriptor https://api.commonthing.net/.well-known/weltgewebe 307
+
 	# The API exposes metrics on its internal service port 8080. Do not expose
 	# operational metrics through the public application edge.
 	handle /api/metrics {
