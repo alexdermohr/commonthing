@@ -843,11 +843,17 @@
           hidden={activeTab !== "antraege"}
         >
           {#if activeTab === "antraege"}
-            {#key nodeDetails?.id || $selection?.id || ""}
-              <NodeGovernance
-                nodeId={nodeDetails?.id || $selection?.id || ""}
-              />
-            {/key}
+            {#if nodeDetails?.search_visibility === "public" && nodeDetails.id === $selection?.id}
+              {#key nodeDetails.id}
+                <NodeGovernance nodeId={nodeDetails.id} />
+              {/key}
+            {:else if isLoadingDetails}
+              <p class="fp-note" role="status">Lade Details…</p>
+            {:else}
+              <p class="fp-note">
+                Sachanträge können sich nur auf öffentliche Einträge beziehen.
+              </p>
+            {/if}
           {/if}
         </div>
 

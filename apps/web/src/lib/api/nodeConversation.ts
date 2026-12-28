@@ -7,7 +7,7 @@ export interface TitleChange {
 type NodeAccess = "public" | "private_author" | "private_reader";
 
 export interface PublicConversation {
-  /** Live nodes only. Older servers may omit this viewer-specific hint. */
+  /** Live node access or a public map reference. Older servers may omit it. */
   node_access?: NodeAccess;
   id: string;
   conversation_type:

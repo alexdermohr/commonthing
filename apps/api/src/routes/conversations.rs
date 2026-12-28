@@ -139,6 +139,8 @@ pub(super) const CONVERSATION_COLUMNS: &str = concat!(
     ), '[]'::jsonb) AS title_changes,
     conversation.node_id,
     CASE
+        WHEN conversation.conversation_type = 'standalone'
+             AND related_node.search_visibility = 'public' THEN 'public'
         WHEN conversation.conversation_type <> 'node' OR conversation.node_id IS NULL THEN NULL
         WHEN subject_node.search_visibility = 'public' THEN 'public'
         WHEN subject_node.search_visibility IN ('private', 'hidden')
@@ -318,7 +320,7 @@ pub struct ConversationView {
     /// Renames since others contributed, oldest first, at most the newest 20.
     pub title_changes: Vec<TitleChange>,
     pub node_id: Option<String>,
-    /// Viewer-specific hint for a live node, never an authorization for a write.
+    /// Access to a live node or a public map reference, never a write authorization.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub node_access: Option<String>,
     pub node_id_snapshot: Option<String>,

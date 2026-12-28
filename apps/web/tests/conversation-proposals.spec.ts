@@ -59,6 +59,7 @@ async function open(
   page: Page,
   role: "weber" | "gast" = "weber",
   centerId: string | null = null,
+  reference?: "public" | "limited",
 ) {
   const posts: { key: string; body: Record<string, unknown> }[] = [];
   const state = {
@@ -122,7 +123,8 @@ async function open(
         title_moderated: false,
         created_by_account_id: "e2e-other",
         created_by_title: "Jonas",
-        related_node_id: null,
+        related_node_id: reference ? "werkstatt" : null,
+        node_access: reference === "public" ? "public" : undefined,
         related_node_title: null,
         lifecycle_state: "active",
         visibility: "public",
@@ -190,6 +192,26 @@ const actions = (page: Page, index: number) =>
   page
     .locator(`[id="beitrag-${idOf(index)}"]`)
     .getByRole("button", { name: /^Aktionen/ });
+
+for (const reference of ["public", "limited"] as const) {
+  test(`Öffentlicher Antrag übernimmt nur öffentliche Knotenbezüge (${reference})`, async ({
+    page,
+  }) => {
+    const state = await open(page, "weber", null, reference);
+    await actions(page, 1).click();
+    await page.getByRole("button", { name: "Als Antrag stellen" }).click();
+    const dialog = page.getByRole("dialog", { name: "Sachantrag stellen" });
+    await dialog.getByLabel("Was soll gelten?").fill("Nutzung beraten");
+    await dialog.getByRole("button", { name: "Antrag stellen" }).click();
+    await expect.poll(() => state.posts.length).toBe(1);
+    expect(state.posts[0].body.target_node_id).toBe(
+      reference === "public" ? "werkstatt" : undefined,
+    );
+    expect(state.posts[0].body.source).toMatchObject({
+      conversation_id: ROOM_ID,
+    });
+  });
+}
 
 test("Aus einem Beitrag und seinen Einwänden wird ein Antrag, und beide Seiten verweisen aufeinander", async ({
   page,

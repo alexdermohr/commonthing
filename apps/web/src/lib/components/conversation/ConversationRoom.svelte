@@ -1056,7 +1056,9 @@
       centerId={conversation?.webgemeindezentrum_id ??
         proposal?.webgemeindezentrum_id ??
         null}
-      nodeId={place?.id ?? null}
+      nodeId={conversation?.node_access === "public"
+        ? (place?.id ?? null)
+        : null}
       onclose={proposingClosed}
     />
   {/if}

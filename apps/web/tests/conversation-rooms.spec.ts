@@ -576,6 +576,9 @@ test("Der Karteneintrag zeigt sein Gespräch und verbundene eigenständige Räum
 }) => {
   await mockApiResponses(page, { auth: OWNER });
   let visibility = "private";
+  await page.route("**/api/proposals**", (route) =>
+    route.fulfill({ json: [] }),
+  );
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   await page.route("**/api/direct-conversations", (route) =>
@@ -661,6 +664,15 @@ test("Der Karteneintrag zeigt sein Gespräch und verbundene eigenständige Räum
       preview.getByRole("link", { name: "Gespräch öffnen" }),
     ).toBeVisible();
     await expect(create).toHaveCount(scope === "public" ? 1 : 0);
+    await panel.getByRole("tab", { name: "Anträge" }).click();
+    if (scope === "private")
+      await expect(
+        panel.getByText(/nur auf öffentliche Einträge/),
+      ).toBeVisible();
+    await expect(
+      panel.getByText("Sachantrag stellen", { exact: true }),
+    ).toHaveCount(scope === "public" ? 1 : 0);
+    await panel.getByRole("tab", { name: "Gespräch" }).click();
   }
   expect(errors).toEqual([]);
   await create.click();

@@ -197,8 +197,9 @@ in `aspects`. Die Oberfläche zeigt einen Bereich erst, wenn es dort etwas gibt.
 
 ## Vom Gespräch zum Antrag
 
-Wer Sachanträge stellen darf, kann aus jedem Beitrag oder aus dem ganzen
-Gespräch einen stellen. Der Dialog verlangt nur einen Titel. Er nennt den
+Wer Sachanträge stellen darf, kann aus einem öffentlichen Gespräch oder
+einem seiner Beiträge einen Antrag stellen. Einen verknüpften Knoten
+übernimmt der Dialog nur bei bestätigter öffentlicher Sichtbarkeit. Der Dialog verlangt nur einen Titel. Er nennt den
 aufgegriffenen Beitrag und schlägt die Einwände gegen ihn vor, die sich einzeln
 abwählen lassen. Danach gilt das gewöhnliche Verfahren aus
 `docs/specs/governance-antraege.md`. Der Raum zeigt „Anträge“, sobald es welche
