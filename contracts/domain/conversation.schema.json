@@ -134,6 +134,10 @@
       ],
       "minLength": 1
     },
+    "node_access": {
+      "description": "Viewer-specific access for a live node conversation. Circle grants only permit reading. The server independently checks every write.",
+      "enum": ["public", "private_author", "private_reader"]
+    },
     "node_id_snapshot": {
       "type": [
         "string",

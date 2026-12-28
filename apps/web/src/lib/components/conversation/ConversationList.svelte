@@ -70,7 +70,8 @@
     <header class="wg-page__header">
       <h1 class="wg-title">Gespräche</h1>
       <p class="wg-lede">
-        Lesen können alle, schreiben alle mit einer Garnrolle.
+        Neue Gespräche sind öffentlich. Bei privaten Einträgen gilt die Freigabe
+        des Eintrags.
       </p>
       <a
         class="wg-button wg-button--primary begin"
@@ -134,7 +135,11 @@
               {/if}
               <span class="context">
                 {#if item.conversation_type === "node"}
-                  Eintrag auf der Karte
+                  {item.node_access === "private_reader"
+                    ? "Privater Eintrag · Nur lesen"
+                    : item.node_access === "private_author"
+                      ? "Privater Eintrag"
+                      : "Eintrag"}
                 {:else if item.conversation_type === "webgemeindezentrum"}
                   Webgemeindezentrum
                 {:else if item.conversation_type === "governance_proposal"}

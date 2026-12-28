@@ -114,8 +114,18 @@
 
   let title = $derived(conversation?.title ?? "Gespräch");
   let archived = $derived(conversation?.lifecycle_state === "archived");
+  // visibility describes the conversation, not the current audience of its node.
+  let restricted = $derived(
+    conversation?.conversation_type === "node" &&
+      !archived &&
+      conversation.node_access !== "public",
+  );
+  let nodeReadOnly = $derived(
+    restricted && conversation?.node_access !== "private_author",
+  );
   let readOnly = $derived(
-    !!conversation && conversation.lifecycle_state !== "active",
+    nodeReadOnly ||
+      (!!conversation && conversation.lifecycle_state !== "active"),
   );
   let accountId = $derived(
     $authStore.authenticated ? $authStore.account_id : undefined,
@@ -139,7 +149,10 @@
     $authStore.authenticated && $authStore.role === "admin",
   );
   let mayPropose = $derived(
-    $authStore.authenticated && ($authStore.role === "weber" || isAdmin),
+    !!conversation &&
+      !restricted &&
+      $authStore.authenticated &&
+      ($authStore.role === "weber" || isAdmin),
   );
   let mayChangeRoom = $derived(
     conversation?.conversation_type === "standalone" &&
@@ -315,6 +328,14 @@
       if (reloadConversation || !conversation || contextDue) {
         const loaded = await getConversation(conversationId, signal);
         if (signal.aborted) return;
+        if (
+          loaded.conversation_type === "node" &&
+          loaded.node_access !== "public" &&
+          loaded.lifecycle_state === "active"
+        ) {
+          proposing = null;
+          if (loaded.node_access !== "private_author") removalDialog?.close();
+        }
         conversation = loaded;
         contextAskedAt = Date.now();
         void loadProposal(loaded.proposal_id);
@@ -336,7 +357,16 @@
     } catch (cause) {
       if (signal.aborted) return;
       if (cause instanceof NodeConversationApiError && cause.status === 404) {
+        beginView();
         missing = true;
+        proposing = null;
+        removalDialog?.close();
+        proposals = [];
+        proposal = null;
+        aspect = null;
+        aspects = { frage: 0, quelle: 0, einwand: 0 };
+        olderCursor = null;
+        changeCursor = "";
         conversation = null;
         messages = [];
       } else {
@@ -364,7 +394,7 @@
   async function loadProposals(request: AbortSignal) {
     try {
       const loaded = await listProposals(request, conversationId);
-      if (!request.aborted) proposals = loaded;
+      if (!request.aborted && conversation) proposals = loaded;
     } catch (cause) {
       if (!request.aborted) console.error(cause);
     }
@@ -422,7 +452,8 @@
     const closed =
       cause.code === "conversation_closed" ||
       cause.code === "conversation_archived";
-    if (closed || cause.current) await catchUp(closed);
+    if (cause.status === 404) await catchUp(true);
+    else if (closed || cause.current) await catchUp(closed);
   }
 
   /** Narrows the room to one kind of contribution, or opens it fully again. */
@@ -638,7 +669,6 @@
   }
 
   onMount(() => {
-    void authStore.checkAuth();
     document.addEventListener("visibilitychange", syncPolling);
     syncPolling();
   });
@@ -736,6 +766,13 @@
               {#if archived}
                 Dieses Gespräch ist archiviert. Du kannst es lesen, aber nicht
                 mehr darin schreiben.
+              {:else if restricted}
+                {#if conversation.node_access}
+                  Nur wer diesen privaten Eintrag sehen darf, kann hier
+                  mitlesen. Schreiben kann nur, wer ihn erstellt hat.
+                {:else}
+                  Das Schreibrecht für diesen Eintrag ist noch ungeklärt.
+                {/if}
               {:else if readOnly}
                 Über diesen Antrag ist entschieden. Das Gespräch bleibt lesbar,
                 nimmt aber keine Beiträge mehr an.
@@ -886,8 +923,8 @@
           <p class="quiet">Hier gibt es gerade nichts mehr.</p>
         {:else if messages.length === 0 && !loadError}
           <p class="quiet">
-            Hier ist noch nichts geschrieben. Ein kurzer Gedanke genügt als
-            Anfang.
+            Hier ist noch nichts geschrieben.{#if !readOnly}
+              Ein kurzer Gedanke genügt als Anfang.{/if}
           </p>
         {/if}
         {#if olderCursor}
@@ -909,14 +946,14 @@
             {#each entries as { message, day, continues, renames } (message.id)}
               {#if day}<li class="day">{day}</li>{/if}
               <li id={`beitrag-${message.id}`} tabindex="-1" class:continues>
-                {#key accountId}
+                {#key readOnly}
                   <RoomMessage
                     {message}
                     accountId={accountId ?? null}
                     {continues}
                     own={isOwn(message)}
                     mayWrite={!readOnly}
-                    mayRemove={isOwn(message) || isAdmin}
+                    mayRemove={!nodeReadOnly && (isOwn(message) || isAdmin)}
                     signedIn={$authStore.authenticated}
                     {mayPropose}
                     busy={busyId === message.id}
@@ -967,7 +1004,7 @@
     </div>
   </main>
 
-  {#if conversation && (!readOnly || unsent || mutationError)}
+  {#if conversation && (!readOnly || restricted || unsent || mutationError)}
     <footer class="composer">
       {#if unseen}
         <button
@@ -980,6 +1017,17 @@
         {#if mutationError}<p class="error" role="alert">
             {mutationError}
           </p>{/if}
+        {#if restricted}
+          <p class="join" role="status">
+            {#if conversation.node_access === "private_reader"}
+              Privater Eintrag · Du kannst hier nur mitlesen.
+            {:else if conversation.node_access === "private_author"}
+              Privater Eintrag · Nur du kannst hier schreiben.
+            {:else}
+              Schreibrecht unklar · Bitte lade das Gespräch neu.
+            {/if}
+          </p>
+        {/if}
         {#if accountId && (!readOnly || unsent)}
           {#key accountId}
             <RoomComposer
@@ -1000,7 +1048,7 @@
     </footer>
   {/if}
 
-  {#if proposing}
+  {#if proposing && mayPropose}
     <ProposeDialog
       {conversationId}
       message={proposing.message}

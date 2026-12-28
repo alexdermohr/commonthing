@@ -111,7 +111,9 @@
   {#if id}
     {@render link(
       conversationHref(id),
-      latest.length || readOnly ? "Gespräch öffnen" : "Gespräch beginnen",
+      latest.length || readOnly || (nodeId && !publicNodeTitle)
+        ? "Gespräch öffnen"
+        : "Gespräch beginnen",
       true,
     )}
   {/if}

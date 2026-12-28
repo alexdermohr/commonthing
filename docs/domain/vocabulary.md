@@ -32,8 +32,8 @@ relations:
 | Knoten | Node, `/nodes` | Fachlicher Oberbegriff für Ort, Ressource, Projekt, Ereignis, Bedarf oder Angebot | API- und Browser-Schreibpfad produktiv belegt |
 | Knotenart | `Node.kind` | Eine der sechs fachlichen Arten laut [Knotenartenvertrag](../specs/knotenarten.md), keine generische Standardart | V2 im Quellcode-Schnitt, Produktivaktivierung gesondert |
 | Faden | Edge, `/edges` | serverseitig abgeleitete Beziehung zwischen Garnrollen und/oder Knoten | öffentliche Leseprojektion; Erzeugung durch fachliche Webungsaktionen |
-| Gesprächsraum | Conversation, `/conversations` | öffentlicher Diskussionsraum; Knotengespräche können aktiv oder archiviert sein | Knotengespräch produktiv |
-| Gesprächsarchiv | Conversation mit `lifecycle_state=archived` | vom früheren Elternobjekt gelöste, stabile und öffentlich lesbare Gesprächsgeschichte | für Knotengespräche implementiert |
+| Gesprächsraum | Conversation, `/conversations` | Diskussionsraum. Aktive Knotengespräche folgen der Lesefreigabe des Eintrags | Knotengespräch produktiv |
+| Gesprächsarchiv | Conversation mit `lifecycle_state=archived` | vom früheren Eintrag gelöste Gesprächsgeschichte. Öffentlicher Zugriff nur bei nachweislich öffentlichem Ursprung | für Knotengespräche implementiert |
 | Beitrag | Message, `/conversations/{id}/messages` | Klartextbeitrag mit Autoren-Snapshot und möglichem Tombstone | Knotengespräch produktiv |
 | Berechtigungsrolle | `role` (`gast`, `weber`, `admin`) | Gast webt und spricht mit; Weber pflegt zusätzlich fremde gemeinschaftliche Inhalte und besitzt formale Veto-/Stimmrechte; Admin moderiert | implementiert |
 | Ortsweberei | `/ortswebereien` | lokale Gemeinschaft mit Mitgliedschaft, Regeln, Vorhaben und gemeinsamen Mitteln | erste Runtime-Instanz `Ortsweberei Hamm`; Governance-Schreibpfad noch offen |

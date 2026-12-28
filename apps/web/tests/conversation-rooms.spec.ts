@@ -430,6 +430,122 @@ test("Fremde sehen keine Verwaltung, unbekannte Räume enden freundlich", async 
   await expect(page.getByTestId("conversations-page")).toBeVisible();
 });
 
+test("Ein offener Editor schließt, wenn der Eintrag nur noch zum Lesen freigegeben ist", async ({
+  page,
+}) => {
+  await mockApiResponses(page, { auth: OWNER });
+  const node = { conversation_type: "node", node_id: "n1" };
+  const state = {
+    conversation: room({ ...node, node_access: "public" }),
+    messages: [contribution(2)],
+  };
+  await serveRoom(page, state);
+  await page.goto(`/gespraeche?id=${ROOM_ID}`);
+  await page.getByRole("button", { name: /^Aktionen/ }).click();
+  await page.getByRole("button", { name: "Bearbeiten" }).click();
+  await expect(page.getByLabel("Beitrag bearbeiten")).toBeVisible();
+  state.conversation = room({ ...node, node_access: "private_reader" });
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event("visibilitychange")),
+  );
+  await expect(page.getByText(/Du kannst hier nur mitlesen/)).toBeVisible();
+  await expect(page.getByLabel("Beitrag bearbeiten")).toHaveCount(0);
+  await expect(page.getByLabel("Neuer Beitrag")).toHaveCount(0);
+  await expect(page.getByText("Beitrag 2 mit")).toBeVisible();
+});
+
+test("Kreisfreigabe erlaubt Lesen ohne Antwort oder öffentlichen Antrag", async ({
+  page,
+}) => {
+  await mockApiResponses(page, { auth: OWNER });
+  const state = {
+    conversation: room({
+      conversation_type: "node",
+      node_id: "n1",
+      node_access: "private_reader",
+    }),
+    messages: [contribution(2)],
+  };
+  await serveRoom(page, state);
+  await page.goto("/gespraeche");
+  const link = page.getByRole("link", { name: /Privater Eintrag · Nur lesen/ });
+  await link.click();
+  await expect(page.getByText("Beitrag 2 mit")).toBeVisible();
+  await expect(page.getByText(/Du kannst hier nur mitlesen/)).toBeVisible();
+  await expect(page.getByLabel("Neuer Beitrag")).toHaveCount(0);
+  await page.getByRole("button", { name: TITLE }).click();
+  await expect(page.getByText(/Nur wer diesen privaten Eintrag/)).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Sachantrag stellen" }),
+  ).toHaveCount(0);
+  await page.getByRole("button", { name: /^Aktionen/ }).click();
+  await expect(
+    page.getByRole("button", {
+      name: /Antworten|Einwand erheben|Bearbeiten|Entfernen|Als Antrag stellen/,
+    }),
+  ).toHaveCount(0);
+
+  await page.route("**/api/conversations/" + ROOM_ID + "/changes**", (route) =>
+    route.fulfill({ status: 404, json: { code: "conversation_not_found" } }),
+  );
+  await expect(page.getByText(/Dieses Gespräch gibt es nicht/)).toBeVisible({
+    timeout: 12000,
+  });
+  await expect(page.getByText("Beitrag 2 mit")).toHaveCount(0);
+  await expect(page.getByText(TITLE)).toHaveCount(0);
+});
+
+test("Privater Urheber kann schreiben, nach Kontowechsel bleibt kein alter Raum", async ({
+  page,
+}) => {
+  await mockApiResponses(page, { auth: OWNER });
+  await serveRoom(page, {
+    conversation: room({
+      conversation_type: "node",
+      node_id: "n1",
+      node_access: "private_author",
+    }),
+    messages: [contribution(1)],
+  });
+  await page.goto(`/gespraeche?id=${ROOM_ID}`);
+  await expect(page.getByText(/Nur du kannst hier schreiben/)).toBeVisible();
+  await page.getByLabel("Neuer Beitrag").fill("Mein eigener Entwurf");
+  await page.getByRole("button", { name: TITLE }).click();
+  await expect(
+    page.getByRole("button", { name: "Sachantrag stellen" }),
+  ).toHaveCount(0);
+  await page.route("**/api/conversations/" + ROOM_ID, (route) =>
+    route.fulfill({ status: 404, json: { code: "conversation_not_found" } }),
+  );
+  await page.route("**/api/auth/me", (route) =>
+    route.fulfill({ json: { ...OWNER, account_id: "e2e-other" } }),
+  );
+  await page.evaluate(() =>
+    (
+      window as unknown as {
+        __commonthingE2ERecheckAuth: () => Promise<unknown>;
+      }
+    ).__commonthingE2ERecheckAuth(),
+  );
+  await expect(page.getByText(/Dieses Gespräch gibt es nicht/)).toBeVisible();
+  await expect(page.getByText("Beitrag 1 mit")).toHaveCount(0);
+  await expect(page.getByLabel("Neuer Beitrag")).toHaveCount(0);
+});
+
+test("Fehlende Auskunft am aktiven Knoten verspricht kein Schreibrecht", async ({
+  page,
+}) => {
+  await mockApiResponses(page, { auth: OWNER });
+  await serveRoom(page, {
+    conversation: room({ conversation_type: "node", node_id: "n1" }),
+    messages: [],
+  });
+  await page.goto(`/gespraeche?id=${ROOM_ID}`);
+  await expect(page.getByText(/Schreibrecht unklar/)).toBeVisible();
+  await expect(page.getByLabel("Neuer Beitrag")).toHaveCount(0);
+  await expect(page.getByText(/Ein kurzer Gedanke/)).toHaveCount(0);
+});
+
 test("Ein archiviertes Gespräch bleibt lesbar, nimmt aber nichts mehr an", async ({
   page,
 }) => {
