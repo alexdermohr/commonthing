@@ -120,7 +120,13 @@ async function routePublicEvents(page: Page) {
               end: "2027-03-12T18:00:00Z",
             },
           },
-          { ...base, id: "no-time", title: "Ohne Termin" },
+          {
+            ...base,
+            id: "no-time",
+            title: "Ohne Termin",
+            summary: "Heute geht’s los.",
+          },
+          { ...base, id: "tool", kind: "resource", title: "Werkzeug" },
         ],
         page: { next_cursor: null },
       },
@@ -141,7 +147,14 @@ test("the public list names past and upcoming event times", async ({
   await expect(past).toHaveAccessibleDescription(/^Vorbei · /);
   await expect(next).toContainText("12. März 2027");
   await expect(next).not.toContainText(/Vorbei|Heute|Läuft/);
-  await expect(page.locator("#commons-node-no-time .when")).toHaveCount(0);
+  const undated = page.locator("#commons-node-no-time");
+  await expect(undated.locator(".when")).toHaveText(
+    "Termin nicht separat angegeben",
+  );
+  await expect(undated).toHaveAccessibleDescription(
+    /^Termin nicht separat angegeben Heute geht’s los\./,
+  );
+  await expect(page.locator("#commons-node-tool .when")).toHaveCount(0);
 });
 
 test("event labels follow the clock while the list stays open", async ({

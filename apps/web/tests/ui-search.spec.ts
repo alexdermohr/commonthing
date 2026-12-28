@@ -295,6 +295,58 @@ test.describe("Search mode", () => {
     await expect(page.getByTestId("context-panel")).toBeVisible();
   });
 
+  test("both list search stages keep the map filter until explicitly cleared", async ({
+    page,
+  }) => {
+    const kinds: (string | null)[] = [];
+    await page.route("**/api/search**", (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      const kind = params.get("kinds");
+      if (new URL(page.url()).pathname === "/commons") kinds.push(kind);
+      return route.fulfill({
+        json: {
+          items: kind
+            ? []
+            : [
+                {
+                  id: "event-1",
+                  kind: "event",
+                  title: "Ostsee",
+                  location: null,
+                },
+              ],
+          mode: params.get("stage") === "lexical" ? "lexical" : "hybrid",
+          generation_id: "test",
+          offset: 0,
+        },
+      });
+    });
+    await page.goto("/map?lens=search");
+    await page.waitForSelector(".map-marker");
+    await page.evaluate(() =>
+      (window as any).__TEST_SET_ACTIVE_FILTERS__(["resource"]),
+    );
+    await page.getByLabel("Suchbegriff").fill("Ostsee");
+    await expect(page.getByText("Keine Treffer für „Ostsee“")).toBeVisible();
+    await page.getByRole("link", { name: /Einträge als Liste/ }).click();
+    await expect(page.getByText("Ressource", { exact: true })).toBeVisible();
+    await expect(page.getByText(/Keine Knoten gefunden/)).toBeVisible();
+    expect(kinds).toEqual(["resource", "resource"]);
+    await page.getByRole("button", { name: "Ohne Filter suchen" }).click();
+    await expect(
+      page.getByRole("link", { name: "Ostsee", exact: true }),
+    ).toBeVisible();
+    await expect
+      .poll(() => kinds)
+      .toEqual(["resource", "resource", null, null]);
+    await page.getByRole("link", { name: "Auf Karte weitersuchen" }).click();
+    await expect(page.getByLabel("Suchbegriff")).toHaveValue("Ostsee");
+    await page.goBack();
+    await expect(
+      page.getByRole("link", { name: "Ostsee", exact: true }),
+    ).toBeVisible();
+  });
+
   test("zero results show one unambiguous status message", async ({ page }) => {
     await page.goto("/map");
     await page.waitForSelector(".map-marker");

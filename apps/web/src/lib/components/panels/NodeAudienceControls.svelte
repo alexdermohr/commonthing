@@ -10,7 +10,7 @@
 
   interface Props {
     nodeId: string;
-    onChanged: () => void;
+    onChanged: (id: string, isPublic: boolean) => void;
   }
   let { nodeId, onChanged }: Props = $props();
   let scope: NodeAudienceScope | "unavailable" = $state("private");
@@ -52,9 +52,14 @@
 
   // A change of authentication identity or selected node must discard private
   // membership data and abort the preceding actor's pending requests.
+  // A fresh details object for the same node after saving is not a switch.
+  const activeId = $derived(nodeId);
+  const activeActor = $derived(
+    $authStore.authenticated ? $authStore.account_id : null,
+  );
   $effect(() => {
-    const actor = $authStore.authenticated ? $authStore.account_id : null;
-    const id = nodeId;
+    const actor = activeActor;
+    const id = activeId;
     scope = "private";
     circleIds = [];
     originalScope = "unavailable";
@@ -123,7 +128,7 @@
       originalScope = audience.scope;
       originalCircleIds = audience.circle_ids;
       notice = "Sichtbarkeit gespeichert.";
-      onChanged();
+      onChanged(id, audience.scope === "public");
     } catch (cause: unknown) {
       if ($authStore.account_id !== actor || nodeId !== id) return;
       error =

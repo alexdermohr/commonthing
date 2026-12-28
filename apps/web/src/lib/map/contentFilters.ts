@@ -1,10 +1,11 @@
 import {
   KNOTTING_TOPICS,
+  knottingTopicTag,
   splitKnottingTags,
   type KnottingTopic,
 } from "$lib/knottingTopics";
 import type { MapEntityViewModel } from "$lib/map/types";
-import { nodeKindLabel } from "$lib/ui/productLanguage";
+import { isNodeKind, nodeKindLabel } from "$lib/ui/productLanguage";
 
 /**
  * Explicit filter axes for the loaded map projection. Empty sets mean "all"
@@ -45,6 +46,17 @@ export function hasActiveMapContentFilters(
   filters: MapContentFilters,
 ): boolean {
   return countActiveMapContentFilters(filters) > 0;
+}
+
+// An empty kinds array means "all" to the API. A map-only selection
+// (people or centers) must instead skip the node search entirely.
+export function nodeSearchFilters(filters: MapContentFilters) {
+  const kinds = Array.from(filters.contentTypes).filter(isNodeKind);
+  return {
+    kinds,
+    tags: Array.from(filters.topics).map(knottingTopicTag),
+    enabled: filters.contentTypes.size === 0 || kinds.length > 0,
+  };
 }
 
 /** The existing content-type bucket: node kind, Garnrolle or center. */

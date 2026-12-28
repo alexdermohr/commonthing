@@ -5,6 +5,11 @@
   import { nodeKindLabel } from "$lib/ui/productLanguage";
   import { eventLabel, eventPhase } from "$lib/ui/eventTime";
   import { minuteClock } from "$lib/stores/minuteClock";
+  import {
+    createEmptyMapContentFilters,
+    hasActiveMapContentFilters,
+    nodeSearchFilters,
+  } from "$lib/map/contentFilters";
   import { parseMapUrlState } from "$lib/map/urlState";
   import { searchNodesStaged } from "$lib/api/search";
   import {
@@ -16,6 +21,8 @@
   import type { Node } from "$lib/map/types";
 
   let query = $state("");
+  let filters = $state.raw(createEmptyMapContentFilters());
+  let scope = $derived(nodeSearchFilters(filters));
   let nodes: Node[] = $state([]);
   let cursor: string | null = $state(null);
   let loading = $state(true);
@@ -43,16 +50,18 @@
     try {
       let items: Node[];
       let nextCursor: string | null = null;
+      if (term && !scope.enabled) return;
       if (term) {
         const result = await searchNodesStaged(
           term,
-          { signal: request.signal },
+          { kinds: scope.kinds, tags: scope.tags, signal: request.signal },
           (lexical) => {
             if (!request.signal.aborted) nodes = lexical.items;
           },
         );
         items = result.items;
       } else {
+        filters = createEmptyMapContentFilters();
         const params = new URLSearchParams({
           pagination: "cursor",
           limit: "50",
@@ -132,6 +141,8 @@
       "commons",
       continueSearch ? query.trim() : activeQuery,
       focus?.type === "node" ? focus.id : undefined,
+      undefined,
+      filters,
     );
   });
   afterNavigate(({ type, from }) => {
@@ -142,6 +153,7 @@
       replaceState("", { ...$page.state, discoveryHistoryId: entry.id });
     }
     query = entry.query ?? "";
+    filters = entry.filters ?? createEmptyMapContentFilters();
     // Only the original in-memory entry can restore focus after browser Back.
     const returnNode =
       type === "popstate" &&
@@ -156,6 +168,7 @@
       // The old entry was invalidated. Reset the visible search and renew only
       // the current entry, never a historical entry from the previous account.
       query = "";
+      filters = createEmptyMapContentFilters();
       if ($page.route.id !== "/commons") return;
       if (
         discoveryHistoryId &&
@@ -179,7 +192,7 @@
     {#if query.trim()}
       <a
         href="/map?lens=search"
-        onclick={(event) => stageDiscoverySearch(event, "map", query)}
+        onclick={(event) => stageDiscoverySearch(event, "map", query, filters)}
         >Auf Karte weitersuchen</a
       >{/if}
     <a href="/map?compose=node">Beitragen</a>
@@ -203,6 +216,21 @@
         >Alle öffentlichen Einträge</button
       >
     {/if}
+    {#if hasActiveMapContentFilters(filters)}
+      <span
+        >{[...scope.kinds.map(nodeKindLabel), ...filters.topics].join(" · ")}
+        {#if filters.contentTypes.size > scope.kinds.length}
+          Garnrollen und Zentren sind nur auf der Karte sichtbar.
+        {/if}</span
+      >
+      <button
+        type="button"
+        onclick={() => {
+          filters = createEmptyMapContentFilters();
+          void load();
+        }}>Ohne Filter suchen</button
+      >
+    {/if}
   </form>
   <h2 tabindex="-1" bind:this={resultHeading}>
     {searching ? `Suchergebnisse für „${activeQuery}“` : "Öffentliche Einträge"}
@@ -222,14 +250,15 @@
           <a
             id={`commons-node-${node.id}`}
             href={`/map?focus=node:${encodeURIComponent(node.id)}`}
-            onclick={(event) => stageDiscoverySearch(event, "map", activeQuery)}
+            onclick={(event) =>
+              stageDiscoverySearch(event, "map", activeQuery, filters)}
             aria-labelledby={`node-title-${node.id}`}
-            aria-describedby={node.kind === "event" && node.event_time
+            aria-describedby={node.kind === "event"
               ? `node-when-${node.id} node-description-${node.id}`
               : `node-description-${node.id}`}
           >
             <strong id={`node-title-${node.id}`}>{node.title}</strong>
-            {#if node.kind === "event" && node.event_time}<span
+            {#if node.kind === "event"}<span
                 id={`node-when-${node.id}`}
                 class="when"
                 class:past={eventPhase(node.event_time, $minuteClock) ===

@@ -4,10 +4,30 @@ import {
   createEmptyMapContentFilters,
   evaluateMapContentFilters,
   getMapContentTopics,
+  nodeSearchFilters,
   type MapContentFilters,
 } from "./contentFilters";
 import { deriveLineEdges, deriveWeaveEdges } from "$lib/stores/mapView";
 import type { KnottingTopic } from "$lib/knottingTopics";
+
+it("shares node kinds and topic tags without widening a map-only selection", () => {
+  const topics = new Set<KnottingTopic>(["Ernährung"]);
+  expect(
+    nodeSearchFilters({
+      contentTypes: new Set(["Garnrolle", "resource"]),
+      topics,
+    }),
+  ).toEqual({
+    enabled: true,
+    kinds: ["resource"],
+    tags: ["thema:ernährung"],
+  });
+  expect(
+    nodeSearchFilters({ contentTypes: new Set(["Webgemeindezentrum"]), topics })
+      .enabled,
+  ).toBe(false);
+  expect(nodeSearchFilters(createEmptyMapContentFilters()).enabled).toBe(true);
+});
 
 function node(
   id: string,

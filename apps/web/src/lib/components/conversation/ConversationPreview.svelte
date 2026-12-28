@@ -17,7 +17,8 @@
   interface Props {
     /** The node whose own and connected conversations are shown. */
     nodeId?: string;
-    nodeTitle?: string;
+    /** Only explicitly public nodes can be referenced by a new public room. */
+    publicNodeTitle?: string;
     conversationId?: string | null;
     /** A closed conversation is read, not begun. */
     readOnly?: boolean;
@@ -30,7 +31,7 @@
 
   let {
     nodeId = "",
-    nodeTitle = "",
+    publicNodeTitle,
     conversationId = null,
     readOnly = false,
     heading = "Gespräch",
@@ -126,10 +127,12 @@
         {/each}
       </ul>
     {/if}
-    {@render link(
-      newConversationHref({ id: nodeId, title: nodeTitle || "Eintrag" }),
-      "Weiteres Gespräch beginnen",
-    )}
+    {#if publicNodeTitle}
+      {@render link(
+        newConversationHref({ id: nodeId, title: publicNodeTitle }),
+        "Weiteres Gespräch beginnen",
+      )}
+    {/if}
   {/if}
 </section>
 

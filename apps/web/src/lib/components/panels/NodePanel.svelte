@@ -16,7 +16,7 @@
     NODE_KIND_OPTIONS,
     isNodeKind,
   } from "$lib/ui/productLanguage";
-  import type { MapEntityViewModel } from "$lib/map/types";
+  import type { MapEntityViewModel, Node as MapNode } from "$lib/map/types";
   import {
     combineKnottingTags,
     knottingTopicTag,
@@ -98,6 +98,7 @@
   };
 
   interface NodeDetails {
+    search_visibility?: MapNode["search_visibility"];
     event_time?: EventTime;
     id: string;
     title: string;
@@ -788,7 +789,9 @@
             {#key nodeDetails?.id || $selection?.id || ""}
               <ConversationPreview
                 nodeId={nodeDetails?.id || $selection?.id || ""}
-                nodeTitle={nodeDetails?.title || $selection?.data?.title || ""}
+                publicNodeTitle={nodeDetails?.search_visibility === "public"
+                  ? nodeDetails.title
+                  : undefined}
                 heading="Gespräch zu diesem Eintrag"
                 headingHidden
               />
@@ -870,12 +873,18 @@
                 {#key nodeDetails.id}
                   <NodeAudienceControls
                     nodeId={nodeDetails.id}
-                    onChanged={() =>
+                    onChanged={(id, isPublic) => {
+                      if (nodeDetails?.id !== id) return;
+                      detailsLoader.setDetails({
+                        ...nodeDetails,
+                        search_visibility: isPublic ? "public" : "private",
+                      });
                       dispatch("domainChanged", {
                         kind: "node",
-                        id: nodeDetails.id,
+                        id,
                         action: "visibility_changed",
-                      })}
+                      });
+                    }}
                   />
                 {/key}
               {/if}

@@ -1,6 +1,7 @@
-import { writable } from "svelte/store";
+import { get, writable } from "svelte/store";
 import { browser } from "$app/environment";
 import type { NavigationType } from "@sveltejs/kit";
+import { mapContentFilters } from "./filterStore";
 import type { MapContentFilters } from "$lib/map/contentFilters";
 import type { MapEntityViewModel } from "$lib/map/types";
 import { authStore } from "$lib/auth/store";
@@ -11,7 +12,7 @@ export const searchQuery = writable<string>("");
 // Explicit cross-view handoff and bounded per-entry history, in memory only.
 // History state may carry an opaque ID, never a query or owner-only results.
 type DiscoveryView = "commons" | "map";
-let discoveryTransfer: [DiscoveryView, string] | undefined;
+let discoveryTransfer: [DiscoveryView, string, MapContentFilters?] | undefined;
 export type MapReturnContext = {
   camera: {
     center: [number, number];
@@ -45,6 +46,7 @@ export function stageDiscoverySearch(
   >,
   target: DiscoveryView,
   query: string,
+  filters?: MapContentFilters,
 ) {
   // Native new-tab/window and cancelled activations must not alter this tab.
   if (
@@ -58,7 +60,12 @@ export function stageDiscoverySearch(
     return;
 
   mapReturnTransfer = undefined;
-  discoveryTransfer = [target, query.trim()];
+  // Filter actions replace their sets, so the snapshot stays with this entry.
+  discoveryTransfer = [
+    target,
+    query.trim(),
+    target === "commons" ? get(mapContentFilters) : filters,
+  ];
 }
 
 export function takeDiscoverySearch(target: DiscoveryView): string | null {
@@ -71,6 +78,7 @@ export function takeDiscoverySearch(target: DiscoveryView): string | null {
 const MAX_DISCOVERY_HISTORY = 64;
 type DiscoveryEntry = {
   view: DiscoveryView;
+  filters?: MapContentFilters;
   query: string | null;
   returnNode?: string;
   mapContext?: MapReturnContext;
@@ -117,6 +125,7 @@ export function enterDiscoveryHistory(
   navigationType: NavigationType,
 ): {
   id: string;
+  filters?: MapContentFilters;
   query: string | null;
   returnNode?: string;
   mapContext?: MapReturnContext;
@@ -125,6 +134,7 @@ export function enterDiscoveryHistory(
     navigationType === "popstate" && historyId
       ? discoveryHistory.get(historyId)
       : undefined;
+  const stagedFilters = discoveryTransfer?.[2];
   const transfer = takeDiscoverySearch(view);
   const mapTransfer =
     view === "map" &&
@@ -139,6 +149,7 @@ export function enterDiscoveryHistory(
     return {
       id: historyId,
       query: remembered.query,
+      ...(remembered.filters ? { filters: remembered.filters } : {}),
       ...(remembered.mapContext ? { mapContext: remembered.mapContext } : {}),
       ...(remembered.returnNode ? { returnNode: remembered.returnNode } : {}),
     };
@@ -150,16 +161,18 @@ export function enterDiscoveryHistory(
         ? mapTransfer.query
         : transfer;
   const id = crypto.randomUUID();
+  const filters = query && transfer && !mapTransfer ? stagedFilters : undefined;
   discoveryHistory.set(id, {
     view,
     query,
+    filters,
     ...(mapTransfer?.mapContext ? { mapContext: mapTransfer.mapContext } : {}),
   });
   if (discoveryHistory.size > MAX_DISCOVERY_HISTORY) {
     const oldest = discoveryHistory.keys().next().value;
     if (oldest !== undefined) discoveryHistory.delete(oldest);
   }
-  return { id, query, mapContext: mapTransfer?.mapContext };
+  return { id, query, filters, mapContext: mapTransfer?.mapContext };
 }
 
 export function rememberDiscoveryHistory(
@@ -168,6 +181,7 @@ export function rememberDiscoveryHistory(
   query: string | null,
   returnNode?: string,
   mapContext?: MapReturnContext,
+  filters?: MapContentFilters,
 ) {
   if (!id || discoveryHistory.get(id)?.view !== view) return;
   // Updating only existing entries prevents an old page from repopulating
@@ -178,6 +192,7 @@ export function rememberDiscoveryHistory(
     view,
     query,
     ...(view === "map" && mapContext ? { mapContext } : {}),
+    ...(view === "commons" && query && filters ? { filters } : {}),
     ...(view === "commons" && returnNode ? { returnNode } : {}),
   });
 }
