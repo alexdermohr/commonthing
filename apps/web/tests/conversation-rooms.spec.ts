@@ -459,6 +459,39 @@ test("Der Karteneintrag zeigt sein Gespräch und verbundene eigenständige Räum
   page,
 }) => {
   await mockApiResponses(page, { auth: OWNER });
+  let visibility = "private";
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.route("**/api/direct-conversations", (route) =>
+    route.fulfill({ json: { items: [] } }),
+  );
+  await page.route("**/api/personal-events", (route) =>
+    route.fulfill({ json: { items: [], unread_count: 0 } }),
+  );
+  await page.route(/\/api\/nodes\/[^/?]+$/, (route) => {
+    const id = new URL(route.request().url()).pathname.split("/").pop();
+    return route.fulfill({
+      json: {
+        id,
+        title: "Werkstatt",
+        kind: "resource",
+        created_by_account_id: OWNER.account_id,
+        search_visibility: visibility,
+      },
+    });
+  });
+  await page.route("**/api/circles/me", (route) => route.fulfill({ json: [] }));
+  await page.route("**/api/nodes/*/audience", (route) => {
+    const request = route.request();
+    if (request.method() === "PUT") visibility = request.postDataJSON().scope;
+    return route.fulfill({
+      json: {
+        node_id: new URL(request.url()).pathname.split("/").at(-2),
+        scope: visibility,
+        circle_ids: [],
+      },
+    });
+  });
   await serveRoom(page, {
     conversation: room(),
     messages: [1, 2, 3, 4].map(contribution),
@@ -499,7 +532,22 @@ test("Der Karteneintrag zeigt sein Gespräch und verbundene eigenständige Räum
     .boundingBox())!;
   expect(open.x + open.width).toBeLessThanOrEqual(outer.x + outer.width);
 
-  await preview.getByRole("link", { name: /Weiteres Gespräch/ }).click();
+  const create = preview.getByRole("link", { name: /Weiteres Gespräch/ });
+  await expect(create).toHaveCount(0);
+  await expect(preview.locator('a[href*="knoten="]')).toHaveCount(0);
+  for (const scope of ["public", "private", "public"]) {
+    await panel.getByRole("tab", { name: "Bearbeiten" }).click();
+    await panel.getByLabel("Wer darf diesen Knoten lesen?").selectOption(scope);
+    await panel.getByRole("button", { name: "Sichtbarkeit speichern" }).click();
+    await expect(panel.getByText("Sichtbarkeit gespeichert.")).toBeVisible();
+    await panel.getByRole("tab", { name: "Gespräch" }).click();
+    await expect(
+      preview.getByRole("link", { name: "Gespräch öffnen" }),
+    ).toBeVisible();
+    await expect(create).toHaveCount(scope === "public" ? 1 : 0);
+  }
+  expect(errors).toEqual([]);
+  await create.click();
   await expect(page.getByTestId("new-conversation-page")).toBeVisible();
   await expect(page).toHaveURL(/neu=1&knoten=/);
 });

@@ -84,10 +84,11 @@
     deriveLineEdges,
     selectMapEntity,
   } from "$lib/stores/mapView";
-  import { evaluateMapContentFilters } from "$lib/map/contentFilters";
-  import { isNodeKind } from "$lib/ui/productLanguage";
+  import {
+    evaluateMapContentFilters,
+    nodeSearchFilters,
+  } from "$lib/map/contentFilters";
   import { get } from "svelte/store";
-  import { knottingTopicTag } from "$lib/knottingTopics";
   import {
     nodeViewportContains,
     type NodeViewportBounds,
@@ -759,6 +760,8 @@
     pendingMapReturn = entry.mapContext;
     if (pendingMapReturn) {
       mapContentFilters.set(pendingMapReturn.filters);
+    } else if (entry.filters) {
+      mapContentFilters.set(entry.filters);
     }
     focusedListQuery = parsed.focus && !parsed.compose ? entry.query : null;
     if (parsed.compose || parsed.focus || parsed.lens === "filter") return;
@@ -1529,23 +1532,13 @@
   let showNodes = $derived.by(() => $view.showNodes);
   // Search is server-authoritative; a selected node kind remains valid
   // even when the current viewport has zero loaded nodes of that kind.
-  let activeSearchKinds = $derived.by(() =>
-    Array.from($mapContentFilters.contentTypes).filter(isNodeKind),
-  );
-  let activeSearchTags = $derived.by(() =>
-    Array.from($mapContentFilters.topics).map(knottingTopicTag),
-  );
-  let nodeSearchEnabled = $derived.by(
-    () =>
-      $mapContentFilters.contentTypes.size === 0 ||
-      activeSearchKinds.length > 0,
-  );
+  let searchFilters = $derived(nodeSearchFilters($mapContentFilters));
   $effect.pre(() => {
     scheduleNodeSearch(
       $searchQuery,
-      activeSearchKinds,
-      activeSearchTags,
-      nodeSearchEnabled,
+      searchFilters.kinds,
+      searchFilters.tags,
+      searchFilters.enabled,
       $isSearchOpen,
     );
   });
