@@ -53,6 +53,19 @@ dieselben Schreibregeln. Es gibt keine zweite Gesprächs- oder Raumlogik.
 Am Anfang steht der freie Beitrag. Ein Gespräch braucht nur einen Titel. Es hat
 keinen Raumtyp und verlangt keine Einordnung.
 
+## Gespräch eines aktiven Knotens
+
+Das Leserecht folgt dem Knoten. Die bisherige Angabe `visibility` am Gespräch
+allein sagt nichts über die aktuelle Öffentlichkeit des Knotens aus. Liste und
+Detail liefern je nach lesendem Konto `node_access`. Bei `public` können
+angemeldete Garnrollen schreiben. Bei `private_author` kann der Urheber des
+Eintrags schreiben. Bei `private_reader` erlaubt die Kreisfreigabe nur das
+Lesen. Auch der Urheber kann ein privates Gespräch nicht als öffentliche
+Antragsquelle verwenden. Fehlt die Angabe bei einem aktiven Knotengespräch,
+bietet die Oberfläche vorsorglich nur Lesen an. Die API prüft jeden Schreibzugriff
+erneut. Bei verlorenem Lesezugriff entfernt der Raum nach der nächsten
+abgelehnten Leseanfrage die Beiträge und schließt offene Aktionen.
+
 ## Gespräch ohne Knoten
 
 Ein eigenständiges Gespräch trägt den Typ `standalone`.
@@ -184,8 +197,9 @@ in `aspects`. Die Oberfläche zeigt einen Bereich erst, wenn es dort etwas gibt.
 
 ## Vom Gespräch zum Antrag
 
-Wer Sachanträge stellen darf, kann aus jedem Beitrag oder aus dem ganzen
-Gespräch einen stellen. Der Dialog verlangt nur einen Titel. Er nennt den
+Wer Sachanträge stellen darf, kann aus einem öffentlichen Gespräch oder
+einem seiner Beiträge einen Antrag stellen. Einen verknüpften Knoten
+übernimmt der Dialog nur bei bestätigter öffentlicher Sichtbarkeit. Der Dialog verlangt nur einen Titel. Er nennt den
 aufgegriffenen Beitrag und schlägt die Einwände gegen ihn vor, die sich einzeln
 abwählen lassen. Danach gilt das gewöhnliche Verfahren aus
 `docs/specs/governance-antraege.md`. Der Raum zeigt „Anträge“, sobald es welche

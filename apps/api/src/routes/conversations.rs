@@ -67,6 +67,7 @@ pub(super) struct ConversationRow {
     title_moderated: bool,
     title_changes: sqlx::types::Json<Vec<TitleChange>>,
     node_id: Option<String>,
+    node_access: Option<String>,
     node_id_snapshot: Option<String>,
     node_title_snapshot: Option<String>,
     webgemeindezentrum_id: Option<String>,
@@ -137,6 +138,16 @@ pub(super) const CONVERSATION_COLUMNS: &str = concat!(
         ) AS renamed
     ), '[]'::jsonb) AS title_changes,
     conversation.node_id,
+    CASE
+        WHEN conversation.conversation_type = 'standalone'
+             AND related_node.search_visibility = 'public' THEN 'public'
+        WHEN conversation.conversation_type <> 'node' OR conversation.node_id IS NULL THEN NULL
+        WHEN subject_node.search_visibility = 'public' THEN 'public'
+        WHEN subject_node.search_visibility IN ('private', 'hidden')
+             AND weltgewebe_search_node_owner_account_id(subject_node.payload) = $1::text
+             THEN 'private_author'
+        ELSE 'private_reader'
+    END AS node_access,
     conversation.node_id_snapshot,
     conversation.node_title_snapshot,
     conversation.webgemeindezentrum_id,
@@ -309,6 +320,9 @@ pub struct ConversationView {
     /// Renames since others contributed, oldest first, at most the newest 20.
     pub title_changes: Vec<TitleChange>,
     pub node_id: Option<String>,
+    /// Access to a live node or a public map reference, never a write authorization.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub node_access: Option<String>,
     pub node_id_snapshot: Option<String>,
     pub node_title_snapshot: Option<String>,
     pub webgemeindezentrum_id: Option<String>,
@@ -482,6 +496,7 @@ pub(super) fn conversation_from_row(row: ConversationRow) -> ConversationView {
         title_moderated: row.title_moderated,
         title_changes: row.title_changes.0,
         node_id: row.node_id,
+        node_access: row.node_access,
         node_id_snapshot: row.node_id_snapshot,
         node_title_snapshot: row.node_title_snapshot,
         webgemeindezentrum_id: row.webgemeindezentrum_id,
@@ -2721,6 +2736,7 @@ mod tests {
         ConversationRow {
             id: String::new(),
             node_id: None,
+            node_access: None,
             node_id_snapshot: None,
             node_title_snapshot: None,
             conversation_type: String::new(),

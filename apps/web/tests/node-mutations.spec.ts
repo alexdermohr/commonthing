@@ -408,6 +408,15 @@ test.describe("Knoten bearbeiten und löschen", () => {
     await mockApiResponses(page, {
       auth: { authenticated: true, account_id: "e2e-weber", role: "weber" },
     });
+    await page.route(/\/api\/nodes\/[^/?]+$/, (route) =>
+      route.fulfill({
+        json: {
+          ...demoNodes[0],
+          id: new URL(route.request().url()).pathname.split("/").at(-1),
+          search_visibility: "public",
+        },
+      }),
+    );
     const proposalRequests: Record<string, unknown>[] = [];
     await page.route("**/api/proposals", async (route) => {
       if (route.request().method() === "POST") {

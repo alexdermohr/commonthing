@@ -3,7 +3,7 @@ mod support;
 
 use axum::{
     extract::{Path, State},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     Extension, Json,
 };
 use sha2::Digest;
@@ -21,6 +21,7 @@ use weltgewebe_api::{
         DomainReadSource, PasskeyCredentialSource,
     },
     middleware::auth::AuthContext,
+    routes::conversations::{create_message, get_conversation, get_node_conversation},
     routes::node_audience::{get_node_audience, set_node_audience, SetNodeAudience},
     state::{ApiState, OrderedCache},
     telemetry::{BuildInfo, Metrics},
@@ -315,6 +316,47 @@ async fn explicit_node_grants_require_live_consent_and_revoke_all_read_paths() {
         "anonymous BBOX hides node"
     );
 
+    // The conversation is active for both readers. Only its node author may post.
+    let Json(owner_room) = get_node_conversation(
+        State(state.clone()),
+        Path(node.clone()),
+        Extension(actor(&a)),
+    )
+    .await
+    .expect("author room");
+    assert_eq!(owner_room.node_access.as_deref(), Some("private_author"));
+    let room_for = |id: &str| {
+        get_conversation(
+            State(state.clone()),
+            Path(owner_room.id.clone()),
+            Extension(actor(id)),
+        )
+    };
+    let Json(member_room) = room_for(&b).await.expect("member reads");
+    assert_eq!(member_room.lifecycle_state, "active");
+    assert_eq!(member_room.node_access.as_deref(), Some("private_reader"));
+    assert_eq!(
+        room_for(&outsider).await.unwrap_err().status(),
+        StatusCode::NOT_FOUND
+    );
+    let mut headers = HeaderMap::new();
+    headers.insert(
+        "Idempotency-Key",
+        Uuid::new_v4().to_string().parse().unwrap(),
+    );
+    let refused = create_message(
+        State(state.clone()),
+        Path(member_room.id),
+        Extension(actor(&b)),
+        headers,
+        Ok(Json(
+            serde_json::from_value(serde_json::json!({"content": "Frage"})).unwrap(),
+        )),
+    )
+    .await
+    .expect_err("circle read access cannot create a contribution");
+    assert_eq!(refused.status(), StatusCode::NOT_FOUND);
+
     let before_exit: i64 =
         sqlx::query_scalar("SELECT version FROM domain_projection_state WHERE singleton=TRUE")
             .fetch_one(&pool)
@@ -338,6 +380,11 @@ async fn explicit_node_grants_require_live_consent_and_revoke_all_read_paths() {
     assert!(
         !readable(&pool, &node, Some(&b)).await,
         "departure revokes immediately"
+    );
+
+    assert_eq!(
+        room_for(&b).await.unwrap_err().status(),
+        StatusCode::NOT_FOUND
     );
 
     // Re-joining does not bypass the additional requirement that the owner
@@ -440,6 +487,10 @@ async fn explicit_node_grants_require_live_consent_and_revoke_all_read_paths() {
         .await
         .expect("owner audience edit");
         assert_eq!(result.status(), StatusCode::OK);
+        if scope == "public" {
+            let Json(room) = room_for(&b).await.expect("public room");
+            assert_eq!(room.node_access.as_deref(), Some("public"));
+        }
         let version: chrono::DateTime<chrono::Utc> =
             sqlx::query_scalar("SELECT updated_at FROM domain_nodes WHERE id=$1")
                 .bind(&node)
@@ -514,6 +565,10 @@ async fn explicit_node_grants_require_live_consent_and_revoke_all_read_paths() {
     assert!(
         !readable(&pool, &node, Some(&b)).await,
         "member loses grant"
+    );
+    assert_eq!(
+        room_for(&b).await.unwrap_err().status(),
+        StatusCode::NOT_FOUND
     );
     let restore: SetNodeAudience = serde_json::from_value(serde_json::json!({
         "scope": "circles", "circle_ids": [circle],

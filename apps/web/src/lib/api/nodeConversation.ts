@@ -4,7 +4,11 @@ export interface TitleChange {
   moderated: boolean;
 }
 
+type NodeAccess = "public" | "private_author" | "private_reader";
+
 export interface PublicConversation {
+  /** Live node access or a public map reference. Older servers may omit it. */
+  node_access?: NodeAccess;
   id: string;
   conversation_type:
     | "node"
@@ -43,6 +47,7 @@ interface NodeConversationBase {
 }
 
 export interface ActiveNodeConversation extends NodeConversationBase {
+  node_access?: NodeAccess;
   lifecycle_state: "active";
   node_id: string;
   node_id_snapshot: null;
